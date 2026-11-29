@@ -3950,7 +3950,7 @@ setInterval(fix,2000);setTimeout(fix,500);
     /* ===== Brain live types card (v35): admin-only card on the Automation Center page - which kinds of message the brain may answer by itself ===== */
 (function(){
 var KEY='crm:automation',C=null,S=null,open=false,loaded=false,cur='',ERR='';
-var T=[['pay','Payment','Payment details and "I paid" messages. Built from the Payment accounts card, no AI.'],['price','Price','Price questions. Mostly built in code, little or no AI.'],['order','Order details','Size, colour and order questions. May use an AI call.'],['other','Everything else','Any other question. Uses an AI call. The most careful one to switch on.']];
+var T=[['pay','Payment','Payment details and "I paid" messages. Built from the Payment accounts card, no AI.'],['price','Price','Price questions. Mostly built in code, little or no AI.'],['order','Order details','Size, colour and order questions. May use an AI call.'],['free','Quick answers','Greetings, thanks, "is it available?", delivery, price, "I want to order" and similar short messages, answered in code from your own data. Never uses AI.'],['other','Everything else','Any other question. Uses an AI call. The most careful one to switch on.']];
 var css=document.createElement('style');css.textContent='#blcard:hover{transform:none!important}#blcard .scr{display:flex;align-items:flex-start;gap:8px;margin-top:12px;font-size:13px}#blcard .scr input[type=checkbox]{width:18px;height:18px;flex:none;padding:0;margin:1px 0 0}#blcard .sch{font-size:11px;color:var(--muted);margin-top:3px;line-height:1.4}#blcard .scl{font-size:12px;color:var(--muted);margin:16px 0 2px;font-weight:700;letter-spacing:.04em}';document.head.appendChild(css);
 function adm(){return !!(window.isAdmin&&window.isAdmin())}
 function ok(){return !!(typeof sb!=='undefined'&&sb&&typeof BIZ!=='undefined'&&BIZ)}
@@ -3958,7 +3958,7 @@ function $i(id){return document.getElementById(id)}
 function chk(id){var e=$i(id);return !!(e&&e.checked)}
 function esc(s){return String(s==null?'':s).replace(/[&<>"]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]})}
 function say(id,t,c){var m=$i(id);if(m){m.textContent=t||'';m.style.color=c||'#19f39b'}}
-function live(){return S&&Array.isArray(S.brain_live)?S.brain_live.map(String):['pay','price']}
+function live(){return S&&Array.isArray(S.brain_live)?S.brain_live.map(String):['pay','price','free']}
 function sumTxt(){var a=live(),o=T.filter(function(t){return a.indexOf(t[0])>-1}).map(function(t){return t[1]});
  var s=o.length?'Live: '+o.join(', '):'The brain sends nothing';if(a.indexOf('watch')>-1)s+=' \u00B7 Watching the rest';return s}
 function mk(){
