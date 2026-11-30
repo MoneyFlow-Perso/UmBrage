@@ -1091,6 +1091,9 @@ var r=await sb.rpc('umb_dashboard_overview',{p_business:biz,p_from:sp.from.toISO
 p_category:OV.cat||null,p_district:OV.dist||null});
 if(my!==OV.tok)return;if(r.error)throw r.error;
 var mr=(OV.cat||OV.dist)?null:await sb.rpc('umb_money_summary',{p_business:biz,p_from:sp.from.toISOString(),p_to:sp.to.toISOString(),p_tz:'Asia/Dhaka'});
+if(my!==OV.tok)return;r.data.money=(mr&&!mr.error)?mr.data:null;paint(r.data);
+if(mr&&mr.error)msg('Collected numbers could not load: '+mr.error.message)}
+var mr=(OV.cat||OV.dist)?null:await sb.rpc('umb_money_summary',{p_business:biz,p_from:sp.from.toISOString(),p_to:sp.to.toISOString(),p_tz:'Asia/Dhaka'});
 if(my!==OV.tok)return;r.data.money=(mr&&!mr.error)?mr.data:null;paint(r.data)}
 catch(e){if(my===OV.tok)msg('Could not load the overview: '+((e&&e.message)||e))}}
 $('#ovr').addEventListener('click',function(e){var b=e.target.closest('button');if(!b)return;
