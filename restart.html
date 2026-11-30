@@ -4031,7 +4031,42 @@ if(sv)sv.addEventListener('click',function(){
  if(!(typeof sb!=='undefined'&&sb&&typeof BIZ!=='undefined'&&BIZ))return;
  var n=parseInt(inp.value,10);if(isNaN(n))n=5;n=Math.min(99,Math.max(1,n));inp.value=n;
  sb.from('umb_settings').update({low_stock_at:n}).eq('business_id',BIZ).then(function(r){if(r&&r.error)err(r.error)})});
-})();                               
+})();
+    /* ===== Test data cleanup (v36): admin-only count and delete of "+ Simulate" test customers ===== */
+(function(){
+var bk=document.getElementById('cpx');bk=bk&&bk.closest('.card');if(!bk)return;
+var card=document.createElement('div');card.className='card';card.id='tdcard';card.style.display='none';
+var ttl=document.createElement('b');ttl.textContent='Test data';
+var tx=document.createElement('small');tx.style.cssText='display:block;margin-top:4px;color:var(--muted);line-height:1.5';
+tx.textContent='Removes the customers made with "+ Simulate", with their chats, messages, orders and receipts. Real customers are never touched. Stock is not changed, so check your stock after.';
+var cb=document.createElement('button');cb.className='gh';cb.style.marginTop='8px';cb.textContent='Count test data';
+var db=document.createElement('button');db.className='pri';db.style.cssText='margin-top:8px;display:none';db.textContent='Delete test data';
+var out=document.createElement('small');out.style.cssText='display:block;margin-top:8px;color:var(--muted);line-height:1.5;white-space:pre-wrap';
+card.append(ttl,tx,cb,db,out);bk.after(card);
+function admin(){return !!(window.isAdmin&&window.isAdmin())}
+function say(t,c){out.style.color=c||'var(--muted)';out.textContent=t}
+function show(d){return d.customers+' test customers, '+d.chats+' chats, '+d.messages+' messages, '+d.orders+' orders ('+d.confirmed_orders+' confirmed, '+d.draft_orders+' draft), '+d.items+' order items.'}
+async function call(del){var r=await sb.rpc('umb_delete_test_data',{p_business:BIZ,p_do_delete:del});if(r.error)throw r.error;return r.data}
+cb.addEventListener('click',async function(){
+ if(!admin()||!(sb&&BIZ))return;
+ cb.disabled=true;db.style.display='none';say('Counting...');
+ try{var d=await call(false);
+  if(!d.customers){say('No test data found.','#34d399')}
+  else{say(show(d),'#fbbf24');db.style.display=''}}
+ catch(e){say('Could not count: '+((e&&e.message)||e),'#fb7185')}
+ cb.disabled=false});
+db.addEventListener('click',async function(){
+ if(!admin()||!(sb&&BIZ))return;
+ if(!confirm('Delete all test data for good? Only customers made with "+ Simulate" and what belongs to them. This cannot be undone.'))return;
+ db.disabled=true;cb.disabled=true;say('Deleting...');
+ try{var d=await call(true);
+  say('Deleted: '+show(d)+'\nStock was not changed. Refresh the page.','#34d399');db.style.display='none'}
+ catch(e){say('Delete failed, nothing was removed: '+((e&&e.message)||e),'#fb7185')}
+ db.disabled=false;cb.disabled=false});
+function paint(){card.style.display=admin()?'':'none'}
+var _t=tab;tab=function(t){var x=_t.apply(this,arguments);if(String(t)==='set'){paint();setTimeout(paint,600);setTimeout(paint,2000)}return x};
+var _l=loadAll;loadAll=async function(){var x=await _l.apply(this,arguments);paint();return x};
+paint()})();
 })();
 </script>
 </body>
