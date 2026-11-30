@@ -1016,11 +1016,15 @@ function paint(d){window.OVD=d;
 var k=d.kpi||{},p=k.prev||{};
 var warn=d.no_cost_items>0?'<span class="ovw">\u26A0 '+d.no_cost_items+' sold item'+(d.no_cost_items===1?' '+
 'has':'s have')+' no cost price, so profit looks too high</span>':'';
+var mm=d.money||null,mrc=mm?mm.received||{}:{},mtc=mm?mm.to_collect||{}:{},mpf=mm?mm.profit:null;
 $('#ovk').innerHTML=
 card('TOTAL SALES',tk(k.sales),dl(k.sales,p.sales))
++(mm?card('COLLECTED',tk(mrc.amount),'<span class="ovd">'+(mrc.orders||0)+' order'+(mrc.orders===1?'':'s')+' with money in</span>'):'')
++(mm?card('STILL TO COLLECT',tk(mtc.amount),'<span class="ovd">'+(mtc.orders||0)+' order'+(mtc.orders===1?'':'s')+' open now, any date</span>'):'')
 +card('ORDERS',Number(k.orders||0).toLocaleString('en-IN'),dl(k.orders,p.orders))
 +card('AVG ORDER VALUE',tk(k.aov),dl(k.aov,p.aov))
 +card('PROFIT',tk(k.profit),dl(k.profit,p.profit)+warn)
++(mpf?card('REAL PROFIT',tk(mpf.realized),'<span class="ovd">paid orders only</span>'):'')
 +card('AI DRAFT CONVERSION',k.ai_conversion==null?'\u2013':k.ai_conversion+'%','<span class="ovd">AI-assisted '+
 'orders per chat with an AI reply</span>');
 fill($('#ovc'),(d.filters||{}).categories,'All categories');
@@ -1085,7 +1089,9 @@ try{var biz=await bizId();if(!biz)throw new Error('No business found for this si
 var sp=span();
 var r=await sb.rpc('umb_dashboard_overview',{p_business:biz,p_from:sp.from.toISOString(),p_to:sp.to.toISOString(),
 p_category:OV.cat||null,p_district:OV.dist||null});
-if(my!==OV.tok)return;if(r.error)throw r.error;paint(r.data)}
+if(my!==OV.tok)return;if(r.error)throw r.error;
+var mr=(OV.cat||OV.dist)?null:await sb.rpc('umb_money_summary',{p_business:biz,p_from:sp.from.toISOString(),p_to:sp.to.toISOString(),p_tz:'Asia/Dhaka'});
+if(my!==OV.tok)return;r.data.money=(mr&&!mr.error)?mr.data:null;paint(r.data)}
 catch(e){if(my===OV.tok)msg('Could not load the overview: '+((e&&e.message)||e))}}
 $('#ovr').addEventListener('click',function(e){var b=e.target.closest('button');if(!b)return;
 OV.rng=b.dataset.g;Array.prototype.forEach.call($('#ovr').children,function(x){x.classList.toggle('on',x===b)});load()});
@@ -1160,6 +1166,7 @@ return '<div class="dwo"><div class="r"><b>'+esc(x.order_no||'Order')+'</b><b>'+
 +'<div class="i">'+items+'</div>'
 +'<div class="a"><span class="dwc '+st+'">'+esc(x.status)+'</span>'
 +'<span class="dwc '+(x.paid==='paid'?'ok':'wn')+'">'+(x.paid==='paid'?'paid':'unpaid')+'</span>'
+  +(x.dstat?'<span class="dwc '+(x.dstat==='delivered'?'ok':'')+'">'+esc(x.dstat)+'</span>':'')
 +(x.ai?'<span class="dwc ok">AI-assisted</span>':'')
 +(mode==='profit'?'<span class="dwc">sale '+tk(x.total)+'</span>':'')+'</div>'
 +(x.conversation_id?'<div class="a"><button data-chat="'+esc(x.conversation_id)+'">Open chat</button></div>':'')+'</div>'}
@@ -1249,6 +1256,28 @@ var ag=lst.map(days),oldest=ag.length?ag[0]:0,avgAge=ag.length?(ag.reduce(functi
 h+='<div class="dwg">'+tile('Draft orders',s.count)+tile('Value waiting',tk(s.sales))+tile('Oldest waiting',oldest+' day'+(oldest===1?'':'s'))+tile('Average wait',avgAge+' days')+'</div>';
 h+=sec('WAITING LONGEST')+bars(lst.slice(0,5).map(function(x){return[(x.order_no||'Order')+' \u00B7 '+(x.customer||''),days(x)]}),function(v){return v+' d'});
 h+=note('Confirm a draft in the Orders tab to take its stock out, or cancel it if the customer went quiet.')}
+ else if(k==='collected'){
+var gv=function(x){return x.paid==='paid'?tot(x):Math.min(Number(x.advance)||0,tot(x))},advN=list.filter(function(x){return x.paid!=='paid'}).length;
+h+='<div class="dwg">'+tile('Collected',tk(s.collected))+tile('Orders with money in',s.count)+tile('Average per order',tk(s.count>0?(Number(s.collected)||0)/s.count:0))+tile('Advance only so far',advN)+'</div>';
+h+=sec('HOW IT CAME IN')+bars(agg(list,function(x){return x.payment||'Not recorded'},gv).slice(0,5),tk);
+h+=sec('WHERE IT CAME FROM')+bars(agg(list,function(x){return x.district},gv).slice(0,4),tk);
+h+=note('Money that came in during this period, including advances you kept. A returned order counts only its advance.')}
+else if(k==='tocollect'){
+var dv=list.filter(function(x){return x.dstat==='delivered'}),own=function(x){return Math.max(tot(x)-(Number(x.advance)||0),0)},dsum=dv.reduce(function(a,x){return a+own(x)},0);
+lst=list.slice().sort(function(a,b){return new Date(a.at)-new Date(b.at)});
+var wold=lst.length?days(lst[0]):0;
+h+='<div class="dwg">'+tile('Still to collect',tk(s.owed))+tile('Orders waiting',s.count)+tile('Delivered, not paid',tk(dsum))+tile('Oldest waiting',wold+' day'+(wold===1?'':'s'))+'</div>';
+h+=sec('WHERE IT STANDS')+bars(agg(list,function(x){return x.dstat==='delivered'?'Delivered, money not in':(x.dstat==='shipped'?'On the way':'Not shipped yet')},own),tk);
+h+=sec('WAITING LONGEST')+bars(lst.slice(0,5).map(function(x){return[(x.order_no||'Order')+' \u00B7 '+(x.customer||''),days(x)]}),function(v){return v+' d'});
+if(dv.length)h+=note('Delivered but not paid: '+dv.length+' order'+(dv.length===1?'':'s')+' worth '+tk(dsum)+'. Ask the courier or the customer for it.','#fbbf24');
+h+=note('This is what is open right now, whatever the date range.')}
+else if(k==='realprofit'){
+lmode='profit';lst=list.slice().sort(function(a,b){return (Number(b.profit)||0)-(Number(a.profit)||0)});
+var mg2=s.net>0?Math.round(s.profit/s.net*100):0;
+h+='<div class="dwg">'+tile('Profit',tk(s.profit))+tile('Margin',mg2+'%')+tile('Revenue after discount',tk(s.net))+tile('Cost of goods',tk(s.cost))+'</div>';
+h+=sec('MONEY SPLIT')+bars([['Cost of goods',Number(s.cost)||0],['Profit',Number(s.profit)||0],['Discounts given',Number(s.discount)||0]],tk);
+h+=note('Only fully paid orders count here, so this is profit you have really collected. Delivery charges and expenses are in the Finance report.');
+h+=sec('MOST PROFITABLE FIRST')} 
 else if(k==='norcpt'){
 lst=list.slice().sort(function(a,b){return new Date(a.at)-new Date(b.at)});
 h+='<div class="dwg">'+tile('Without receipt',s.count)+tile('Value',tk(s.sales))+tile('Oldest',(lst.length?days(lst[0]):0)+' days')+tile('Customers',uniq(list,function(x){return x.customer}))+'</div>';
@@ -1276,9 +1305,12 @@ $('#dwb').addEventListener('click',function(e){var b=e.target.closest('[data-cha
 function idx(box,e){var c=e.target;while(c&&c.parentNode!==box)c=c.parentNode;
 return c?Array.prototype.indexOf.call(box.children,c):-1}
 $('#ovk').addEventListener('click',function(e){var i=idx(this,e);if(i<0)return;
-var m=[{kind:'all',mode:'sales',title:'Total sales'},{kind:'all',mode:'orders',title:'Orders'},{kind:'all',title:'Average order value',mode:'aov'},
-{kind:'all',title:'Profit',mode:'profit'},
-{kind:'ai',title:'AI-assisted orders'}][i];if(m)openDw(m)});
+var c=this.children[i],l=((c.querySelector('.rs-sub')||{}).textContent||'').trim();
+var m={'TOTAL SALES':{kind:'all',mode:'sales',title:'Total sales'},'ORDERS':{kind:'all',mode:'orders',title:'Orders'},
+'AVG ORDER VALUE':{kind:'all',title:'Average order value',mode:'aov'},'PROFIT':{kind:'all',title:'Profit',mode:'profit'},
+'AI DRAFT CONVERSION':{kind:'ai',title:'AI-assisted orders'},'COLLECTED':{kind:'collected',mode:'collected',title:'Collected'},
+'STILL TO COLLECT':{kind:'tocollect',mode:'tocollect',title:'Still to collect'},'REAL PROFIT':{kind:'realprofit',mode:'realprofit',title:'Real profit'}}[l];
+if(m)openDw(m)});
 $('#ovlg').addEventListener('click',function(e){var i=idx(this,e),x=((window.OVD||{}).categories||[])[i];
 if(x)openDw({kind:'category',key:x.category,title:x.category})});
 $('#ovb').addEventListener('click',function(e){var i=idx(this,e),x=((window.OVD||{}).districts||[])[i];
