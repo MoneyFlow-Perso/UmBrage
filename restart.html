@@ -684,7 +684,7 @@ async function orderDlg(c){
  var wa=(idn.data||[]).filter(function(x){return x.channel==='whatsapp'&&String(x.external_id).indexOf('sim-')!==0})[0];
  var dlg=h('dialog',{id:'odlg',style:'max-height:92vh;overflow:auto'}),box=h('div',{}),items=[],tot=h('b',{});
  var ph=h('input',{type:'tel'}),ad=h('textarea',{rows:'2'}),di=h('input',{}),dc=h('input',{type:'number',min:'0'}),dv=h('input',{type:'number',min:'0'});
- var pm=h('select',{},[['cod','Cash on delivery'],['bkash','bKash'],['nagad','Nagad']].map(function(o){return h('option',{value:o[0]},o[1])}));
+  var pm=h('select',{},[['cod','Cash on delivery'],['bkash','bKash'],['nagad','Nagad'],['rocket','Rocket'],['bank','Bank transfer'],['other','Other']].map(function(o){return h('option',{value:o[0]},o[1])}));
  ph.value=wa?wa.external_id:'';ad.value=(cu.data&&cu.data.address)||'';di.value=(cu.data&&cu.data.district)||'';dc.value=0;
  dv.value=/dhaka/i.test(di.value)||!di.value?60:120;
  function calc(){var s=0;items.forEach(function(r){s+=P[r.ps.value].price*(parseInt(r.qt.value,10)||0)});var d=Number(dc.value)||0,dl=Number(dv.value)||0;tot.textContent='Subtotal ৳'+s+'  |  Total ৳'+Math.max(0,s-d+dl);return{s:s,d:d,dl:dl,t:Math.max(0,s-d+dl)}}
