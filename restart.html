@@ -4067,6 +4067,46 @@ function paint(){card.style.display=admin()?'':'none'}
 var _t=tab;tab=function(t){var x=_t.apply(this,arguments);if(String(t)==='set'){paint();setTimeout(paint,600);setTimeout(paint,2000)}return x};
 var _l=loadAll;loadAll=async function(){var x=await _l.apply(this,arguments);paint();return x};
 paint()})();
+    /* ===== Money tiles (v37): Booked, Money received, Still to collect from umb_money_summary ===== */
+(function(){
+var ovk=document.getElementById('ovk');if(!ovk)return;
+var css=document.createElement('style');
+css.textContent='#ov>#ovmy{grid-column:1/-1}#ovmy .ovk .kv{font-size:24px}.mnn{font-size:11px;color:var(--muted);line-height:1.5;margin:2px 2px 8px}';
+document.head.appendChild(css);
+var box=document.createElement('div');box.id='ovmy';box.hidden=true;
+box.innerHTML='<div class="rs-eyebrow" style="margin-top:6px">MONEY</div>'
++'<div class="mnn">Booked is what customers promised. Money received is cash really in hand. Still to collect is the gap between them.</div>'
++'<div class="ovk" id="ovmk"></div><div class="mnn" id="ovmn"></div>';
+ovk.after(box);
+var grid=box.querySelector('#ovmk'),nt=box.querySelector('#ovmn'),T=0,tm=null,bz=null;
+function tk(v){return '\u09f3'+Math.round(Number(v)||0).toLocaleString('en-IN')}
+function pl(x,w){x=Number(x)||0;return x.toLocaleString('en-IN')+' '+w+(x===1?'':'s')}
+function card(l,v,x){return '<div class="rs-card p"><div class="rs-sub">'+l+'</div><div class="kv">'+v+'</div><span class="ovd">'+x+'</span></div>'}
+function span(){var b=document.querySelector('#ovr .on'),g=b?b.dataset.g:'30',t=new Date();t.setHours(0,0,0,0);
+var to=new Date(t);to.setDate(to.getDate()+1);var f=new Date(t);
+if(g==='month')f.setDate(1);else if(g!=='today')f.setDate(f.getDate()-(Number(g)-1));return{from:f,to:to}}
+async function biz(){if(bz)return bz;
+var s=await sb.auth.getSession(),u=s.data.session&&s.data.session.user;if(!u)return null;
+var m=await sb.from('business_members').select('business_id').eq('user_id',u.id).limit(1);
+if(m.error||!m.data.length)return null;bz=m.data[0].business_id;return bz}
+function paint(d){
+var bk=d.booked||{},rc=d.received||{},tc=d.to_collect||{},rt=d.returned||{},pf=d.profit;
+var h=card('BOOKED',tk(bk.amount),pl(bk.orders,'confirmed order')+(Number(rt.orders)?' \u00B7 '+pl(rt.orders,'returned order')+' left out':''))
++card('MONEY RECEIVED',tk(rc.amount),pl(rc.orders,'order')+' with money in')
++card('STILL TO COLLECT',tk(tc.amount),pl(tc.orders,'order')+' open now, any date');
+if(pf)h+=card('PROFIT RECEIVED',tk(pf.realized),'expected '+tk(pf.expected)+' on booked orders');
+grid.innerHTML=h;
+var f=(document.getElementById('ovc')||{}).value||'',g=(document.getElementById('ovd')||{}).value||'';
+nt.style.color='';nt.textContent=(f||g)?'The category and district filters do not change these money numbers.':'';
+box.hidden=false}
+async function load(){
+if(!sb)return;var my=++T;
+try{var b=await biz();if(!b||my!==T)return;var s=span();
+var r=await sb.rpc('umb_money_summary',{p_business:b,p_from:s.from.toISOString(),p_to:s.to.toISOString(),p_tz:'Asia/Dhaka'});
+if(my!==T)return;if(r.error)throw r.error;paint(r.data)}
+catch(e){if(my===T){box.hidden=false;nt.style.color='#fb7185';nt.textContent='Could not load the money numbers: '+((e&&e.message)||e)}}}
+document.addEventListener('ovpaint',function(){clearTimeout(tm);tm=setTimeout(load,200)});
+})();
 })();
 </script>
 </body>
