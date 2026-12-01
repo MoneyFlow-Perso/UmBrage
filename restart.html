@@ -1603,8 +1603,8 @@ if(s==='pending')acts.push(btn('Mark shipped',true,function(){shipDlg(o)}));
 if(s==='shipped'){acts.push(btn('Delivered',true,function(){doneDlg(o,cod)}));acts.push(btn('Failed',false,function(){setSt(o,{delivery_status:'failed'})}))}
 if(s==='shipped'||s==='delivered')acts.push(btn('Returned',false,function(){retDlg(o)}));
 if(s==='failed')acts.push(btn('Ship again',true,function(){shipDlg(o)}));
-if(s!=='pending')acts.push(btn('Reset',false,function(){setSt(o,{delivery_status:'pending',courier:null,tracking_no:null,shipped_at:null,delivered_at:null,returned_at:null,return_reason:null})}));
-return h('div',{class:'card','data-oid':o.id,'data-st':s,'data-cod':o.payment_status==='paid'?'':o.total,'data-cs':o.courier_status||'','data-cour':o.courier||'','data-cid':o.consignment_id?'1':''},
+if(s!=='pending')acts.push(btn('Reset',false,function(){setSt(o,{delivery_status:'pending',courier:null,tracking_no:null,courier_cost:null,shipped_at:null,delivered_at:null,returned_at:null,return_reason:null})}));
+return h('div',{class:'card','data-oid':o.id,'data-st':s,'data-cod':o.payment_status==='paid'?'':o.total,'data-cs':o.courier_status||'','data-cour':o.courier||'','data-cid':o.consignment_id?'1':'','data-cc':o.courier_cost==null?'':o.courier_cost,'data-sh':o.shipped_at||'','data-dist':o.district||''},
 h('p',{},h('b',{},o.order_no+' \u00B7 '+o.customer_name),' ',tg(DL[s]||s,s==='delivered'?'ok':(s==='pending'?'':'wn')),late?h('small',{style:'color:#fbbf24'},'  waiting over 3 days'):null,h('br'),h('small',{},new Date(o.created_at).toLocaleString())),
 its.map(function(i){return h('div',{},i.qty+' \u00D7 '+i.product_name+(i.size?' '+i.size:'')+(i.color?' / '+i.color:''))}),
 h('p',{},h('small',{},(o.phone||'')+' | '+(o.address||'')+', '+(o.district||'')),h('br'),
@@ -1621,9 +1621,15 @@ sv.addEventListener('click',async function(){sv.disabled=true;var x=await fn();i
 dlg=h('dialog',{},h('b',{},title),fields,h('p',{class:'ac'},h('button',{class:'gh',onclick:function(){dlg.close();dlg.remove()}},'Cancel'),sv));
 document.body.append(dlg);dlg.showModal()}
 function shipDlg(o){
-var c=h('input',{list:'dvco',placeholder:'Pathao, Steadfast...',value:o.courier||''}),t=h('input',{placeholder:'Optional',value:o.tracking_no||''});
-dlgOf('Mark shipped \u00B7 '+o.order_no,[h('datalist',{id:'dvco'},COUR.map(function(x){return h('option',{value:x})})),h('label',{},'Courier'),c,h('label',{},'Tracking number'),t],'Save',function(){
-return setSt(o,{delivery_status:'shipped',courier:c.value.trim()||null,tracking_no:t.value.trim()||null,shipped_at:new Date().toISOString(),delivered_at:null,returned_at:null,return_reason:null})})}
+var c=h('input',{list:'dvco',placeholder:'Pathao, Steadfast...',value:o.courier||''}),t=h('input',{placeholder:'Optional',value:o.tracking_no||''}),
+A=!!(window.isAdmin&&window.isAdmin()),k=h('input',{type:'number',min:'0',inputmode:'decimal',placeholder:'From the rate card'}),kh=h('small',{style:'display:block;margin-top:4px'}),
+rt=function(){return window.UMB_CRATE?window.UMB_CRATE(c.value.trim(),o.district):null};
+function sy(){var q=rt();if(!k.dataset.m)k.value=q==null?'':q;kh.textContent=q==null?'No rate saved for this courier. Type the amount or leave it empty.':'Rate card: \u09f3'+q+' ('+(/dhaka|\u09a2\u09be\u0995\u09be/i.test(o.district||'')?'Dhaka':'outside Dhaka')+')'}
+k.addEventListener('input',function(){k.dataset.m='1'});c.addEventListener('input',sy);sy();
+dlgOf('Mark shipped \u00B7 '+o.order_no,[h('datalist',{id:'dvco'},COUR.map(function(x){return h('option',{value:x})})),h('label',{},'Courier'),c,h('label',{},'Tracking number'),t].concat(A?[h('label',{},'Courier cost (what the courier charges you)'),k,kh]:[]),'Save',function(){
+var q=(A&&k.value.trim()!=='')?Number(k.value):rt();
+if(q!=null&&(!isFinite(q)||q<0)){err(new Error('Courier cost must be a number, 0 or more.'));return false}
+return setSt(o,{delivery_status:'shipped',courier:c.value.trim()||null,tracking_no:t.value.trim()||null,courier_cost:q,shipped_at:new Date().toISOString(),delivered_at:null,returned_at:null,return_reason:null})})}
 function doneDlg(o,cod){
 var k=h('input',{type:'checkbox',checked:''});
 dlgOf('Delivered \u00B7 '+o.order_no,[cod?h('label',{style:'display:flex;gap:8px;align-items:center'},k,'Cash collected, mark as paid (\u09f3'+o.total+')'):h('small',{},'Mark this order as delivered.')],'Delivered',function(){
@@ -1678,6 +1684,69 @@ document.querySelectorAll('#dvl .card[data-oid]').forEach(function(c){if(c.datas
 if(open&&!busy&&Date.now()-last>120000)syncSF(false)}
 var mo=new MutationObserver(function(){deco()});
 mo.observe($('#dvl'),{childList:true});mo.observe($('#dvf'),{childList:true});
+})();
+    /* ===== Courier rate card (W14): admin-only collapsible card at the top of Deliveries; the courier cost of a shipped order fills itself from it ===== */
+(function(){
+var CR=null,C=null,open=false,busy=false,CN=['Pathao','Steadfast','RedX','Paperfly','eCourier','Sundarban','Own rider','Pickup','Hand delivery'];
+var css=document.createElement('style');css.textContent='#crcard:hover{transform:none!important}#crcard input{width:100%;min-width:0}';document.head.appendChild(css);
+function adm(){return !!(window.isAdmin&&window.isAdmin())}
+function ok(){return !!(sb&&BIZ)}
+function zone(d){return /dhaka|\u09a2\u09be\u0995\u09be/i.test(d||'')?'dhaka':'outside'}
+function grp(){return(CR&&CR.groups&&CR.groups.Retail)||{}}
+window.UMB_CRATE=function(courier,district){var n=String(courier||'').trim().toLowerCase(),g=grp(),k=Object.keys(g).filter(function(x){return x.toLowerCase()===n})[0];
+ if(!k)return null;var v=g[k]&&g[k][zone(district)];return(v==null||v===''||isNaN(Number(v)))?null:Number(v)};
+async function load(){if(!ok()||busy)return;busy=true;
+ try{var r=await sb.from('umb_settings').select('courier_rates').eq('business_id',BIZ).maybeSingle();if(r.error)throw r.error;CR=(r.data&&r.data.courier_rates)||{}}
+ catch(e){CR=CR||{}}
+ busy=false}
+function mk(){var s=$('#t-deliv'),f=$('#dvf');if(!s||!f)return;
+ C=h('div',{class:'card',id:'crcard',style:'margin:6px 0 12px'});s.insertBefore(C,f);draw()}
+function draw(){if(!C)return;var g=grp(),n=Object.keys(g).filter(function(k){return g[k]&&(g[k].dhaka!=null||g[k].outside!=null)}).length,
+ x='<div id="cr_h" style="display:flex;align-items:center;gap:8px;cursor:pointer"><b>Courier rates</b><small style="color:var(--muted)">'+(n?n+' courier'+(n===1?'':'s')+' set':'not set yet')+'</small><span style="margin-left:auto">'+(open?'\u25B2':'\u25BC')+'</span></div>';
+ if(open){x+='<small style="display:block;margin-top:8px;color:var(--muted)">What each courier charges you per parcel (retail). Marking a parcel shipped fills the courier cost from here. Leave a box empty for no automatic cost. Weight and wholesale rates come later.</small>'
+ +'<div style="display:grid;grid-template-columns:1.2fr 1fr 1fr;gap:6px;margin-top:10px;align-items:center"><small></small><small>Dhaka</small><small>Outside Dhaka</small>';
+ CN.forEach(function(c){var v=g[c]||{};x+='<small>'+c+'</small><input class="cr_i" inputmode="decimal" data-c="'+c+'" data-z="dhaka" value="'+(v.dhaka==null?'':v.dhaka)+'"><input class="cr_i" inputmode="decimal" data-c="'+c+'" data-z="outside" value="'+(v.outside==null?'':v.outside)+'">'});
+ x+='</div><p class="ac" style="margin-top:10px"><button class="pri" id="cr_s">Save rates</button></p><small id="cr_m" style="color:var(--muted)"></small>'}
+ C.innerHTML=x;
+ $('#cr_h').onclick=function(){open=!open;draw()};
+ var b=$('#cr_s');if(b)b.onclick=save}
+async function save(){if(!adm()||!ok())return;var m=$('#cr_m'),g={},bad=false;
+ [].forEach.call(C.querySelectorAll('.cr_i'),function(i){var t=i.value.replace(/,/g,'').trim();i.style.borderColor='';if(t==='')return;var n=Number(t);if(!isFinite(n)||n<0){bad=true;i.style.borderColor='#fb7185';return}(g[i.dataset.c]=g[i.dataset.c]||{})[i.dataset.z]=n});
+ if(bad){m.style.color='#fb7185';m.textContent='Rates must be numbers, 0 or more.';return}
+ var o={since:(CR&&CR.since)||new Date().toISOString(),groups:Object.assign({},(CR&&CR.groups)||{},{Retail:g})};
+ m.style.color='var(--muted)';m.textContent='Saving...';
+ try{var r=await sb.from('umb_settings').update({courier_rates:o}).eq('business_id',BIZ).select('business_id');if(r.error)throw r.error;
+  if(!r.data||!r.data.length){r=await sb.from('umb_settings').upsert({business_id:BIZ,courier_rates:o}).select('business_id');if(r.error)throw r.error}
+  CR=o;draw();var m2=$('#cr_m');if(m2)m2.textContent='Saved. New shipments use these rates.'}
+ catch(e){m.style.color='#fb7185';m.textContent='Could not save: '+((e&&e.message)||e)}}
+function dec(){
+ if(CR===null||window.UMB_ADM===undefined)return;
+ var A=adm(),since=CR.since?Date.parse(CR.since):0;
+ [].forEach.call(document.querySelectorAll('#dvl .card[data-oid]:not([data-cdec])'),function(c){
+  if(['shipped','delivered','returned','failed'].indexOf(c.dataset.st)<0)return;
+  c.dataset.cdec='1';
+  var no=((c.querySelector('b')||{}).textContent||'').split(' \u00B7 ')[0],ac=c.querySelector('.ac'),line=h('p',{});
+  if(ac)ac.before(line);else c.append(line);
+  function ask(){var k=h('input',{type:'number',min:'0',inputmode:'decimal',value:c.dataset.cc,placeholder:'Amount'}),dlg,sv=h('button',{class:'pri'},'Save');
+   sv.addEventListener('click',async function(){var t=k.value.trim(),n=t===''?null:Number(t);
+    if(n!==null&&(!isFinite(n)||n<0)){k.style.borderColor='#fb7185';return}
+    sv.disabled=true;var r=await sb.from('umb_orders').update({courier_cost:n}).eq('id',c.dataset.oid);
+    if(r.error){err(r.error);sv.disabled=false;return}
+    c.dataset.cc=n==null?'':String(n);show();dlg.close();dlg.remove();document.dispatchEvent(new Event('ovpaint'))});
+   dlg=h('dialog',{},h('b',{},'Courier cost \u00B7 '+no),h('label',{},'What the courier charges you (\u09f3)'),k,h('p',{class:'ac'},h('button',{class:'gh',onclick:function(){dlg.close();dlg.remove()}},'Cancel'),sv));
+   document.body.append(dlg);dlg.showModal()}
+  function show(){line.replaceChildren();if(!A)return;
+   if(c.dataset.cc!=='')line.append(h('small',{},'Courier cost \u09f3'+c.dataset.cc+'  '),h('button',{class:'gh',onclick:ask},'Edit'));
+   else if(c.dataset.cour)line.append(h('small',{style:'color:#fbbf24'},'Courier cost not set  '),h('button',{class:'gh',onclick:ask},'Set'))}
+  if(c.dataset.cc===''&&c.dataset.cour&&since&&c.dataset.sh&&Date.parse(c.dataset.sh)>=since){
+   var q=window.UMB_CRATE(c.dataset.cour,c.dataset.dist);
+   if(q!=null){c.dataset.cc=String(q);sb.from('umb_orders').update({courier_cost:q}).eq('id',c.dataset.oid).is('courier_cost',null).then(function(r){if(r&&r.error){c.dataset.cc='';show()}else document.dispatchEvent(new Event('ovpaint'))})}}
+  show()})}
+var l=$('#dvl');if(l)new MutationObserver(function(){dec()}).observe(l,{childList:true});
+setInterval(function(){if(!ok())return;if(CR===null)load();
+ if(adm()){if(!C||!document.body.contains(C))mk()}else if(C){C.remove();C=null}
+ dec()},2000);
+var cx=$('#cx');if(cx)cx.addEventListener('click',function(){setTimeout(function(){CR=null;open=false;if(C){C.remove();C=null}},80)});
 })();
   /* ===== Long-press to rearrange: Overview sections, side menu, phone bottom bar ===== */
 (function(){
