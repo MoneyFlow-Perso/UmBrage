@@ -675,8 +675,7 @@ document.addEventListener('visibilitychange',function(){if(!document.hidden)poll
   /* ===== Chat to order ===== */
 var _rc=renderChat;
 renderChat=function(){_rc();var c=get(cur);if(!sb||!c||!c.cid)return;var ac=document.querySelector('#cv .cp .ac');if(!ac||ac.querySelector('.ordb'))return;ac.append(h('button',{class:'gh ordb',onclick:function(){orderDlg(c)}},'Create order'))};
- /* ===== W7: order box fills itself from the chat (no AI) ===== */
-var DISTS=['Dhaka','Gazipur','Narayanganj','Narsingdi','Manikganj','Munshiganj','Tangail','Kishoreganj','Faridpur','Gopalganj','Madaripur','Rajbari','Shariatpur','Chattogram',"Cox's Bazar",'Cumilla','Brahmanbaria','Chandpur','Feni','Lakshmipur','Noakhali','Khagrachhari','Rangamati','Bandarban','Rajshahi','Bogura','Joypurhat','Naogaon','Natore','Chapainawabganj','Pabna','Sirajganj','Khulna','Bagerhat','Chuadanga','Jashore','Jhenaidah','Kushtia','Magura','Meherpur','Narail','Satkhira','Barishal','Barguna','Bhola','Jhalokati','Patuakhali','Pirojpur','Sylhet','Habiganj','Moulvibazar','Sunamganj','Rangpur','Dinajpur','Gaibandha','Kurigram','Lalmonirhat','Nilphamari','Panchagarh','Thakurgaon','Mymensingh','Jamalpur','Netrokona','Sherpur'];
+ var DISTS=['Dhaka','Gazipur','Narayanganj','Narsingdi','Manikganj','Munshiganj','Tangail','Kishoreganj','Faridpur','Gopalganj','Madaripur','Rajbari','Shariatpur','Chattogram',"Cox's Bazar",'Cumilla','Brahmanbaria','Chandpur','Feni','Lakshmipur','Noakhali','Khagrachhari','Rangamati','Bandarban','Rajshahi','Bogura','Joypurhat','Naogaon','Natore','Chapainawabganj','Pabna','Sirajganj','Khulna','Bagerhat','Chuadanga','Jashore','Jhenaidah','Kushtia','Magura','Meherpur','Narail','Satkhira','Barishal','Barguna','Bhola','Jhalokati','Patuakhali','Pirojpur','Sylhet','Habiganj','Moulvibazar','Sunamganj','Rangpur','Dinajpur','Gaibandha','Kurigram','Lalmonirhat','Nilphamari','Panchagarh','Thakurgaon','Mymensingh','Jamalpur','Netrokona','Sherpur'];
 var DALIAS={chittagong:'Chattogram',ctg:'Chattogram',comilla:'Cumilla',bogra:'Bogura',jessore:'Jashore',barisal:'Barishal',coxsbazar:"Cox's Bazar",coxbazar:"Cox's Bazar",khagrachari:'Khagrachhari',maulvibazar:'Moulvibazar',chapai:'Chapainawabganj',nawabganj:'Chapainawabganj',narayangonj:'Narayanganj',jhenidah:'Jhenaidah',netrakona:'Netrokona',bbaria:'Brahmanbaria',savar:'Dhaka',dhamrai:'Dhaka',ashulia:'Dhaka',mirpur:'Dhaka',uttara:'Dhaka',mohammadpur:'Dhaka',dhanmondi:'Dhaka',gulshan:'Dhaka',banani:'Dhaka',badda:'Dhaka',rampura:'Dhaka',motijheel:'Dhaka',keraniganj:'Dhaka',tongi:'Gazipur',joydebpur:'Gazipur',sreepur:'Gazipur','ঢাকা':'Dhaka','গাজীপুর':'Gazipur','নারায়ণগঞ্জ':'Narayanganj','চট্টগ্রাম':'Chattogram','কুমিল্লা':'Cumilla','সিলেট':'Sylhet','খুলনা':'Khulna','রাজশাহী':'Rajshahi','বরিশাল':'Barishal','রংপুর':'Rangpur','ময়মনসিংহ':'Mymensingh','টাঙ্গাইল':'Tangail','সাভার':'Dhaka','ধামরাই':'Dhaka','আশুলিয়া':'Dhaka'};
 function chatFill(c,P){
  var out={items:[]},nd=function(s){return String(s).replace(/[০-৯]/g,function(d){return '০১২৩৪৫৬৭৮৯'.indexOf(d)})},
@@ -685,6 +684,9 @@ function chatFill(c,P){
  keys=[];
  DISTS.forEach(function(d){keys.push([d.toLowerCase().replace(/['’]/g,'').replace(/ /g,''),d])});
  for(var k in DALIAS)keys.push([k,DALIAS[k]]);
+ function lev(a,b){var d=[],i,j;for(i=0;i<=a.length;i++)d[i]=[i];for(j=1;j<=b.length;j++)d[0][j]=j;for(i=1;i<=a.length;i++)for(j=1;j<=b.length;j++)d[i][j]=Math.min(d[i-1][j]+1,d[i][j-1]+1,d[i-1][j-1]+(a[i-1]===b[j-1]?0:1));return d[a.length][b.length]}
+ function distFz(t){var ws=String(t).toLowerCase().match(/[a-z]{5,}/g)||[],res='';
+  ws.forEach(function(w){DISTS.forEach(function(d){var x=d.toLowerCase().replace(/[' ]/g,'');if(x.length>=5&&lev(w,x)<=(x.length>=8?2:1))res=d})});return res}
  function distIn(t){var s=String(t).toLowerCase().replace(/['’]/g,''),best=-1,res='';
   keys.forEach(function(x){var re=new RegExp(/[a-z]/.test(x[0])?'(^|[^a-z])'+esc(x[0])+'(?![a-z])':'()'+esc(x[0]),'g'),m;
    while((m=re.exec(s))){var p=m.index+m[1].length;if(p>=best){best=p;res=x[1]}}});
@@ -707,7 +709,7 @@ function chatFill(c,P){
    if(ws.length&&ws.every(function(w){return SZ[w]||CL[w]}))return;
    if(!nm&&pi>=0&&k<pl&&!addrRe.test(t)&&!distIn(t)&&t.split(/\s+/).length<=4&&t.indexOf(',')<0){nm=t;return}
    ad.push(t)});
-  if(ad.length){out.address=ad.join(', ');out.district=distIn(out.address)}
+  if(ad.length){out.address=ad.join(', ');out.district=distIn(out.address)||distFz(out.address)}
   if(nm)out.name=nm}
  for(i=cm.length-1;i>=0&&!out.pay;i--){var lo=cm[i].t.toLowerCase();
   if(/bkash|বিকাশ/.test(lo))out.pay='bkash';else if(/nagad|নগদ/.test(lo))out.pay='nagad';else if(/rocket|রকেট/.test(lo))out.pay='rocket';
@@ -720,13 +722,28 @@ function chatFill(c,P){
  var ord=[];if(pi>=0)ord.push(cm[pi]);for(i=cm.length-1;i>=0;i--)if(i!==pi)ord.push(cm[i]);
  var qty=1;
  for(i=0;i<ord.length;i++){var q=nd(ord[i].t).match(/(\d{1,2})\s*(pcs?|pieces?|ta\b|টা|টি)/i);if(q){qty=parseInt(q[1],10);break}}
- found.forEach(function(k){var p=P[k],sz='',cl='';
-  for(i=0;i<ord.length&&!(sz&&cl);i++){nd(ord[i].t).toLowerCase().split(/[\s,\/]+/).forEach(function(w){
-   if(!sz&&w&&p.v.some(function(v){return(v.z||'').toLowerCase()===w}))sz=w;
-   if(!cl&&w&&p.v.some(function(v){return(v.c||'').toLowerCase()===w}))cl=w})}
-  var vi=-1;p.v.forEach(function(v,n){if(vi<0&&(!sz||(v.z||'').toLowerCase()===sz)&&(!cl||(v.c||'').toLowerCase()===cl))vi=n});
-  out.items.push({k:k,i:vi<0?0:vi,q:qty})});
- return out} 
+ found.forEach(function(k){var p=P[k];
+  function pick(f){for(var a=0;a<ord.length;a++){var got=[];nd(ord[a].t).toLowerCase().split(/[\s,\/]+/).forEach(function(w){if(w&&got.indexOf(w)<0&&p.v.some(function(v){return(v[f]||'').toLowerCase()===w}))got.push(w)});if(got.length)return got}return[]}
+  var szs=pick('z'),cls=pick('c'),cb=[];
+  if(found.length===1&&cls.length>1)cls.forEach(function(cl,n){cb.push([szs.length>1?(szs[n]||szs[0]):(szs[0]||''),cl])});
+  else if(found.length===1&&szs.length>1)szs.forEach(function(sz){cb.push([sz,cls[0]||''])});
+  else cb.push([szs[0]||'',cls[0]||'']);
+  cb.forEach(function(x){var vi=-1;p.v.forEach(function(v,n){if(vi<0&&(!x[0]||(v.z||'').toLowerCase()===x[0])&&(!x[1]||(v.c||'').toLowerCase()===x[1]))vi=n});
+   out.items.push({k:k,i:vi<0?0:vi,q:cb.length>1?1:qty})})});
+ return out}
+function ofrEval(O,L){
+ var c=O.c,n=function(v){var x=Number(v);return isFinite(x)&&x>0?x:0},out={free:false,disc:0},sc=c.product_scope||'all',same=c.bundle_scope==='same';
+ var inc=L.filter(function(x){var r=O.rows[String(x.p.id)];if(r&&r.mode==='off')return false;if(sc==='selected')return !!(r&&r.selected);if(sc==='except')return !(r&&r.selected);return true});
+ if(!inc.length)return out;
+ var gs=[],pool=[],fa=n(c.free_delivery_min_amount),amt=0;
+ inc.forEach(function(x){amt+=(Number(x.p.price)||0)*x.q;var r=O.rows[String(x.p.id)];
+  if(r&&r.mode==='custom')gs.push({L:[x],fd:n(r.free_delivery_pieces),bp:n(r.bundle_pieces),bd:n(r.bundle_discount)});else pool.push(x)});
+ var base={fd:n(c.free_delivery_pieces),bp:n(c.bundle_pieces),bd:n(c.bundle_discount)};
+ if(pool.length){if(same){var by={};pool.forEach(function(x){(by[x.p.id]=by[x.p.id]||[]).push(x)});for(var k in by)gs.push({L:by[k],fd:base.fd,bp:base.bp,bd:base.bd})}else gs.push({L:pool,fd:base.fd,bp:base.bp,bd:base.bd});if(fa&&amt>=fa)out.free=true}
+ gs.forEach(function(g){var pcs=g.L.reduce(function(s,x){return s+x.q},0);
+  if(g.fd&&pcs>=g.fd)out.free=true;
+  if(g.bp&&g.bd&&pcs>=g.bp){var ok=c.check_stock===false||g.L.every(function(x){return !x.v||!x.v.id||x.q<=x.v.q});if(ok&&g.bd>out.disc)out.disc=g.bd}});
+ return out}
 async function orderDlg(c){
  var old=document.getElementById('odlg');if(old)old.remove();
  var P=PR.filter(function(p){return p.id&&p.active!==false});
