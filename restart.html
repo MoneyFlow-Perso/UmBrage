@@ -964,13 +964,13 @@ function rHtml(no,s){
  +(s.bizPhone?'<div style="font-size:12px">'+esc(s.bizPhone)+'</div>':'')+'</div>'
  +'<hr><div style="font-size:12px">Receipt: <b>'+esc(no)+'</b><br>Order: '+esc(s.orderNo)+'<br>Date: '+esc(s.date)+'<br>Customer: '+esc(s.customer)+(s.phone?' · '+esc(s.phone):'')+'<br>'+esc(s.address)+', '+esc(s.district)+'</div><hr>'
  +'<table style="width:100%;font-size:12px;border-collapse:collapse">'+s.items.map(function(i){return row(i.qty+' × '+esc(i.name)+(i.size?' '+esc(i.size):'')+(i.color?' / '+esc(i.color):''),'৳'+i.total)}).join('')+'</table><hr>'
- +'<table style="width:100%;font-size:12px;border-collapse:collapse">'+row('Subtotal','৳'+s.subtotal)+(Number(s.discount)?row('Discount','-৳'+s.discount):'')+row('Delivery',Number(s.delivery)?'৳'+s.delivery:'Free')+row('Total','৳'+s.total,1)+'</table>'
+   +'<table style="width:100%;font-size:12px;border-collapse:collapse">'+row('Subtotal','৳'+s.subtotal)+(Number(s.discount)?row('Discount','-৳'+s.discount):'')+row('Delivery',Number(s.delivery)?'৳'+s.delivery:'Free')+row('Total','৳'+s.total,1)+'</table>'
  +'<div style="font-size:12px;margin-top:6px">Payment: '+esc(s.payMethod)+' - '+esc(s.payStatus)+'</div>'
  +(s.footer?'<p style="text-align:center;font-size:12px">'+esc(s.footer)+'</p>':'')+'</div>'}
 function rText(no,s){
  return [s.biz||'Receipt',s.motto,s.bizPhone,'Receipt '+no+' | Order '+s.orderNo,s.date,s.customer]
  .concat(s.items.map(function(i){return i.qty+' x '+i.name+(i.size?' '+i.size:'')+(i.color?'/'+i.color:'')+' - Tk '+i.total}))
- .concat(['Delivery: '+(Number(s.delivery)?'Tk '+s.delivery:'Free')],Number(s.discount)?['Discount: Tk '+s.discount]:[],['Total: Tk '+s.total,'Payment: '+s.payMethod+' ('+s.payStatus+')',s.footer]).filter(Boolean).join('\n')}
+   .concat(['Delivery: '+(Number(s.delivery)?'Tk '+s.delivery:'Free')],Number(s.discount)?['Discount: Tk '+s.discount]:[],['Total: Tk '+s.total,'Payment: '+s.payMethod+' ('+s.payStatus+')',s.footer]).filter(Boolean).join('\n')}
 async function receiptDlg(o,its){
  var old=document.getElementById('rdlg');if(old)old.remove();
  var ex=await sb.from('umb_receipts').select('*').eq('order_id',o.id).maybeSingle();
