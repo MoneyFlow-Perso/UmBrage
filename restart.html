@@ -578,7 +578,7 @@ function render(){var sf=$("#sf");if(sf)sf.hidden=!!sb;var pl=$(".pill");if(pl)p
   return h("button",{class:"row"+(c.id===cur?" on":""),onclick:function(){cur=c.id;c.unread=0;persist();document.body.classList.add("chat");render()}},
    h("div",{class:"r1"},h("b",{},c.name),h("small",{},CH[c.ch])),
    h("div",{class:"r2"},last?last.t:""),
-   h("div",{},tg(c.stage),c.intent?tg(c.intent):null,tg("Score "+c.score),c.human?tg("Needs a human","wn"):null,c.unread?tg("New reply","ok"):null,FU[c.id]?tg("Follow-up due, "+Math.max(0,Math.floor(Number(FU[c.id].hours_left)))+"h left","wn"):null))});
+     h("div",{},tg(c.stage),c.intent?tg(c.intent):null,tg("Score "+c.score),c.human?tg("Needs a human","wn"):null,c.unread?tg("New reply","ok"):null,(sb&&(c.draft||"").trim()?tg("Draft waiting","wn"):null),FU[c.id]?tg("Follow-up due, "+Math.max(0,Math.floor(Number(FU[c.id].hours_left)))+"h left","wn"):null))}); 
  var fl=$("#flt");if(fl){fl.style.display=sb?"flex":"none";fl.replaceChildren.apply(fl,[["all","All"],["fu","Follow-ups ("+Object.keys(FU).length+")"]].map(function(o){return h("button",{class:"gh"+(FLT===o[0]?" on":""),onclick:function(){FLT=o[0];render()}},o[1])}))}
  $("#lst").replaceChildren.apply($("#lst"),rows.length?rows:[h("div",{class:"em"},FLT==="fu"&&sb?"No chats are due for a follow-up.":"No conversations yet. Use Simulate message to add one.")]);
  renderChat()}
@@ -595,11 +595,11 @@ function renderChat(){
   h("div",{class:"ph"},h("button",{class:"gh bk",onclick:function(){document.body.classList.remove("chat")}},"Back"),
    h("div",{class:"gr"},h("b",{},c.name),h("small",{},CH[c.ch]+": "+(win?"24 hour reply window open":"window closed, approved template needed"))),sel),
   feed,
-  h("div",{class:"cp"},h("div",{class:"lb"},c.fk?"Follow-up draft: edit it, then approve":c.human?"AI draft: a person should review this":"AI draft: edit it, then approve"),(sb&&FU[c.id]&&!c.draft?h("div",{class:"sf"},"This chat went quiet. The reply window closes in about "+Math.max(0,Math.floor(Number(FU[c.id].hours_left)))+" hours. ",h("button",{class:"pri",onclick:function(){followDraft(c)}},"Draft follow-up")):null),ta,
+    h("div",{class:"cp"},h("div",{class:"lb"},c.fk?"Follow-up draft: edit it, then approve":c.human?"AI draft: a person should review this":"AI draft: edit it, then approve"),(sb&&FU[c.id]&&!c.draft?h("div",{class:"sf"},"This chat went quiet. The reply window closes in about "+Math.max(0,Math.floor(Number(FU[c.id].hours_left)))+" hours. ",h("button",{class:"pri",onclick:function(){followDraft(c)}},"Draft follow-up")):null),(sb&&(c.draft||"").trim()?h("div",{class:"sf"},"Unsent draft: Auto will not reply in this chat until you send or discard it."):null),ta,
    h("div",{class:"ac"},
     h("button",{class:"gh",onclick:function(){regen(c)}},"Regenerate"),
-    h("button",{class:"gh",onclick:function(){c.draft="";persist();renderChat()}},"Clear"),
-    h("button",{class:"pri",onclick:send},"Approve and send"))));
+        h("button",{class:"gh",onclick:function(){c.draft="";persist();renderChat()}},"Discard"),
+    h("button",{class:"pri",onclick:send},"Send now"))));
  var lt=lc?lc.t.toLowerCase():"",ip=prods().filter(function(p){return p.n.toLowerCase().split(" ").some(function(w){return w.length>2&&lt.indexOf(w)>-1})})[0];
  if(ip)feed.after(h("div",{class:"sf"},"Staff only, never sent: "+ip.n+", "+ip.p+", "+(ip.s>0?ip.s+" in stock":"out of stock")+(ip.z?", sizes "+ip.z:"")));
  feed.scrollTop=feed.scrollHeight}
