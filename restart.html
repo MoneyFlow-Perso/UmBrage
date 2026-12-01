@@ -785,12 +785,24 @@ async function orderDlg(c){
   h('label',{},'Address'),ad,h('div',{class:'two'},h('div',{},h('label',{},'District'),di),h('div',{},h('label',{},'Delivery charge'),dv)),
   h('label',{},'Discount'),dc,h('p',{},tot),
   h('p',{class:'ac'},h('button',{class:'gh',onclick:function(){dlg.close();dlg.remove()}},'Cancel'),sv));
-  document.body.append(dlg);
+   document.body.append(dlg);
+ var OFR=null;
+ try{var g1=await sb.from('umb_compromise').select('*').eq('business_id',BIZ).maybeSingle(),g2=await sb.from('umb_product_compromise').select('*').eq('business_id',BIZ),c0=g1.data,td=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Dhaka',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+  if(c0&&c0.enabled&&!(c0.valid_from&&String(c0.valid_from).slice(0,10)>td)&&!(c0.valid_until&&String(c0.valid_until).slice(0,10)<td)){var rw={};(g2.data||[]).forEach(function(x){rw[String(x.product_id)]=x});OFR={c:c0,rows:rw}}}catch(e){}
+ var note=h('p',{style:'color:#19f39b;font-size:13px;margin:6px 0'},'');tot.parentNode.before(note);
+ function offerApply(){
+  if(!OFR)return;
+  var res=ofrEval(OFR,items.map(function(r){var p=P[r.ps.value];return{p:p,q:parseInt(r.qt.value,10)||0,v:p.v[r.zs.value]||null}}).filter(function(x){return x.q>0}));
+  if(!dv.dataset.m){dv.value=res.free?0:(/dhaka/i.test(di.value)||!di.value?60:120);dv.style.borderColor=res.free?'#19f39b':''}
+  if(!dc.dataset.m){dc.value=res.disc||0;dc.style.borderColor=res.disc?'#19f39b':''}
+  note.textContent=(res.free||res.disc)?'Win-Win Offer applied: '+[res.free?'free delivery':'',res.disc?res.disc+' Tk off':''].filter(Boolean).join(' and ')+'. You can still change the boxes.':''}
+ var _calc=calc;calc=function(){offerApply();return _calc()};
+ dv.addEventListener('input',function(){dv.style.borderColor=''});dc.addEventListener('input',function(){dc.dataset.m=1;dc.style.borderColor=''});
  var F;try{F=chatFill(c,P)}catch(e){F={items:[]}}
  function mk(el){el.style.borderColor='#d9a441';var f=function(){el.style.borderColor='';el.removeEventListener('input',f);el.removeEventListener('change',f)};el.addEventListener('input',f);el.addEventListener('change',f)}
  if(F.phone){ph.value=F.phone;mk(ph)}
  if(F.address){ad.value=F.address;mk(ad)}
- if(F.district){di.value=F.district;mk(di);di.dispatchEvent(new Event('input'))}
+ if(F.district){di.value=F.district;di.dispatchEvent(new Event('input'));mk(di)}
  if(F.pay){pm.value=F.pay;mk(pm)}
  if(F.items.length){F.items.forEach(function(x){addRow();var r=items[items.length-1];r.ps.value=x.k;fillV(r);r.zs.value=x.i;r.qt.value=x.q;[r.ps,r.zs,r.qt].forEach(mk);calc()})}else addRow();
  if(F.phone||F.address||F.district||F.pay||F.items.length)dlg.insertBefore(h('p',{style:'color:#d9a441;font-size:13px;margin:6px 0'},'Yellow fields were filled from the chat - please check them.'),dlg.children[1]);
