@@ -675,6 +675,58 @@ document.addEventListener('visibilitychange',function(){if(!document.hidden)poll
   /* ===== Chat to order ===== */
 var _rc=renderChat;
 renderChat=function(){_rc();var c=get(cur);if(!sb||!c||!c.cid)return;var ac=document.querySelector('#cv .cp .ac');if(!ac||ac.querySelector('.ordb'))return;ac.append(h('button',{class:'gh ordb',onclick:function(){orderDlg(c)}},'Create order'))};
+ /* ===== W7: order box fills itself from the chat (no AI) ===== */
+var DISTS=['Dhaka','Gazipur','Narayanganj','Narsingdi','Manikganj','Munshiganj','Tangail','Kishoreganj','Faridpur','Gopalganj','Madaripur','Rajbari','Shariatpur','Chattogram',"Cox's Bazar",'Cumilla','Brahmanbaria','Chandpur','Feni','Lakshmipur','Noakhali','Khagrachhari','Rangamati','Bandarban','Rajshahi','Bogura','Joypurhat','Naogaon','Natore','Chapainawabganj','Pabna','Sirajganj','Khulna','Bagerhat','Chuadanga','Jashore','Jhenaidah','Kushtia','Magura','Meherpur','Narail','Satkhira','Barishal','Barguna','Bhola','Jhalokati','Patuakhali','Pirojpur','Sylhet','Habiganj','Moulvibazar','Sunamganj','Rangpur','Dinajpur','Gaibandha','Kurigram','Lalmonirhat','Nilphamari','Panchagarh','Thakurgaon','Mymensingh','Jamalpur','Netrokona','Sherpur'];
+var DALIAS={chittagong:'Chattogram',ctg:'Chattogram',comilla:'Cumilla',bogra:'Bogura',jessore:'Jashore',barisal:'Barishal',coxsbazar:"Cox's Bazar",coxbazar:"Cox's Bazar",khagrachari:'Khagrachhari',maulvibazar:'Moulvibazar',chapai:'Chapainawabganj',nawabganj:'Chapainawabganj',narayangonj:'Narayanganj',jhenidah:'Jhenaidah',netrakona:'Netrokona',bbaria:'Brahmanbaria',savar:'Dhaka',dhamrai:'Dhaka',ashulia:'Dhaka',mirpur:'Dhaka',uttara:'Dhaka',mohammadpur:'Dhaka',dhanmondi:'Dhaka',gulshan:'Dhaka',banani:'Dhaka',badda:'Dhaka',rampura:'Dhaka',motijheel:'Dhaka',keraniganj:'Dhaka',tongi:'Gazipur',joydebpur:'Gazipur',sreepur:'Gazipur','ঢাকা':'Dhaka','গাজীপুর':'Gazipur','নারায়ণগঞ্জ':'Narayanganj','চট্টগ্রাম':'Chattogram','কুমিল্লা':'Cumilla','সিলেট':'Sylhet','খুলনা':'Khulna','রাজশাহী':'Rajshahi','বরিশাল':'Barishal','রংপুর':'Rangpur','ময়মনসিংহ':'Mymensingh','টাঙ্গাইল':'Tangail','সাভার':'Dhaka','ধামরাই':'Dhaka','আশুলিয়া':'Dhaka'};
+function chatFill(c,P){
+ var out={items:[]},nd=function(s){return String(s).replace(/[০-৯]/g,function(d){return '০১২৩৪৫৬৭৮৯'.indexOf(d)})},
+ esc=function(s){return s.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')},
+ addrRe=/road|\brd\b|house|flat|block|sector|village|vill\b|para\b|bazar|bazaar|thana|upazila|upozila|post\b|ward|lane|gali|holding|floor|market|\d|রোড|বাড়ি|গ্রাম|পাড়া|বাজার|থানা|উপজেলা|ডাকঘর/i,
+ keys=[];
+ DISTS.forEach(function(d){keys.push([d.toLowerCase().replace(/['’]/g,'').replace(/ /g,''),d])});
+ for(var k in DALIAS)keys.push([k,DALIAS[k]]);
+ function distIn(t){var s=String(t).toLowerCase().replace(/['’]/g,''),best=-1,res='';
+  keys.forEach(function(x){var re=new RegExp(/[a-z]/.test(x[0])?'(^|[^a-z])'+esc(x[0])+'(?![a-z])':'()'+esc(x[0]),'g'),m;
+   while((m=re.exec(s))){var p=m.index+m[1].length;if(p>=best){best=p;res=x[1]}}});
+  return res}
+ var cm=(c.msgs||[]).filter(function(m){return m.r==='c'&&m.t}).slice(-15),SZ={},CL={},i,j;
+ P.forEach(function(p){p.v.forEach(function(v){if(v.z)SZ[v.z.toLowerCase()]=1;if(v.c)CL[v.c.toLowerCase()]=1})});
+ var pi=-1,pl=-1,L=null;
+ for(i=cm.length-1;i>=0&&pi<0;i--){var ls=nd(cm[i].t).split(/\r?\n/);
+  for(j=0;j<ls.length;j++){var s=ls[j].replace(/[\s-]/g,''),m=s.match(/(?:\+?88)?(01[3-9]\d{8})/);
+   if(m&&/\d{10}/.test(s)){pi=i;pl=j;out.phone=m[1];L=ls;break}}}
+ var cand=null;
+ if(pi>=0){cand=L.slice();var pline=cand[pl],s2=pline.replace(/[\s-]/g,'').replace(/^\+?88/,'');
+  if(s2===out.phone)cand.splice(pl,1);
+  else{var r=pline.replace(/\+?\s*\d[\d\s-]{8,}\d/,'').replace(/(\b(amar|my)\s+)?(\b(phone|mobile|mob|number|nmbr|no|ph)\b\.?|ফোন|মোবাইল|নাম্বার)\s*[:,\-]?/ig,'').replace(/^[\s,:\-]+|[\s,:\-]+$/g,'');
+   if(r.length>1)cand[pl]=r;else cand.splice(pl,1)}}
+ else{for(i=cm.length-1;i>=0;i--){var t0=nd(cm[i].t);if(addrRe.test(t0)||distIn(t0)){cand=t0.split(/\r?\n/);break}}}
+ if(cand){var ad=[],nm=null;
+  cand.forEach(function(x,k){var t=x.trim();if(!t)return;var lw=t.toLowerCase().replace(/^size\s*[:\-]?\s*/,''),ws=lw.split(/[\s,\/]+/).filter(Boolean);
+   if(/bkash|nagad|rocket|বিকাশ|নগদ|রকেট|cash on delivery|\bcod\b/i.test(t)&&!distIn(t))return;
+   if(ws.length&&ws.every(function(w){return SZ[w]||CL[w]}))return;
+   if(!nm&&pi>=0&&k<pl&&!addrRe.test(t)&&!distIn(t)&&t.split(/\s+/).length<=4&&t.indexOf(',')<0){nm=t;return}
+   ad.push(t)});
+  if(ad.length){out.address=ad.join(', ');out.district=distIn(out.address)}
+  if(nm)out.name=nm}
+ for(i=cm.length-1;i>=0&&!out.pay;i--){var lo=cm[i].t.toLowerCase();
+  if(/bkash|বিকাশ/.test(lo))out.pay='bkash';else if(/nagad|নগদ/.test(lo))out.pay='nagad';else if(/rocket|রকেট/.test(lo))out.pay='rocket';
+  else if(/cash on delivery|\bcod\b|ক্যাশ অন/.test(lo))out.pay='cod'}
+ var all=(c.msgs||[]).filter(function(m){return m.t}).slice(-30),found=[];
+ for(i=all.length-1;i>=0&&!found.length;i--){var low=all[i].t.toLowerCase(),hit=[];
+  P.forEach(function(p,k){var n=p.name.toLowerCase();if((n&&low.indexOf(n)>=0)||(p.code&&low.indexOf(String(p.code).toLowerCase())>=0))hit.push(k)});
+  if(!hit.length){P.forEach(function(p,k){if(p.name.toLowerCase().split(/\s+/).some(function(w){return w.length>=4&&low.indexOf(w)>=0}))hit.push(k)});if(hit.length!==1)hit=[]}
+  if(hit.length&&(all[i].r==='c'||hit.length===1))found=hit.slice(0,3)}
+ var ord=[];if(pi>=0)ord.push(cm[pi]);for(i=cm.length-1;i>=0;i--)if(i!==pi)ord.push(cm[i]);
+ var qty=1;
+ for(i=0;i<ord.length;i++){var q=nd(ord[i].t).match(/(\d{1,2})\s*(pcs?|pieces?|ta\b|টা|টি)/i);if(q){qty=parseInt(q[1],10);break}}
+ found.forEach(function(k){var p=P[k],sz='',cl='';
+  for(i=0;i<ord.length&&!(sz&&cl);i++){nd(ord[i].t).toLowerCase().split(/[\s,\/]+/).forEach(function(w){
+   if(!sz&&w&&p.v.some(function(v){return(v.z||'').toLowerCase()===w}))sz=w;
+   if(!cl&&w&&p.v.some(function(v){return(v.c||'').toLowerCase()===w}))cl=w})}
+  var vi=-1;p.v.forEach(function(v,n){if(vi<0&&(!sz||(v.z||'').toLowerCase()===sz)&&(!cl||(v.c||'').toLowerCase()===cl))vi=n});
+  out.items.push({k:k,i:vi<0?0:vi,q:qty})});
+ return out} 
 async function orderDlg(c){
  var old=document.getElementById('odlg');if(old)old.remove();
  var P=PR.filter(function(p){return p.id&&p.active!==false});
@@ -716,7 +768,16 @@ async function orderDlg(c){
   h('label',{},'Address'),ad,h('div',{class:'two'},h('div',{},h('label',{},'District'),di),h('div',{},h('label',{},'Delivery charge'),dv)),
   h('label',{},'Discount'),dc,h('p',{},tot),
   h('p',{class:'ac'},h('button',{class:'gh',onclick:function(){dlg.close();dlg.remove()}},'Cancel'),sv));
- document.body.append(dlg);addRow();dlg.showModal()}
+  document.body.append(dlg);
+ var F;try{F=chatFill(c,P)}catch(e){F={items:[]}}
+ function mk(el){el.style.borderColor='#d9a441';var f=function(){el.style.borderColor='';el.removeEventListener('input',f);el.removeEventListener('change',f)};el.addEventListener('input',f);el.addEventListener('change',f)}
+ if(F.phone){ph.value=F.phone;mk(ph)}
+ if(F.address){ad.value=F.address;mk(ad)}
+ if(F.district){di.value=F.district;mk(di);di.dispatchEvent(new Event('input'))}
+ if(F.pay){pm.value=F.pay;mk(pm)}
+ if(F.items.length){F.items.forEach(function(x){addRow();var r=items[items.length-1];r.ps.value=x.k;fillV(r);r.zs.value=x.i;r.qt.value=x.q;[r.ps,r.zs,r.qt].forEach(mk);calc()})}else addRow();
+ if(F.phone||F.address||F.district||F.pay||F.items.length)dlg.insertBefore(h('p',{style:'color:#d9a441;font-size:13px;margin:6px 0'},'Yellow fields were filled from the chat - please check them.'),dlg.children[1]);
+ dlg.showModal()}
   /* ===== Orders tab ===== */
 (function(){
  $('#t-prod').after(h('section',{id:'t-ord',hidden:''},h('div',{id:'ol'})));
