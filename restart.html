@@ -598,7 +598,7 @@ function renderChat(){
     h("div",{class:"cp"},h("div",{class:"lb"},c.fk?"Follow-up draft: edit it, then approve":c.human?"AI draft: a person should review this":"AI draft: edit it, then approve"),(sb&&FU[c.id]&&!c.draft?h("div",{class:"sf"},"This chat went quiet. The reply window closes in about "+Math.max(0,Math.floor(Number(FU[c.id].hours_left)))+" hours. ",h("button",{class:"pri",onclick:function(){followDraft(c)}},"Draft follow-up")):null),(sb&&(c.draft||"").trim()?h("div",{class:"sf"},"Unsent draft: Auto will not reply in this chat until you send or discard it."):null),ta,
    h("div",{class:"ac"},
     h("button",{class:"gh",onclick:function(){regen(c)}},"Regenerate"),
-        h("button",{class:"gh",onclick:function(){c.draft="";persist();renderChat()}},"Discard"),
+        h("button",{class:"gh",onclick:function(){c.draft="";persist();render()}},"Discard"),
     h("button",{class:"pri",onclick:send},"Send now"))));
  var lt=lc?lc.t.toLowerCase():"",ip=prods().filter(function(p){return p.n.toLowerCase().split(" ").some(function(w){return w.length>2&&lt.indexOf(w)>-1})})[0];
  if(ip)feed.after(h("div",{class:"sf"},"Staff only, never sent: "+ip.n+", "+ip.p+", "+(ip.s>0?ip.s+" in stock":"out of stock")+(ip.z?", sizes "+ip.z:"")));
