@@ -4131,6 +4131,205 @@ var _tb=tab;tab=function(t){var x=_tb.apply(this,arguments);setTimeout(refresh,4
 if(typeof loadAll==='function'){var _la=loadAll;loadAll=async function(){var x=await _la.apply(this,arguments);refresh();return x}}
 document.addEventListener('visibilitychange',function(){if(!document.hidden)refresh()});
 setInterval(refresh,60000);setTimeout(refresh,2500)})();
+  /* ===== v39 Restock page (W2): who asked for a sold-out item, filters, bulk message ===== */
+(function(){
+var st=document.createElement('style');
+st.textContent='#t-restock .rsd{font-size:11px;font-weight:800;letter-spacing:.06em;color:var(--muted);margin:12px 2px 4px;text-transform:uppercase}#t-restock .rsr{border:1px solid var(--line);border-radius:10px;padding:8px 10px;margin:0 0 6px;background:var(--card,#0f1712)}#t-restock .rsl{display:flex;align-items:center;gap:8px;cursor:pointer}#t-restock .rsl input{width:20px;height:20px;flex:0 0 auto}#t-restock .rsm{flex:1;min-width:0;line-height:1.3}#t-restock .rsm b{font-size:13px}#t-restock .rsm small{display:block;color:var(--muted)}#t-restock .rsx{margin-top:8px;padding-top:8px;border-top:1px solid var(--line);font-size:12px;line-height:1.7}#t-restock .rt{display:inline-block;font-size:10px;font-weight:800;border-radius:6px;padding:2px 6px;margin-left:4px;background:#1d2b22;color:#9fb2a6}#t-restock .rt.g{background:#0f3d2a;color:#19f39b}#t-restock .rt.a{background:#3d330f;color:#fbbf24}#t-restock .rt.r{background:#3d1515;color:#ff9b9b}#t-restock .rsf{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}#t-restock .rsf select,#t-restock .rsf input{flex:1 1 30%;min-width:96px}#t-restock textarea{width:100%;min-height:84px}';
+document.head.appendChild(st);
+var RS={rows:[],tpl:null,tplErr:'',fl:'in',prod:'',size:'',col:'',from:'',to:'',test:false,sel:{},show:15,open:{},ready:false};
+var TXT0='\u0986\u09B8\u09B8\u09BE\u09B2\u09BE\u09AE\u09C1 \u0986\u09B2\u09BE\u0987\u0995\u09C1\u09AE {name}! \u0986\u09AA\u09A8\u09BF \u09AF\u09C7 {item} \u0996\u09C1\u0981\u099C\u099B\u09BF\u09B2\u09C7\u09A8, \u09B8\u09C7\u099F\u09BF \u0986\u09AC\u09BE\u09B0 \u09B8\u09CD\u099F\u0995\u09C7 \u098F\u09B8\u09C7\u099B\u09C7\u0964 \u0985\u09B0\u09CD\u09A1\u09BE\u09B0 \u0995\u09B0\u09A4\u09C7 \u099A\u09BE\u0987\u09B2\u09C7 \u098F\u0996\u09BE\u09A8\u09C7 \u09B0\u09BF\u09AA\u09CD\u09B2\u09BE\u0987 \u0995\u09B0\u09C1\u09A8\u0964';
+function adm(){return !!(window.isAdmin&&window.isAdmin())}
+function lsGet(k,d){try{var v=localStorage.getItem(k);return v==null?d:v}catch(e){return d}}
+function lsSet(k,v){try{localStorage.setItem(k,v)}catch(e){}}
+function esc2(x){return String(x==null?'':x).replace(/[&<>"]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]})}
+function uniq(a){var o={},r=[];a.forEach(function(x){if(x&&!o[x]){o[x]=1;r.push(x)}});return r}
+async function inq(table,cols,col,ids){var out=[];
+ for(var i=0;i<ids.length;i+=80){var r=await sb.from(table).select(cols).in(col,ids.slice(i,i+80));if(r.error)throw r.error;out=out.concat(r.data||[])}
+ return out}
+function same(a,b){return String(a||'').trim().toLowerCase()===String(b||'').trim().toLowerCase()}
+function stockOf(p,size,color){if(!p||!p.v)return null;
+ for(var i=0;i<p.v.length;i++){var x=p.v[i];if(same(x.z,size)&&same(x.c,color))return x.q||0}
+ return null}
+function itemOf(r){return [r.prod,r.color,r.size].filter(Boolean).join(' ')}
+function fill(t,r){var v={name:r.name,item:itemOf(r),product:r.prod,size:r.size||'',color:r.color||''};
+ return t.replace(/\{(name|item|product|size|color)\}/g,function(_m,k){return v[k]}).replace(/[ \t]{2,}/g,' ').trim()}
+function route(r){
+ if(r.sim)return'sim';
+ if(r.ch!=='whatsapp')return'other';
+ if(r.opt)return'opt';
+ var inw=r.last&&Date.now()-new Date(r.last).getTime()<(24*3600-300)*1000;
+ return inw?'free':(RS.tpl&&RS.tpl.name?'tpl':'notpl')}
+function canSend(r){var k=route(r);return k==='free'||k==='tpl'||k==='sim'}
+function pad(n){return n<10?'0'+n:''+n}
+function dkey(s){var d=new Date(s);return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate())}
+function dlab(s){return new Date(s).toLocaleDateString('en-GB',{weekday:'short',day:'numeric',month:'short'})}
+function fdt(s){return s?new Date(s).toLocaleString('en-GB',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}):''}
+
+async function fetchAll(){
+ var r=await sb.from('umb_restock_interest').select('id,product_id,conversation_id,customer_id,color,size,notified_at,created_at,shadow').eq('business_id',BIZ).order('created_at',{ascending:false}).limit(1000);
+ if(r.error)throw r.error;
+ var rows=(r.data||[]).filter(function(x){return !x.shadow});
+ var cv=await inq('umb_conversations','id,channel,identity_id,last_inbound_at','id',uniq(rows.map(function(x){return x.conversation_id})));
+ var C={};cv.forEach(function(x){C[x.id]=x});
+ var idn=await inq('umb_identities','id,external_id,opted_out_at','id',uniq(cv.map(function(x){return x.identity_id})));
+ var I={};idn.forEach(function(x){I[x.id]=x});
+ var cu=await inq('umb_customers','id,name','id',uniq(rows.map(function(x){return x.customer_id})));
+ var U={};cu.forEach(function(x){U[x.id]=x});
+ var PM={};(PR||[]).forEach(function(p){PM[p.id]=p});
+ return rows.map(function(x){var c=C[x.conversation_id]||{},i=I[c.identity_id]||{},p=PM[x.product_id];
+  return{id:x.id,pid:x.product_id,name:((U[x.customer_id]||{}).name||'Customer').trim(),prod:p?p.name:'Unknown product',color:x.color||'',size:x.size||'',at:x.created_at,done:x.notified_at,
+   ch:c.channel||'',wa:String(i.external_id||''),sim:String(i.external_id||'').indexOf('sim-')===0,opt:!!i.opted_out_at,last:c.last_inbound_at,q:stockOf(p,x.size,x.color)}})}
+async function loadTpl(){RS.tpl=null;RS.tplErr='';
+ try{var r=await sb.from('umb_settings').select('restock_tpl').eq('business_id',BIZ).maybeSingle();
+  if(r.error)throw r.error;RS.tpl=(r.data&&r.data.restock_tpl&&r.data.restock_tpl.name)?r.data.restock_tpl:null}
+ catch(e){RS.tplErr=(e&&e.message)||String(e)}}
+
+/* ---------- page skeleton ---------- */
+var sec=h('section',{id:'t-restock',hidden:''},
+ h('div',{id:'rsTop',style:'margin:6px 0 8px'}),
+ h('div',{class:'ovr',id:'rsChips',style:'margin:6px 0'}),
+ h('div',{class:'rsf',id:'rsFil'}),
+ h('div',{id:'rsBar'}),
+ h('div',{id:'rsList'}));
+$('#t-deliv').after(sec);
+var $r=function(s){return sec.querySelector(s)};
+
+function base(){return RS.rows.filter(function(r){
+ if(r.sim&&!RS.test)return false;
+ if(RS.prod&&r.pid!==RS.prod)return false;
+ if(RS.size&&r.size!==RS.size)return false;
+ if(RS.col&&r.color!==RS.col)return false;
+ var d=dkey(r.at);if(RS.from&&d<RS.from)return false;if(RS.to&&d>RS.to)return false;
+ return true})}
+function bucket(r){return r.done?'done':((r.q||0)>0?'in':'out')}
+function vis(){var b=base();return b.filter(function(r){return RS.fl==='all'||bucket(r)===RS.fl})}
+
+function paintTop(){var t=$r('#rsTop'),kids=[];
+ if(RS.tplErr)kids.push(h('div',{class:'notice'},'Run the Restock SQL first (settings column missing): '+RS.tplErr));
+ else kids.push(h('small',{style:'color:var(--muted)'},RS.tpl?('Template for customers older than 24 h: '+RS.tpl.name+' ('+(RS.tpl.lang||'bn')+')'):'No template set: customers older than 24 h cannot be messaged here (use the WhatsApp button on their row).'));
+ if(adm())kids.push(h('button',{class:'gh',style:'margin-left:8px',onclick:tplDlg},RS.tpl?'Change':'Set template'));
+ kids.push(h('button',{class:'gh',style:'margin-left:8px',onclick:function(){RS.test=!RS.test;RS.sel={};paint()}},'Test chats: '+(RS.test?'on':'off')));
+ t.replaceChildren.apply(t,kids)}
+function paintFil(){
+ var f=$r('#rsFil'),rows=RS.rows.filter(function(r){return RS.test||!r.sim});
+ var P={},S={},Cc={};rows.forEach(function(r){P[r.pid]=r.prod;if(r.size)S[r.size]=1;if(r.color)Cc[r.color]=1});
+ function sel(lbl,val,opts,fn){var s=h('select',{},h('option',{value:''},lbl),opts.map(function(o){return h('option',{value:o[0]},o[1])}));s.value=val;s.addEventListener('change',function(){fn(s.value);RS.sel={};RS.show=15;paint()});return s}
+ var di=function(v,fn){var i=h('input',{type:'date'});i.value=v;i.addEventListener('change',function(){fn(i.value);RS.show=15;RS.sel={};paint()});return i};
+ f.replaceChildren(
+  sel('All products',RS.prod,Object.keys(P).map(function(k){return[k,P[k]]}),function(v){RS.prod=v}),
+  sel('All sizes',RS.size,Object.keys(S).map(function(k){return[k,k]}),function(v){RS.size=v}),
+  sel('All colours',RS.col,Object.keys(Cc).map(function(k){return[k,k]}),function(v){RS.col=v}),
+  h('label',{style:'flex:1 1 40%;font-size:11px;color:var(--muted)'},'From',di(RS.from,function(v){RS.from=v})),
+  h('label',{style:'flex:1 1 40%;font-size:11px;color:var(--muted)'},'To',di(RS.to,function(v){RS.to=v})))}
+function paintChips(){
+ var b=base(),n={all:b.length,in:0,out:0,done:0};b.forEach(function(r){n[bucket(r)]++});
+ var L=[['in','Back in stock'],['out','Still out'],['done','Contacted'],['all','All']],c=$r('#rsChips');
+ c.replaceChildren.apply(c,L.map(function(x){return h('button',{class:x[0]===RS.fl?'on':'',onclick:function(){RS.fl=x[0];RS.show=15;RS.sel={};paint()}},x[1]+' '+n[x[0]])}))}
+function selRows(){var m={};RS.rows.forEach(function(r){m[r.id]=r});return Object.keys(RS.sel).filter(function(k){return RS.sel[k]&&m[k]&&!m[k].done&&canSend(m[k])}).map(function(k){return m[k]})}
+function paintBar(){
+ var bar=$r('#rsBar'),v=vis(),can=v.filter(function(r){return !r.done&&canSend(r)}),sr=selRows();
+ var ta=bar.querySelector('textarea');
+ if(!ta){ta=h('textarea',{});ta.value=lsGet('umb:restock:txt',TXT0);ta.addEventListener('input',function(){lsSet('umb:restock:txt',ta.value)})}
+ var send=h('button',{class:'pri',onclick:function(){confirmSend()}},sr.length?'Send to '+sr.length:'Select people to send');
+ if(!sr.length)send.disabled=true;
+ bar.replaceChildren(
+  h('p',{class:'ac',style:'margin:6px 0'},
+   h('button',{class:'gh',onclick:function(){can.forEach(function(r){RS.sel[r.id]=true});paintBar();paintList()}},'Select all ('+can.length+')'),
+   h('button',{class:'gh',onclick:function(){RS.sel={};paintBar();paintList()}},'Clear'),send),
+  h('small',{style:'color:var(--muted)'},'Message for customers inside 24 h. Use {name} and {item} (product colour size). Older customers get the approved template.'),ta)}
+function tagFor(r){var k=route(r);
+ return k==='free'?h('span',{class:'rt g'},'free text'):k==='tpl'?h('span',{class:'rt a'},'template'):k==='sim'?h('span',{class:'rt'},'test'):k==='notpl'?h('span',{class:'rt r'},'no template'):k==='opt'?h('span',{class:'rt r'},'opted out'):h('span',{class:'rt r'},r.ch||'chat')}
+function stockTag(r){return r.q==null?h('span',{class:'rt'},'stock ?'):r.q>0?h('span',{class:'rt g'},r.q+' in stock'):h('span',{class:'rt'},'out')}
+function rowEl(r){
+ var cb=h('input',{type:'checkbox'});cb.checked=!!RS.sel[r.id];
+ if(r.done||!canSend(r))cb.disabled=true;
+ cb.addEventListener('click',function(e){e.stopPropagation()});
+ cb.addEventListener('change',function(){RS.sel[r.id]=cb.checked;paintBar()});
+ var det=h('div',{class:'rsx',hidden:''}),acts=[];
+ var wl=r.ch==='whatsapp'&&r.wa&&!r.sim?'https://wa.me/'+r.wa.replace(/\D/g,'')+'?text='+encodeURIComponent(fill($r('#rsBar textarea')?$r('#rsBar textarea').value:TXT0,r)):'';
+ if(wl)acts.push(h('a',{href:wl,target:'_blank',rel:'noopener',class:'gh',style:'padding:6px 10px;border:1px solid var(--line);border-radius:8px;text-decoration:none;color:inherit'},'Open in WhatsApp'));
+ acts.push(h('button',{class:'gh',onclick:function(e){e.stopPropagation();mark(r,!r.done)}},r.done?'Mark not contacted':'Mark contacted'));
+ det.append(h('div',{},'Asked: '+fdt(r.at)),h('div',{},r.wa&&!r.sim?'Number: '+r.wa:(r.ch?'Channel: '+r.ch:'')));
+ if(r.done)det.append(h('div',{},'Contacted: '+fdt(r.done)));
+ det.append(h('div',{},'Last message from customer: '+(r.last?fdt(r.last):'unknown')),h('p',{class:'ac',style:'margin:6px 0 0'},acts));
+ var line=h('div',{class:'rsl'},cb,h('div',{class:'rsm'},h('b',{},r.name),h('small',{},itemOf(r)+' \u00B7 '+(r.done?'contacted '+fdt(r.done):'asked '+fdt(r.at)))),h('div',{style:'text-align:right;flex:0 0 auto'},stockTag(r),tagFor(r)));
+ line.addEventListener('click',function(e){if(e.target===cb)return;RS.open[r.id]=det.hidden;det.hidden=!det.hidden});
+ det.hidden=!RS.open[r.id];
+ return h('div',{class:'rsr'},line,det)}
+function paintList(){
+ var p=$r('#rsList'),v=vis();
+ if(!RS.ready){p.replaceChildren(h('div',{class:'notice'},'Loading...'));return}
+ if(!v.length){p.replaceChildren(h('div',{class:'notice'},RS.rows.length?'Nobody in this view.':'Nobody has asked for a sold-out item yet. They appear here when the AI hears a request for an item that is out of stock.'));return}
+ var shown=v.slice(0,RS.show),kids=[],last='';
+ shown.forEach(function(r){var k=dkey(r.at);if(k!==last){last=k;kids.push(h('div',{class:'rsd'},dlab(r.at)))}kids.push(rowEl(r))});
+ if(v.length>RS.show)kids.push(h('button',{class:'gh',style:'width:100%;margin-top:6px',onclick:function(){RS.show+=15;paintList()}},'Show more ('+(v.length-RS.show)+' left)'));
+ p.replaceChildren.apply(p,kids)}
+function paint(){paintTop();paintFil();paintChips();paintBar();paintList();badge()}
+
+/* ---------- actions ---------- */
+async function call(body){
+ var s=await sb.functions.invoke('umb-restock-send',{body:body}),d=s.data;
+ if(s.error&&s.error.context&&s.error.context.json){try{d=await s.error.context.json()}catch(x){}}
+ if(!d||!d.ok)throw new Error((d&&d.error)||(s.error&&s.error.message)||'failed');
+ return d}
+async function mark(r,on){try{await call({ids:[r.id],mode:on?'mark':'unmark'});r.done=on?new Date().toISOString():null;RS.sel[r.id]=false;paint()}catch(e){err(e)}}
+function dlg(title,kids,okLabel,fn){
+ var d,ok=okLabel?h('button',{class:'pri'},okLabel):null;
+ if(ok)ok.addEventListener('click',async function(){ok.disabled=true;var x=await fn();if(x===false){ok.disabled=false;return}d.close();d.remove()});
+ d=h('dialog',{},h('b',{},title),kids,h('p',{class:'ac'},h('button',{class:'gh',onclick:function(){d.close();d.remove()}},okLabel?'Cancel':'Close'),ok));
+ document.body.append(d);d.showModal()}
+function tplDlg(){
+ var n=h('input',{placeholder:'template_name',value:RS.tpl?RS.tpl.name:''}),l=h('input',{placeholder:'bn',value:RS.tpl?(RS.tpl.lang||'bn'):'bn'});
+ dlg('Restock template',[h('small',{},'Exactly as it is in WhatsApp Manager (approved). It must have 3 variables: {{1}} name, {{2}} item, {{3}} size.'),h('label',{},'Template name'),n,h('label',{},'Language code (bn, en, en_US...)'),l],'Save',async function(){
+  var o={restock_tpl:n.value.trim()?{name:n.value.trim(),lang:l.value.trim()||'bn'}:null};
+  var r=await sb.from('umb_settings').update(o).eq('business_id',BIZ).select('business_id');
+  if(!r.error&&(!r.data||!r.data.length))r=await sb.from('umb_settings').upsert(Object.assign({business_id:BIZ},o)).select('business_id');
+  if(r.error){err(r.error);return false}
+  await loadTpl();paint()})}
+function confirmSend(){
+ var sr=selRows();if(!sr.length)return;
+ var txt=($r('#rsBar textarea').value||'').trim();if(!txt){err(new Error('Write the message first'));return}
+ var c={free:0,tpl:0,sim:0};sr.forEach(function(r){c[route(r)]++});
+ var parts=[];if(c.free)parts.push(c.free+' by free text');if(c.tpl)parts.push(c.tpl+' by template (Meta charges per template message)');if(c.sim)parts.push(c.sim+' test chat(s), nothing really sent');
+ dlg('Send to '+sr.length+' people?',[h('div',{},parts.join(', ')+'.'),h('small',{style:'display:block;margin-top:8px;color:var(--muted)'},'Example: '+fill(txt,sr[0])),h('small',{style:'display:block;margin-top:6px;color:var(--muted)'},'Each person is marked contacted after a successful send, so nobody gets it twice.')],'Send',async function(){
+  var ids=sr.map(function(r){return r.id}),res=[];
+  try{for(var i=0;i<ids.length;i+=10){var d=await call({ids:ids.slice(i,i+10),text:txt});res=res.concat(d.results||[])}}
+  catch(e){err(e)}
+  var n=function(s){return res.filter(function(x){return x.status===s}).length};
+  var bad=res.filter(function(x){return x.status==='failed'||x.status==='skipped'}).slice(0,6);
+  var M={};RS.rows.forEach(function(r){M[r.id]=r});
+  RS.sel={};await load(true);
+  dlg('Done',[h('div',{},'Sent '+n('sent')+' by free text, '+n('template')+' by template, '+n('simulated')+' test, skipped '+n('skipped')+', failed '+n('failed')+'.')].concat(bad.map(function(x){return h('small',{style:'display:block;margin-top:4px;color:#fbbf24'},(M[x.id]?M[x.id].name+': ':'')+x.status+' - '+(x.note||''))})),null)})}
+
+/* ---------- loading, badge ---------- */
+async function load(keep){
+ if(!sb||!BIZ){$r('#rsList').replaceChildren(h('div',{class:'notice'},'Connect Supabase in Settings & Data first.'));return}
+ if(!keep){RS.ready=false;paintList()}
+ try{await loadTpl();RS.rows=await fetchAll();RS.ready=true;paint()}
+ catch(e){RS.ready=true;$r('#rsList').replaceChildren(h('div',{class:'notice'},'Problem: '+((e&&e.message)||e)));err(e)}}
+function badge(){var n=RS.rows.filter(function(r){return !r.sim&&!r.done&&(r.q||0)>0}).length;
+ document.querySelectorAll('[data-t="restock"]').forEach(function(b){var e=b.querySelector('.nbdg');
+  if(!(n>0)){if(e)e.remove();return}
+  if(!e){e=document.createElement('i');e.className='nbdg';b.appendChild(e)}
+  e.textContent=n>99?'99+':String(n)})}
+async function quiet(){if(!sb||!BIZ||document.hidden||!PR||!PR.length)return;try{RS.rows=await fetchAll();RS.ready=true;badge()}catch(e){}}
+
+/* ---------- navigation ---------- */
+var _tr=tab;
+tab=function(t){
+ if(t==='restock'){document.querySelectorAll('main section[id^="t-"]').forEach(function(x){x.hidden=true});sec.hidden=false;
+  var M=$('#m');if(M)M.hidden=true;var g=$('#ngs');if(g)g.style.display='none';
+  document.querySelectorAll('[data-t]').forEach(function(b){b.classList.toggle('active',b.dataset.t==='restock')});
+  $('#pt').textContent='Restock';load();return}
+ sec.hidden=true;return _tr.apply(this,arguments)};
+var sd=document.querySelector('.sidebar [data-t="deliv"]');
+if(sd&&!document.querySelector('.sidebar [data-t="restock"]')){var nb=document.createElement('button');nb.dataset.t='restock';nb.innerHTML='<span class="ico">\u21BB</span> Restock';nb.addEventListener('click',function(){tab('restock')});sd.after(nb)}
+var mb=document.querySelector('.mobilebar');
+if(mb&&!mb.querySelector('[data-t="restock"]')){var mn=document.createElement('button');mn.dataset.t='restock';mn.innerHTML='<span>\u21BB</span>Restock';
+ mn.addEventListener('click',function(){tab('restock');try{mn.scrollIntoView({inline:'center',block:'nearest'})}catch(e){}});
+ var od=mb.querySelector('[data-t="deliv"]');if(od)od.after(mn);else mb.appendChild(mn)}
+document.addEventListener('visibilitychange',function(){if(!document.hidden)quiet()});
+setTimeout(quiet,4000);setInterval(quiet,300000)})();
 })();
 </script>
 </body>
