@@ -1106,6 +1106,7 @@ function paint(d){window.OVD=d;
 var k=d.kpi||{},p=k.prev||{};
 var warn=d.no_cost_items>0?'<span class="ovw">\u26A0 '+d.no_cost_items+' sold item'+(d.no_cost_items===1?' '+
 'has':'s have')+' no cost price, so profit looks too high</span>':'';
+ var cw=d.no_courier_cost>0?'<span class="ovw">\u26A0 '+d.no_courier_cost+' order'+(d.no_courier_cost===1?' has':'s have')+' no courier cost recorded</span>':'';                 
 var mm=d.money||null,mrc=mm?mm.received||{}:{},mtc=mm?mm.to_collect||{}:{},mpf=mm?mm.profit:null;
 $('#ovk').innerHTML=
 card('TOTAL SALES',tk(k.sales),dl(k.sales,p.sales))
@@ -1113,7 +1114,7 @@ card('TOTAL SALES',tk(k.sales),dl(k.sales,p.sales))
 +(mm?card('STILL TO COLLECT',tk(mtc.amount),'<span class="ovd">'+(mtc.orders||0)+' order'+(mtc.orders===1?'':'s')+' open now, any date</span>'):'')
 +card('ORDERS',Number(k.orders||0).toLocaleString('en-IN'),dl(k.orders,p.orders))
 +card('AVG ORDER VALUE',tk(k.aov),dl(k.aov,p.aov))
-+card('PROFIT',tk(k.profit),dl(k.profit,p.profit)+warn)
++card('PROFIT',tk(k.profit),dl(k.profit,p.profit)+warn+cw)
 +(mpf?card('REAL PROFIT',tk(mpf.realized),'<span class="ovd">paid orders only</span>'):'')
 +card('AI DRAFT CONVERSION',k.ai_conversion==null?'\u2013':k.ai_conversion+'%','<span class="ovd">AI-assisted '+
 'orders per chat with an AI reply</span>');
