@@ -861,6 +861,20 @@ orderCard=function(o,its){var el=_oc(o,its);
    if(o.source==='chat'){var p0=el.querySelector('p'),t0=p0&&p0.querySelector('.tg'),nt=tg('From chat','wn');if(t0)t0.after(' ',nt);else if(p0)p0.append(' ',nt);if(o.status==='draft'){var nn=h('p',{style:'color:#d9a441;font-size:13px;margin:6px 0'},'Made automatically from the chat - please check the phone, address, district and delivery charge before you confirm.'),ac0=el.querySelector('.ac');if(ac0)el.insertBefore(nn,ac0);else el.append(nn)}}                         
  if(o.status!=='cancelled'&&o.status!=='draft')el.append(h('p',{class:'ac'},h('button',{class:'gh',onclick:function(){receiptDlg(o,its)}},'Receipt')));
  return el};
+  var _oc2=orderCard;
+orderCard=function(o,its){var el=_oc2(o,its);
+ if((window.isAdmin&&window.isAdmin())&&o.refund_status){var amt=Number(o.refund_amount||0),rp;
+  if(o.refund_status==='due')rp=h('p',{class:'ac'},h('b',{style:'color:#d9a441'},'Refund due \u09F3'+amt),' ',h('button',{class:'pri',onclick:function(){markRefunded(o)}},'Mark refunded'));
+  else rp=h('p',{},tg('Refunded \u09F3'+amt,'ok'),' ',h('small',{},o.refunded_at?new Date(o.refunded_at).toLocaleDateString():''));
+  el.append(rp)}
+ return el};
+async function markRefunded(o){
+ var v=prompt('Refund amount for '+o.order_no+' (\u09F3):',o.refund_amount);if(v===null)return;
+ var a=Number(v);if(!(a>=0)||v===''){alert('Please type a number');return}
+ var r=await sb.from('umb_orders').update({refund_status:'done',refund_amount:a,refunded_at:new Date().toISOString()}).eq('id',o.id).eq('refund_status','due');
+ if(r.error){err(r.error);return}
+ $('#st').textContent=o.order_no+' refund of \u09F3'+a+' marked done';
+ renderOrders()}
 function esc(x){return String(x==null?'':x).replace(/[&<>"]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]})}
 function rHtml(no,s){
  var row=function(a,b,bold){return '<tr><td>'+a+'</td><td style="text-align:right">'+(bold?'<b>'+b+'</b>':b)+'</td></tr>'};
@@ -1112,10 +1126,12 @@ var warn=d.no_cost_items>0?'<span class="ovw">\u26A0 '+d.no_cost_items+' sold it
 'has':'s have')+' no cost price, so profit looks too high</span>':'';
  var cw=d.no_courier_cost>0?'<span class="ovw">\u26A0 '+d.no_courier_cost+' order'+(d.no_courier_cost===1?' has':'s have')+' no courier cost recorded</span>':'';                 
 var mm=d.money||null,mrc=mm?mm.received||{}:{},mtc=mm?mm.to_collect||{}:{},mpf=mm?mm.profit:null;
+ var rfd=d.refund||null,rfc=(rfd&&(Number(rfd.due_orders)||Number(rfd.done_orders)))?card('REFUNDS',tk(rfd.due_amount),'<span class="ovd">'+(rfd.due_orders||0)+' due now \u00B7 '+tk(rfd.done_amount)+' refunded ('+(rfd.done_orders||0)+')</span>'):'';                 
 $('#ovk').innerHTML=
 card('TOTAL SALES',tk(k.sales),dl(k.sales,p.sales))
 +(mm?card('COLLECTED',tk(mrc.amount),'<span class="ovd">'+(mrc.orders||0)+' order'+(mrc.orders===1?'':'s')+' with money in</span>'):'')
 +(mm?card('STILL TO COLLECT',tk(mtc.amount),'<span class="ovd">'+(mtc.orders||0)+' order'+(mtc.orders===1?'':'s')+' open now, any date</span>'):'')
++rfc  
 +card('ORDERS',Number(k.orders||0).toLocaleString('en-IN'),dl(k.orders,p.orders))
 +card('AVG ORDER VALUE',tk(k.aov),dl(k.aov,p.aov))
 +card('PROFIT',tk(k.profit),dl(k.profit,p.profit)+warn+cw)
@@ -1186,7 +1202,8 @@ var r=await sb.rpc('umb_dashboard_overview',{p_business:biz,p_from:sp.from.toISO
 p_category:OV.cat||null,p_district:OV.dist||null});
 if(my!==OV.tok)return;if(r.error)throw r.error;
 var mr=(OV.cat||OV.dist)?null:await sb.rpc('umb_money_summary',{p_business:biz,p_from:sp.from.toISOString(),p_to:sp.to.toISOString(),p_tz:'Asia/Dhaka'});
-if(my!==OV.tok)return;r.data.money=(mr&&!mr.error)?mr.data:null;paint(r.data);
+var rf=(window.isAdmin&&window.isAdmin()&&!(OV.cat||OV.dist))?await sb.rpc('umb_refund_summary',{p_business:biz,p_from:sp.from.toISOString(),p_to:sp.to.toISOString()}):null;
+if(my!==OV.tok)return;r.data.money=(mr&&!mr.error)?mr.data:null;r.data.refund=(rf&&!rf.error)?rf.data:null;paint(r.data);
 if(mr&&mr.error)msg('Collected numbers could not load: '+mr.error.message)}
 catch(e){if(my===OV.tok)msg('Could not load the overview: '+((e&&e.message)||e))}}
 $('#ovr').addEventListener('click',function(e){var b=e.target.closest('button');if(!b)return;
