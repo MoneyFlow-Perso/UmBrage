@@ -3372,7 +3372,7 @@ function render(){
  x+='<div class="rs-grid tiles" style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px">'
   +card('NET PROFIT',T(t.net_profit),dl(t.net_profit,p.net_profit),1)+card('SALES AFTER DISCOUNT',T(t.revenue),dl(t.revenue,p.revenue))
   +card('PRODUCT COST',T(t.cogs),dl(t.cogs,p.cogs))+card('GROSS PROFIT',T(t.gross),dl(t.gross,p.gross))
-  card('DELIVERY (NOT PROFIT)',T(t.delivery),dl(t.delivery,p.delivery))+card('EXTRA COSTS',T(t.extra),dl(t.extra,p.extra))
+  +card('DELIVERY (NOT PROFIT)',T(t.delivery),dl(t.delivery,p.delivery))+card('EXTRA COSTS',T(t.extra),dl(t.extra,p.extra))
   +card('MARGIN',mg+'%','<span class="ovd">net profit / sales</span>')+'</div>';
  x+='<div class="rs-sub" style="margin-top:8px;font-size:12px">Net profit = sales after discounts - product cost - extra costs. Delivery charges are passed on to the courier, so they are not profit. Cancelled, draft and returned orders are not counted.</div>';
  if(t.no_cost_lines>0)x+=warn('\u26A0 '+t.no_cost_lines+' sold line'+(t.no_cost_lines===1?' has':'s have')+' no cost price, so profit looks too high. Set the cost prices below.');
