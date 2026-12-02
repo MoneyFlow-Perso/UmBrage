@@ -646,6 +646,9 @@ if(s.error&&s.error.context&&s.error.context.json){try{d=await s.error.context.j
 if(d&&d.ok&&d.simulated){}else if(d&&d.ok){m.st='sent';render();$('#st').style.borderColor='';$('#st').textContent='Sent on WhatsApp. Delivered and read marks appear after you reload the page.';return}
 else{m.st='failed';render();err(new Error((d&&d.error)||(s.error&&s.error.message)||'send failed'));return}}
 render()}catch(e){err(e)}};
+var _ap3=approve,CONF_RE=/কনফার্ম\s*(করা\s*)?হয়েছে|কনফার্ম\s*হয়ে\s*গেছে|(order|it)\s*(is|has been|was)\s*confirmed|order\s*confirmed|have\s*confirmed\s*your/i;
+approve=async function(c,t){try{if(sb&&CONF_RE.test(String(t||''))){var q=await sb.from('umb_orders').select('id').eq('conversation_id',c.id).in('status',['confirmed','shipped','delivered']).limit(1);if(!q.error&&!(q.data||[]).length&&!confirm('This chat has no confirmed order yet, but your message says the order is confirmed.\n\nSend it anyway?'))return}}catch(e){}
+return _ap3(c,t)};
   var START=Date.now()-60000,AUTO={};
 async function autoDraft(){
   for(var i=0;i<convs.length;i++){
@@ -855,6 +858,7 @@ async function cancelOrder(o){
   /* ===== Receipts ===== */
 var _oc=orderCard;
 orderCard=function(o,its){var el=_oc(o,its);
+   if(o.source==='chat'){var p0=el.querySelector('p'),t0=p0&&p0.querySelector('.tg'),nt=tg('From chat','wn');if(t0)t0.after(' ',nt);else if(p0)p0.append(' ',nt);if(o.status==='draft'){var nn=h('p',{style:'color:#d9a441;font-size:13px;margin:6px 0'},'Made automatically from the chat - please check the phone, address, district and delivery charge before you confirm.'),ac0=el.querySelector('.ac');if(ac0)el.insertBefore(nn,ac0);else el.append(nn)}}                         
  if(o.status!=='cancelled'&&o.status!=='draft')el.append(h('p',{class:'ac'},h('button',{class:'gh',onclick:function(){receiptDlg(o,its)}},'Receipt')));
  return el};
 function esc(x){return String(x==null?'':x).replace(/[&<>"]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]})}
