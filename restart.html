@@ -3369,16 +3369,19 @@ function chips(){var c=document.getElementById('finr');if(c)c.innerHTML=RG.map(f
 function render(){
  var d=D,t=d.totals,p=d.prev,x='',cp=d.catalog||[];
  var mg=t.revenue>0?Math.round(t.net_profit/t.revenue*1000)/10:0;
- x+='<div class="rs-grid tiles" style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px">'
-  +card('NET PROFIT',T(t.net_profit),dl(t.net_profit,p.net_profit),1)+card('SALES AFTER DISCOUNT',T(t.revenue),dl(t.revenue,p.revenue))
-  +card('PRODUCT COST',T(t.cogs),dl(t.cogs,p.cogs))+card('GROSS PROFIT',T(t.gross),dl(t.gross,p.gross))
-  +card('DELIVERY (NOT PROFIT)',T(t.delivery),dl(t.delivery,p.delivery))+card('EXTRA COSTS',T(t.extra),dl(t.extra,p.extra))
-  +card('MARGIN',mg+'%','<span class="ovd">net profit / sales</span>')+'</div>';
- x+='<div class="rs-sub" style="margin-top:8px;font-size:12px">Net profit = sales after discounts - product cost - extra costs. Delivery charges are passed on to the courier, so they are not profit. Cancelled, draft and returned orders are not counted.</div>';
- if(t.no_cost_lines>0)x+=warn('\u26A0 '+t.no_cost_lines+' sold line'+(t.no_cost_lines===1?' has':'s have')+' no cost price, so profit looks too high. Set the cost prices below.');
- var neg=(d.products||[]).filter(function(q){return q.profit<0}).map(function(q){return E(q.name)});
- if(neg.length)x+=warn('\u26A0 Sold below cost in this period: '+neg.join(', ')+'.');
- if(!(t.extra>0))x+=warn('No extra costs recorded in this period. Add ads, courier, packaging or rent to see your real profit.');
+   var cr=(Number(t.courier)||0)+(Number(t.courier_returned)||0),pcr=(p&&p.courier!=null)?(Number(p.courier)||0)+(Number(p.courier_returned)||0):0;
+  x+='<div class="rs-grid tiles" style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px">'
+   +card('NET PROFIT',T(t.net_profit),dl(t.net_profit,p.net_profit),1)+card('SALES AFTER DISCOUNT',T(t.revenue),dl(t.revenue,p.revenue))
+   +card('PRODUCT COST',T(t.cogs),dl(t.cogs,p.cogs))+card('GROSS PROFIT',T(t.gross),dl(t.gross,p.gross))
+   +card('DELIVERY CHARGED',T(t.delivery),dl(t.delivery,p.delivery))+card('COURIER COST (PAID)',T(cr),dl(cr,pcr))
+   +card('EXTRA COSTS',T(t.extra),dl(t.extra,p.extra))
+   +card('MARGIN',mg+'%','<span class="ovd">net profit / sales</span>')+'</div>';
+  x+='<div class="rs-sub" style="margin-top:8px;font-size:12px">Net profit = sales after discounts - product cost - extra costs. For orders with a courier cost recorded, the delivery charge you collected minus the courier cost is also counted (free delivery shows as a loss, and a parcel that came back counts its courier cost). Orders with no courier cost recorded behave as before. Cancelled, draft and returned orders are not counted as sales.</div>';
+  if(t.no_courier_orders>0)x+=warn('\u26A0 '+t.no_courier_orders+' order'+(t.no_courier_orders===1?' has':'s have')+' no courier cost recorded yet, so profit may look too high. Shipped ones can be fixed on the Deliveries page (Set on the order).');
+  if(t.no_cost_lines>0)x+=warn('\u26A0 '+t.no_cost_lines+' sold line'+(t.no_cost_lines===1?' has':'s have')+' no cost price, so profit looks too high. Set the cost prices below.');
+  var neg=(d.products||[]).filter(function(q){return q.profit<0}).map(function(q){return E(q.name)});
+  if(neg.length)x+=warn('\u26A0 Sold below cost in this period: '+neg.join(', ')+'.');
+  if(!(t.extra>0))x+=warn('No extra costs recorded in this period. Add ads, packaging or rent to see your real profit.');
  x+='<div class="rs-card p" style="margin-top:12px"><div class="rs-sub">DAILY PROFIT</div><div id="finch" style="height:250px">'+(window.echarts?'':'<div class="rs-sub">The chart library did not load.</div>')+'</div></div>';
  x+=head('EXTRA COSTS','<button type="button" class="pri" id="finadd">+ Add cost</button>');
  var tc=(d.categories||[]).reduce(function(s,c){return s+(Number(c.amount)||0)},0);
