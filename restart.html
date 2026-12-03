@@ -4225,6 +4225,100 @@ setInterval(function(){
  if(!C||!document.body.contains(C)){var c=mk();if(c){c.style.display='';loaded=false;look()}}},2000);
 var cx=$i('cx');if(cx)cx.addEventListener('click',function(){setTimeout(function(){loaded=false;S=null;open=false;if(C){C.remove();C=null}},80)});
 })();
+      /* ===== Order confirmed message (v40): when staff tap Confirm order, the customer gets the confirmation on WhatsApp by code (no AI). ON/OFF card on the Automation Center page ===== */
+(function(){
+var KEY='crm:automation',C=null,ON=null,loaded=false,cur='',ERR='';
+var BNW=['dam','koto','taka','kemon','ache','achhe','lagbe','hobe','ami','apni','amar','apnar','korbo','den','dibo','pabo','nibo','nebo','kon','ki','jonno','chai','bhai','vai','apu','dite','nite','pathan','pathaben','janan','nai','nei','kinbo','ji','jee','thik','accha','acha'];
+function adm(){return !!(window.isAdmin&&window.isAdmin())}
+function ok(){return !!(typeof sb!=='undefined'&&sb&&typeof BIZ!=='undefined'&&BIZ)}
+function $i(id){return document.getElementById(id)}
+function lang(a){var s=a.join(' ');if(/[\u0980-\u09FF]/.test(s))return 'bn';return s.toLowerCase().replace(/[^a-z\s]/g,' ').split(/\s+/).some(function(w){return BNW.indexOf(w)>-1})?'bn':'en'}
+function bd(n){return String(n).replace(/\d/g,function(d){return '\u09E6\u09E7\u09E8\u09E9\u09EA\u09EB\u09EC\u09ED\u09EE\u09EF'[d]})}
+var PM={bkash:'bKash',nagad:'Nagad',rocket:'Rocket',bank:'Bank transfer',other:'Other'};
+function build(o,its,lg){
+ var bn=lg==='bn',m=function(n){n=Math.round(Number(n)||0);return bn?bd(n)+' \u099F\u09BE\u0995\u09BE':'\u09F3'+n},
+ tot=Number(o.total)||0,dl=Number(o.delivery_charge)||0,ds=Number(o.discount)||0,ad=Number(o.advance_paid)||0,L=[];
+ L.push(bn?'\u09A7\u09A8\u09CD\u09AF\u09AC\u09BE\u09A6! \u0986\u09AA\u09A8\u09BE\u09B0 \u0985\u09B0\u09CD\u09A1\u09BE\u09B0 '+o.order_no+' \u0995\u09A8\u09AB\u09BE\u09B0\u09CD\u09AE \u09B9\u09DF\u09C7\u099B\u09C7\u0964':'Thank you! Your order '+o.order_no+' is confirmed.');
+ L.push('');
+ its.forEach(function(i){L.push('\u2022 '+(bn?bd(i.qty):i.qty)+' \u00D7 '+i.product_name+(i.size?' '+i.size:'')+(i.color?' / '+i.color:''))});
+ L.push('');
+ L.push((bn?'\u09A1\u09C7\u09B2\u09BF\u09AD\u09BE\u09B0\u09BF \u099A\u09BE\u09B0\u09CD\u099C: ':'Delivery charge: ')+(dl>0?m(dl):(bn?'\u09AB\u09CD\u09B0\u09BF':'Free')));
+ if(ds>0)L.push((bn?'\u09A1\u09BF\u09B8\u0995\u09BE\u0989\u09A8\u09CD\u099F: ':'Discount: ')+m(ds));
+ L.push((bn?'\u09AE\u09CB\u099F: ':'Total: ')+m(tot));
+ var pm=String(o.payment_method||'').toLowerCase();
+ if(o.payment_status==='paid')L.push(bn?'\u09AA\u09C7\u09AE\u09C7\u09A8\u09CD\u099F: \u09AA\u09B0\u09BF\u09B6\u09CB\u09A7\u09BF\u09A4':'Payment: paid');
+ else if(ad>0)L.push(bn?'\u0985\u0997\u09CD\u09B0\u09BF\u09AE '+m(ad)+' \u09AA\u09C7\u09DF\u09C7\u099B\u09BF\u0964 \u09A1\u09C7\u09B2\u09BF\u09AD\u09BE\u09B0\u09BF\u09B0 \u09B8\u09AE\u09DF \u09A6\u09BF\u09A4\u09C7 \u09B9\u09AC\u09C7 '+m(Math.max(0,tot-ad))+'\u0964':'We received your advance of '+m(ad)+'. Pay '+m(Math.max(0,tot-ad))+' on delivery.');
+ else if(pm==='cod'||!pm)L.push(bn?'\u09AA\u09C7\u09AE\u09C7\u09A8\u09CD\u099F: \u0995\u09CD\u09AF\u09BE\u09B6 \u0985\u09A8 \u09A1\u09C7\u09B2\u09BF\u09AD\u09BE\u09B0\u09BF ('+m(tot)+')':'Payment: cash on delivery ('+m(tot)+')');
+ else L.push((bn?'\u09AA\u09C7\u09AE\u09C7\u09A8\u09CD\u099F: ':'Payment: ')+(PM[pm]||pm));
+ L.push('');
+ L.push(bn?'\u0986\u09AE\u09B0\u09BE \u09B6\u09C0\u0998\u09CD\u09B0\u0987 \u0986\u09AA\u09A8\u09BE\u09B0 \u09AA\u09BE\u09B0\u09CD\u09B8\u09C7\u09B2 \u09AA\u09BE\u09A0\u09BE\u09A8\u09CB\u09B0 \u09AC\u09CD\u09AF\u09AC\u09B8\u09CD\u09A5\u09BE \u0995\u09B0\u099B\u09BF\u0964 \u0995\u09CB\u09A8\u09CB \u09AA\u09CD\u09B0\u09B6\u09CD\u09A8 \u09A5\u09BE\u0995\u09B2\u09C7 \u099C\u09BE\u09A8\u09BE\u09AC\u09C7\u09A8\u0964':'We are arranging your parcel now. Please tell us if you have any questions.');
+ return L.join('\n')}
+window.__confirmText=build;
+function note(t){var e=$i('st');if(e)e.textContent=(e.textContent?e.textContent+' | ':'')+t}
+var _co=confirmOrder;
+confirmOrder=async function(o){
+ var was=o&&o.status;
+ await _co.apply(this,arguments);
+ try{
+  if(!ok()||was!=='draft'||!o.conversation_id)return;
+  var q=await sb.from('umb_orders').select('*').eq('id',o.id).maybeSingle();
+  if(q.error||!q.data||q.data.status!=='confirmed')return;
+  var s=await sb.from('umb_settings').select('confirm_msg').eq('business_id',BIZ).maybeSingle();
+  if(s.error){note('Confirmation message not sent: '+s.error.message);return}
+  if(s.data&&s.data.confirm_msg===false)return;
+  var cv=await sb.from('umb_conversations').select('channel').eq('id',o.conversation_id).maybeSingle();
+  if(cv.error||!cv.data||cv.data.channel!=='whatsapp'){note('No WhatsApp chat linked, so no confirmation message was sent.');return}
+  var its=(await sb.from('umb_order_items').select('*').eq('order_id',o.id)).data||[];
+  var inc=(await sb.from('umb_messages').select('body').eq('conversation_id',o.conversation_id).eq('direction','in').order('created_at',{ascending:false}).limit(6)).data||[];
+  var text=build(q.data,its,inc.length?lang(inc.map(function(x){return x.body||''})):'bn');
+  var ins=await sb.from('umb_messages').insert({business_id:BIZ,conversation_id:o.conversation_id,direction:'out',status:'approved',body:text,ai_generated:false}).select('id').single();
+  if(ins.error)throw ins.error;
+  var sd=await sb.functions.invoke('umb-send',{body:{message_id:ins.data.id}}),d=sd.data;
+  if(sd.error&&sd.error.context&&sd.error.context.json){try{d=await sd.error.context.json()}catch(x){}}
+  if(d&&d.ok&&d.simulated)note('Test chat: confirmation message not sent.');
+  else if(d&&d.ok)note('Confirmation message sent on WhatsApp.');
+  else note('Order confirmed, but the message was not sent: '+((d&&d.error)||(sd.error&&sd.error.message)||'unknown')+'. Open the chat to copy it.')}
+ catch(e){note('Order confirmed, but the confirmation message failed: '+((e&&e.message)||e))}};
+var css=document.createElement('style');css.textContent='#cmcard:hover{transform:none!important}#cmcard .scr{display:flex;align-items:flex-start;gap:8px;margin-top:12px;font-size:13px}#cmcard .scr input[type=checkbox]{width:18px;height:18px;flex:none;padding:0;margin:1px 0 0}#cmcard .sch{font-size:11px;color:var(--muted);margin-top:3px;line-height:1.4}';document.head.appendChild(css);
+function mk(){
+ if(C&&document.body.contains(C))return C;
+ var f=$i('crmf');if(!f||!f.parentNode)return null;
+ C=document.createElement('div');C.id='cmcard';C.className='rs-card p';C.style.cssText='display:none;margin:0 0 12px';
+ f.parentNode.insertBefore(C,f);
+ C.addEventListener('click',function(e){var t=e.target.closest&&e.target.closest('[data-cm]');if(t&&t.getAttribute('data-cm')==='save')save()});
+ return C}
+function draw(){
+ if(!adm()){if(C){C.remove();C=null}return}
+ var c=mk();if(!c)return;
+ var h='<span class="rs-sub" style="display:block">ORDER CONFIRMED MESSAGE</span><b style="font-size:16px;color:'+(ON===false?'#fbbf24':'#19f39b')+'">'+(ERR?'Could not load':(!loaded?'Checking...':(ON?'ON':'OFF')))+'</b>';
+ if(loaded&&!ERR)h+='<div class="sch">When staff tap Confirm order on an order that came from a WhatsApp chat, the customer gets the order summary (items, delivery, total, payment) by itself. No AI call.</div><div class="scr"><input type="checkbox" id="cm_on"'+(ON?' checked':'')+'><label for="cm_on"><b>Send it when an order is confirmed</b></label></div><div style="margin-top:12px"><button type="button" class="pri" data-cm="save">Save</button></div><div id="cmm" class="sch" style="margin-top:8px"></div>';
+ else if(ERR)h+='<div class="sch" style="color:#fb7185;margin-top:8px">'+String(ERR).replace(/</g,'&lt;')+'</div>';
+ c.innerHTML=h}
+async function look(){
+ if(!ok()||!adm())return;
+ try{var r=await sb.from('umb_settings').select('confirm_msg').eq('business_id',BIZ).maybeSingle();
+  if(r.error)throw r.error;
+  ON=!(r.data&&r.data.confirm_msg===false);ERR='';loaded=true}
+ catch(e){ERR='Could not load: '+((e&&e.message)||e)}
+ draw()}
+async function save(){
+ if(!adm()||!ok())return;
+ var v=!!($i('cm_on')&&$i('cm_on').checked),m=$i('cmm');if(m){m.textContent='Saving...';m.style.color='var(--muted)'}
+ try{var r=await sb.from('umb_settings').update({confirm_msg:v}).eq('business_id',BIZ).select('business_id');
+  if(r.error)throw r.error;
+  if(!r.data||!r.data.length){r=await sb.from('umb_settings').upsert({business_id:BIZ,confirm_msg:v}).select('business_id');if(r.error)throw r.error}
+  ON=v;draw();m=$i('cmm');if(m){m.textContent='Saved.';m.style.color='#19f39b'}}
+ catch(e){m=$i('cmm');if(m){m.textContent='Could not save: '+((e&&e.message)||e);m.style.color='#fb7185'}}}
+var _t=tab;
+tab=function(t){_t.apply(this,arguments);cur=String(t);
+ if(cur===KEY&&adm()){var c=mk();if(c){c.style.display='';if(!loaded)look();else draw()}}
+ else if(C)C.style.display='none'};
+setInterval(function(){
+ if(cur!==KEY)return;
+ if(!adm()){if(C){C.remove();C=null}return}
+ if(!C||!document.body.contains(C)){var c=mk();if(c){c.style.display='';loaded=false;look()}}},2000);
+var cx=$i('cx');if(cx)cx.addEventListener('click',function(){setTimeout(function(){loaded=false;ON=null;if(C){C.remove();C=null}},80)});
+})();
   /* ===== Stock in chats (v36): two new choices ("few left" and "exact number") and the "few left" level, inside Brand knowledge ===== */
 (function(){
 var sel=document.getElementById('ksk');if(!sel)return;
