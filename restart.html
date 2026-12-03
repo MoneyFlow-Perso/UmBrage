@@ -863,7 +863,7 @@ orderCard=function(o,its){var el=_oc(o,its);
  return el};
   var _oc2=orderCard;
 orderCard=function(o,its){var el=_oc2(o,its);
- if((window.isAdmin&&window.isAdmin())&&o.refund_status){var amt=Number(o.refund_amount||0),rp;
+  if(o.refund_status){var amt=Number(o.refund_amount||0),rp;
   if(o.refund_status==='due')rp=h('p',{class:'ac'},h('b',{style:'color:#d9a441'},'Refund due \u09F3'+amt),' ',h('button',{class:'pri',onclick:function(){markRefunded(o)}},'Mark refunded'));
   else rp=h('p',{},tg('Refunded \u09F3'+amt,'ok'),' ',h('small',{},o.refunded_at?new Date(o.refunded_at).toLocaleDateString():''));
   el.append(rp)}
@@ -1202,7 +1202,7 @@ var r=await sb.rpc('umb_dashboard_overview',{p_business:biz,p_from:sp.from.toISO
 p_category:OV.cat||null,p_district:OV.dist||null});
 if(my!==OV.tok)return;if(r.error)throw r.error;
 var mr=(OV.cat||OV.dist)?null:await sb.rpc('umb_money_summary',{p_business:biz,p_from:sp.from.toISOString(),p_to:sp.to.toISOString(),p_tz:'Asia/Dhaka'});
-var rf=(window.isAdmin&&window.isAdmin()&&!(OV.cat||OV.dist))?await sb.rpc('umb_refund_summary',{p_business:biz,p_from:sp.from.toISOString(),p_to:sp.to.toISOString()}):null;
+var rf=(!(OV.cat||OV.dist))?await sb.rpc('umb_refund_summary',{p_business:biz,p_from:sp.from.toISOString(),p_to:sp.to.toISOString()}):null;
 if(my!==OV.tok)return;r.data.money=(mr&&!mr.error)?mr.data:null;r.data.refund=(rf&&!rf.error)?rf.data:null;paint(r.data);
 if(mr&&mr.error)msg('Collected numbers could not load: '+mr.error.message)}
 catch(e){if(my===OV.tok)msg('Could not load the overview: '+((e&&e.message)||e))}}
