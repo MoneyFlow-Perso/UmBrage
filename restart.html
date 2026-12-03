@@ -4279,9 +4279,16 @@ confirmOrder=async function(o){
   var inc=(await sb.from('umb_messages').select('body').eq('conversation_id',o.conversation_id).eq('direction','in').order('created_at',{ascending:false}).limit(6)).data||[];
   var text=build(q.data,its,inc.length?lang(inc.map(function(x){return x.body||''})):'bn');
   D.push('built:'+text.length);
-  var ins=await sb.from('umb_messages').insert({business_id:BIZ,conversation_id:o.conversation_id,direction:'out',status:'approved',body:text,ai_generated:false}).select('id').single();
+    var od=await sb.from('umb_messages').select('id,ai_generated,edited').eq('conversation_id',o.conversation_id).eq('direction','out').eq('status','draft').limit(1);
+  D.push('open-draft:'+(od.data&&od.data.length?(od.data[0].ai_generated&&!od.data[0].edited?'ai':'staff'):'none'));
+  if(od.data&&od.data.length){var x0=od.data[0];
+   if(x0.ai_generated&&!x0.edited){var dd=await sb.from('umb_messages').update({status:'discarded'}).eq('id',x0.id);if(dd.error)throw new Error('discard: '+dd.error.message)}
+   else{note('Order confirmed, but the confirmation message was not sent: this chat has a draft you edited. Send or discard it, then message the customer.');return}}
+  var ins=await sb.from('umb_messages').insert({business_id:BIZ,conversation_id:o.conversation_id,direction:'out',status:'draft',body:text,ai_generated:false}).select('id').single();
   if(ins.error)throw new Error('insert: '+ins.error.message);
-  D.push('inserted');
+  var ap=await sb.from('umb_messages').update({status:'approved'}).eq('id',ins.data.id);
+  if(ap.error)throw new Error('approve: '+ap.error.message);
+  D.push('approved');
   var sd=await sb.functions.invoke('umb-send',{body:{message_id:ins.data.id}}),d=sd.data;
   if(sd.error&&sd.error.context&&sd.error.context.json){try{d=await sd.error.context.json()}catch(x){}}
   D.push('send:'+JSON.stringify(d||(sd.error&&sd.error.message)||'none').slice(0,150));
