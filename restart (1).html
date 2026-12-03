@@ -809,6 +809,10 @@ async function orderDlg(c){
  if(F.pay){pm.value=F.pay;mk(pm)}
  if(F.items.length){F.items.forEach(function(x){addRow();var r=items[items.length-1];r.ps.value=x.k;fillV(r);r.zs.value=x.i;r.qt.value=x.q;[r.ps,r.zs,r.qt].forEach(mk);calc()})}else addRow();
  if(F.phone||F.address||F.district||F.pay||F.items.length)dlg.insertBefore(h('p',{style:'color:#d9a441;font-size:13px;margin:6px 0'},'Yellow fields were filled from the chat - please check them.'),dlg.children[1]);
+   var rk=h('p',{style:'margin:4px 0'}),rkt=null,pr0=ph.parentNode&&ph.parentNode.parentNode;
+ if(pr0)pr0.after(rk);
+ ph.addEventListener('input',function(){clearTimeout(rkt);rkt=setTimeout(function(){riskLoad(rk,ph.value,null)},500)});
+ riskLoad(rk,ph.value,null);
  dlg.showModal()}
   /* ===== Orders tab ===== */
 (function(){
@@ -867,6 +871,28 @@ orderCard=function(o,its){var el=_oc2(o,its);
   if(o.refund_status==='due')rp=h('p',{class:'ac'},h('b',{style:'color:#d9a441'},'Refund due \u09F3'+amt),' ',h('button',{class:'pri',onclick:function(){markRefunded(o)}},'Mark refunded'));
   else rp=h('p',{},tg('Refunded \u09F3'+amt,'ok'),' ',h('small',{},o.refunded_at?new Date(o.refunded_at).toLocaleDateString():''));
   el.append(rp)}
+ return el};
+  /* ===== W4 phone risk tag (v41) ===== */
+var RKC={};
+function riskPaint(el,r){
+ el.replaceChildren();if(!r||!r.level)return;
+ var n=r.counted||0,b=(r.returned||0)+(r.failed||0);
+ var m={'new':['New customer','ok'],'good':['Good history \u00b7 '+(r.delivered||0)+' delivered','ok'],'careful':['Careful \u00b7 '+b+' of '+n+' parcels came back','wn'],'high':['High risk \u00b7 '+b+' of '+n+' parcels came back','wn']}[r.level];
+ if(!m)return;
+ el.append(tg(m[0],m[1]));
+ if(r.level==='high')el.append(h('small',{style:'color:#d9a441'},' Think about asking for an advance before you confirm.'))}
+function riskLoad(el,phone,exId){
+ var d=String(phone||'').replace(/\D/g,'');
+ if(d.length<10||!sb||!BIZ){el.replaceChildren();return}
+ var k=d.slice(-10)+'|'+(exId||''),c=RKC[k];
+ if(!c||Date.now()-c.t>60000)c=RKC[k]={t:Date.now(),p:sb.rpc('umb_phone_risk',{p_business:BIZ,p_phone:String(phone),p_exclude:exId||null}).then(function(x){return x.error?null:x.data},function(){return null})};
+ c.p.then(function(r){riskPaint(el,r)})}
+var _oc3=orderCard;
+orderCard=function(o,its){var el=_oc3(o,its);
+ if(o.phone&&(o.status==='draft'||(o.status==='confirmed'&&(!o.delivery_status||o.delivery_status==='pending')))){
+  var rk=h('p',{style:'margin:6px 0'}),ac=el.querySelector('.ac');
+  if(ac)el.insertBefore(rk,ac);else el.append(rk);
+  riskLoad(rk,o.phone,o.id)}
  return el};
 async function markRefunded(o){
  var v=prompt('Refund amount for '+o.order_no+' (\u09F3):',o.refund_amount);if(v===null)return;
