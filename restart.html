@@ -1690,6 +1690,15 @@ var _pe=paintExtras;paintExtras=function(){_pe.apply(this,arguments);paintStock(
 var DS=[['pending','Pending'],['shipped','On the way'],['delivered','Delivered'],['returned','Returned'],['failed','Failed']],
 DL={pending:'Pending',shipped:'On the way',delivered:'Delivered',returned:'Returned',failed:'Failed'},
 COUR=['Pathao','Steadfast','RedX','Paperfly','eCourier','Sundarban','Own rider','Pickup','Hand delivery'],FL='all';
+var DAYS=3;
+function isLate(o){var s=o.delivery_status||'pending';return(s==='pending'||s==='shipped')&&!o.returned_at&&Date.now()-new Date(o.created_at).getTime()>DAYS*864e5}
+function waNo(p){var d=String(p||'').replace(/\D/g,'');if(/^01\d{9}$/.test(d))return'88'+d;if(/^8801\d{9}$/.test(d))return d;return''}
+function dlyTxt(o){var s=o.delivery_status||'pending',nm=o.customer_name||'',no=o.order_no||'';
+return s==='shipped'?'আসসালামু আলাইকুম '+nm+'! আপনার অর্ডার '+no+' কুরিয়ারে আছে'+(o.courier?' ('+o.courier+(o.tracking_no?', ট্র্যাকিং '+o.tracking_no:'')+')':'')+'। পৌঁছাতে একটু দেরি হচ্ছে, এজন্য আমরা দুঃখিত। শীঘ্রই পৌঁছে যাবে ইনশাআল্লাহ। কোনো সমস্যা হলে এখানে জানাবেন।':'আসসালামু আলাইকুম '+nm+'! আপনার অর্ডার '+no+' আমরা পেয়েছি, পাঠাতে একটু দেরি হচ্ছে, এজন্য আমরা দুঃখিত। খুব শীঘ্রই আপনার অর্ডার পাঠানো হবে। কোনো প্রশ্ন থাকলে এখানে জানাবেন।'}
+function dlyDlg(o){var t=h('textarea',{rows:'6',style:'width:100%'}),k=h('input',{type:'checkbox',checked:''});t.value=dlyTxt(o);
+dlgOf('Message customer \u00B7 '+o.order_no,[h('small',{},(o.customer_name||'')+' \u00B7 '+(o.phone||'')),h('label',{},'Message (you can edit it)'),t,h('label',{style:'display:flex;gap:8px;align-items:center;margin-top:8px'},k,'Mark as told when I open WhatsApp')],'Open WhatsApp',function(){
+window.open('https://wa.me/'+waNo(o.phone)+'?text='+encodeURIComponent(t.value),'_blank');
+return k.checked?setSt(o,{delay_told_at:new Date().toISOString()}):true})}
 $('#t-ord').after(h('section',{id:'t-deliv',hidden:''},h('div',{class:'ovr',id:'dvf',style:'margin:6px 0 12px'}),h('div',{id:'dvl'})));
 window.DELIV_TAB='deliv';
 var _t6=tab;
@@ -1708,27 +1717,29 @@ if(r.error){err(r.error);return}
 var ids=r.data.map(function(o){return o.id}),by={};
 if(ids.length){var it=await sb.from('umb_order_items').select('*').in('order_id',ids);
 if(it.error){err(it.error);return}it.data.forEach(function(i){(by[i.order_id]=by[i.order_id]||[]).push(i)})}
-var cnt={all:r.data.length};DS.forEach(function(d){cnt[d[0]]=0});
-r.data.forEach(function(o){var s=o.delivery_status||'pending';if(cnt[s]==null)s='pending';cnt[s]++});
-var f=$('#dvf');f.replaceChildren.apply(f,[['all','All']].concat(DS).map(function(d){return h('button',{'data-f':d[0],class:d[0]===FL?'on':''},d[1]+' '+cnt[d[0]])}));
-var list=r.data.filter(function(o){return FL==='all'||(o.delivery_status||'pending')===FL});
+var cnt={all:r.data.length,late:0};DS.forEach(function(d){cnt[d[0]]=0});
+r.data.forEach(function(o){var s=o.delivery_status||'pending';if(cnt[s]==null)s='pending';cnt[s]++});cnt.late=r.data.filter(isLate).length;
+var f=$('#dvf');f.replaceChildren.apply(f,[['all','All']].concat(DS,[['late','Delayed']]).map(function(d){return h('button',{'data-f':d[0],class:d[0]===FL?'on':''},d[1]+' '+cnt[d[0]])}));
+var list=r.data.filter(function(o){return FL==='all'||(FL==='late'?isLate(o):(o.delivery_status||'pending')===FL)});if(FL==='late')list.sort(function(a,b){return(a.delay_told_at?1:0)-(b.delay_told_at?1:0)});
 if(!list.length){p.replaceChildren(h('div',{class:'notice'},r.data.length?'No orders in this status.':'No confirmed orders yet.'));return}
 p.replaceChildren.apply(p,list.map(function(o){return dCard(o,by[o.id]||[])}))}
 $('#dvf').addEventListener('click',function(e){var b=e.target.closest('button');if(!b)return;FL=b.dataset.f;renderDeliv()});
 function dCard(o,its){
-var s=o.delivery_status||'pending',late=(s==='pending'||s==='shipped')&&Date.now()-new Date(o.created_at).getTime()>3*864e5,
+var s=o.delivery_status||'pending',late=isLate(o),
 cod=o.payment_method==='cod'&&o.payment_status!=='paid',info=[],acts=[];
 if(o.courier)info.push(o.courier+(o.tracking_no?' \u00B7 '+o.tracking_no:''));
 if(o.shipped_at)info.push('Shipped '+fd(o.shipped_at));
 if(o.delivered_at)info.push('Delivered '+fd(o.delivered_at));
 if(o.returned_at)info.push('Returned '+fd(o.returned_at)+(o.return_reason?' \u00B7 '+o.return_reason:''));
+if(o.delay_told_at)info.push('Customer told '+fd(o.delay_told_at));
 if(s==='pending')acts.push(btn('Mark shipped',true,function(){shipDlg(o)}));
 if(s==='shipped'){acts.push(btn('Delivered',true,function(){doneDlg(o,cod)}));acts.push(btn('Failed',false,function(){setSt(o,{delivery_status:'failed'})}))}
 if(s==='shipped'||s==='delivered')acts.push(btn('Returned',false,function(){retDlg(o)}));
 if(s==='failed')acts.push(btn('Ship again',true,function(){shipDlg(o)}));
 if(s!=='pending')acts.push(btn('Reset',false,function(){setSt(o,{delivery_status:'pending',courier:null,tracking_no:null,courier_cost:null,shipped_at:null,delivered_at:null,returned_at:null,return_reason:null})}));
+if(late){if(waNo(o.phone))acts.push(btn(o.delay_told_at?'Message again':'Message customer',!o.delay_told_at,function(){dlyDlg(o)}));acts.push(o.delay_told_at?btn('Undo told',false,function(){setSt(o,{delay_told_at:null})}):btn('Told customer',false,function(){setSt(o,{delay_told_at:new Date().toISOString()})}))}
 return h('div',{class:'card','data-oid':o.id,'data-st':s,'data-cod':o.payment_status==='paid'?'':o.total,'data-cs':o.courier_status||'','data-cour':o.courier||'','data-cid':o.consignment_id?'1':'','data-cc':o.courier_cost==null?'':o.courier_cost,'data-sh':o.shipped_at||'','data-dist':o.district||''},
-h('p',{},h('b',{},o.order_no+' \u00B7 '+o.customer_name),' ',tg(DL[s]||s,s==='delivered'?'ok':(s==='pending'?'':'wn')),late?h('small',{style:'color:#fbbf24'},'  waiting over 3 days'):null,h('br'),h('small',{},new Date(o.created_at).toLocaleString())),
+h('p',{},h('b',{},o.order_no+' \u00B7 '+o.customer_name),' ',tg(DL[s]||s,s==='delivered'?'ok':(s==='pending'?'':'wn')),late?h('small',{style:'color:#fbbf24'},'  waiting over '+DAYS+' days'):null,h('br'),h('small',{},new Date(o.created_at).toLocaleString())),
 its.map(function(i){return h('div',{},i.qty+' \u00D7 '+i.product_name+(i.size?' '+i.size:'')+(i.color?' / '+i.color:''))}),
 h('p',{},h('small',{},(o.phone||'')+' | '+(o.address||'')+', '+(o.district||'')),h('br'),
 h('small',{},(o.payment_method||'').toUpperCase()+(cod?' \u00B7 collect ':' \u00B7 total ')+'\u09f3'+o.total)),
