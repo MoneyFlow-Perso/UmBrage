@@ -849,9 +849,10 @@ function orderCard(o,its){
    h('button',{class:'gh',onclick:function(){cancelOrder(o)}},'Cancel order'),
    h('button',{class:'pri',onclick:function(){confirmOrder(o)}},'Confirm order')):null)}
 async function confirmOrder(o){
- if(!confirm('Confirm '+o.order_no+'? Stock will be deducted.'))return;
+  if(!window.__rkSkip&&!confirm('Confirm '+o.order_no+'? Stock will be deducted.'))return;
+ window.__rkSkip=false;
  var r=await sb.rpc('umb_confirm_order',{p_order:o.id});
- if(r.error){err(r.error);return}
+ if(r.error){var em=String(r.error.message||''),ix=em.indexOf('RISK_ADVANCE:');if(ix>-1){riskBlock(o,em.slice(ix+13).trim());return}err(r.error);return}
  $('#st').textContent=o.order_no+' confirmed, stock updated'+(r.data>0?' (stock was short on '+r.data+' item(s))':'');
  await loadAll();renderOrders()}
 async function cancelOrder(o){
@@ -874,20 +875,22 @@ orderCard=function(o,its){var el=_oc2(o,its);
  return el};
   /* ===== W4 phone risk tag (v41) ===== */
 var RKC={};
-function riskPaint(el,r){
+function riskPaint(el,r,ex){
  el.replaceChildren();if(!r||!r.level)return;
   var w=[];
  if(r.returned)w.push(r.returned+' returned');if(r.failed)w.push(r.failed+' failed');if(r.open)w.push(r.open+' still open');
  var m={'new':[r.open?'No result yet \u00b7 '+r.open+' still open':'New customer','ok'],'good':['Good history \u00b7 '+(r.delivered||0)+' delivered'+(r.open?' \u00b7 '+r.open+' still open':''),'ok'],'careful':['Careful \u00b7 '+w.join(' \u00b7 '),'wn'],'high':['High risk \u00b7 '+w.join(' \u00b7 '),'wn']}[r.level];
  if(!m)return;
  el.append(tg(m[0],m[1]));
- if(r.level==='high')el.append(h('small',{style:'color:#d9a441'},' Think about asking for an advance before you confirm.'))}
+ var need=RKS&&RKS.on&&(r.level==='high'||(r.level==='careful'&&RKS.lv==='careful_high'));
+ if(need){if(!(ex&&ADVO[ex]))el.append(h('small',{style:'color:#d9a441'},ex?' Advance needed before you can confirm.':' Advance needed before this order can be confirmed. Save the order, then tap Advance received.'))}
+ else if(r.level==='high')el.append(h('small',{style:'color:#d9a441'},' Think about asking for an advance before you confirm.'))}
 function riskLoad(el,phone,exId){
  var d=String(phone||'').replace(/\D/g,'');
  if(d.length<10||!sb||!BIZ){el.replaceChildren();return}
  var k=d.slice(-10)+'|'+(exId||''),c=RKC[k];
  if(!c||Date.now()-c.t>60000)c=RKC[k]={t:Date.now(),p:sb.rpc('umb_phone_risk',{p_business:BIZ,p_phone:String(phone),p_exclude:exId||null}).then(function(x){return x.error?null:x.data},function(){return null})};
- c.p.then(function(r){riskPaint(el,r)})}
+ Promise.all([c.p,riskCfg()]).then(function(a){riskPaint(el,a[0],exId)})}
 var _oc3=orderCard;
 orderCard=function(o,its){var el=_oc3(o,its);
  if(o.phone&&(o.status==='draft'||(o.status==='confirmed'&&(!o.delivery_status||o.delivery_status==='pending')))){
@@ -908,6 +911,63 @@ var _oc4=orderCard;
 orderCard=function(o,its){var el=_oc4(o,its);
  if(o.phone&&(o.status==='draft'||(o.status==='confirmed'&&(!o.delivery_status||o.delivery_status==='pending')))){
   var t0=el.querySelector('p');if(t0)riskShort(t0,o.phone,o.id)}
+ return el};
+    /* ===== Risky numbers: advance first (v44): advance entry, block message, admin override ===== */
+var RKS=null,ADVO={};
+window.__rkCfgReset=function(){RKS=null};
+function riskCfg(){
+ if(RKS&&Date.now()-RKS.t<60000)return Promise.resolve(RKS);
+ if(!sb||!BIZ)return Promise.resolve({on:false,lv:'high',t:Date.now()});
+ return sb.from('umb_settings').select('risk_advance_on,risk_advance_level').eq('business_id',BIZ).maybeSingle().then(function(x){var d=x.data||{};RKS={on:!!d.risk_advance_on,lv:d.risk_advance_level||'high',t:Date.now()};return RKS},function(){return{on:false,lv:'high',t:Date.now()}})}
+function advDlg(o,after){
+ var old=document.getElementById('advdlg');if(old)old.remove();
+ var dlg=h('dialog',{id:'advdlg',style:'max-height:92vh;overflow:auto'}),
+  am=h('input',{type:'number',min:'0',inputmode:'decimal'}),
+  me=h('select',{},[['bkash','bKash'],['nagad','Nagad'],['rocket','Rocket'],['bank','Bank transfer'],['other','Other']].map(function(x){return h('option',{value:x[0]},x[1])})),
+  rf=h('input',{type:'text',placeholder:'Transaction ID'}),
+  sv=h('button',{class:'pri'},'Save advance'),ms=h('p',{style:'color:#fb7185;font-size:13px;margin:6px 0'},'');
+ am.value=Number(o.advance_paid)>0?o.advance_paid:'';
+ if(o.advance_method&&me.querySelector('option[value="'+o.advance_method+'"]'))me.value=o.advance_method;
+ rf.value=o.advance_ref||'';
+ sv.addEventListener('click',async function(){
+  var a=Number(am.value),t=rf.value.trim();
+  if(!(a>0)){ms.textContent='Type the advance amount (more than 0).';return}
+  if(a>Number(o.total)){ms.textContent='The advance is more than the order total (\u09F3'+o.total+').';return}
+  if(!t){ms.textContent='Type the transaction ID.';return}
+  sv.disabled=true;
+  var r=await sb.from('umb_orders').update({advance_paid:a,advance_method:me.value,advance_ref:t,advance_at:new Date().toISOString()}).eq('id',o.id).select('id');
+  if(r.error){ms.textContent=String(r.error.message||r.error);sv.disabled=false;return}
+  if(!r.data||!r.data.length){ms.textContent='Not saved (no permission?).';sv.disabled=false;return}
+  dlg.close();dlg.remove();$('#st').textContent=o.order_no+' advance \u09F3'+a+' saved';
+  if(after)after();else renderOrders()});
+ dlg.append(h('b',{},'Advance for '+o.order_no),h('p',{style:'font-size:13px;margin:4px 0'},o.customer_name+' \u00b7 total \u09F3'+o.total),
+  h('label',{},'Amount received (\u09F3)'),am,h('label',{},'Method'),me,h('label',{},'Transaction ID'),rf,ms,
+  h('p',{class:'ac'},h('button',{class:'gh',onclick:function(){dlg.close();dlg.remove()}},'Cancel'),sv));
+ document.body.append(dlg);dlg.showModal()}
+function riskBlock(o,msg){
+ var old=document.getElementById('rkdlg');if(old)old.remove();
+ var dlg=h('dialog',{id:'rkdlg',style:'max-height:92vh;overflow:auto'}),A=!!(window.isAdmin&&window.isAdmin()),ms=h('p',{style:'color:#fb7185;font-size:13px;margin:6px 0'},'');
+ dlg.append(h('b',{style:'color:#d9a441'},'Cannot confirm '+o.order_no+' yet'),h('p',{style:'font-size:14px'},msg||'Record an advance first.'),
+  h('p',{class:'ac'},h('button',{class:'gh',onclick:function(){dlg.close();dlg.remove()}},'Close'),
+   h('button',{class:'pri',onclick:function(){dlg.close();dlg.remove();advDlg(o,function(){window.__rkSkip=true;confirmOrder(o)})}},'Record advance')));
+ if(A){
+  var rs=h('textarea',{rows:'2',placeholder:'Reason for the override (required)'}),ob=h('button',{class:'gh'},'Confirm anyway (admin)');
+  ob.addEventListener('click',async function(){
+   var t=rs.value.trim();if(!t){ms.textContent='Type the reason first.';return}
+   ob.disabled=true;
+   var r=await sb.rpc('umb_risk_override',{p_order:o.id,p_reason:t});
+   if(r.error){ms.textContent=String(r.error.message||r.error);ob.disabled=false;return}
+   dlg.close();dlg.remove();window.__rkSkip=true;confirmOrder(o)});
+  dlg.append(h('hr'),h('small',{},'Admin only: confirm without an advance. The reason is saved on the order.'),rs,ms,ob)}
+ document.body.append(dlg);dlg.showModal()}
+var _oc5=orderCard;
+orderCard=function(o,its){var el=_oc5(o,its);
+ if(Number(o.advance_paid)>0&&o.advance_ref)ADVO[o.id]=1;else delete ADVO[o.id];
+ if(o.status==='draft'||o.status==='confirmed'||o.status==='shipped'){
+  var has=Number(o.advance_paid)>0,PMN={bkash:'bKash',nagad:'Nagad',rocket:'Rocket',bank:'Bank',other:'Other'},
+   ap=has?h('p',{},tg('Advance \u09F3'+Number(o.advance_paid)+' \u00b7 '+(PMN[o.advance_method]||o.advance_method||'')+(o.advance_ref?' \u00b7 '+o.advance_ref:''),'ok'),' ',h('button',{class:'gh',onclick:function(){advDlg(o)}},'Edit')):h('p',{class:'ac'},h('button',{class:'gh',onclick:function(){advDlg(o)}},'Advance received'));
+  var ac0=el.querySelector('.ac');if(ac0)el.insertBefore(ap,ac0);else el.append(ap)}
+ if(o.risk_override)el.append(h('p',{style:'color:#d9a441;font-size:13px;margin:6px 0'},'Admin override: '+(o.risk_override_reason||'no reason')));
  return el};
 async function markRefunded(o){
  var v=prompt('Refund amount for '+o.order_no+' (\u09F3):',o.refund_amount);if(v===null)return;
@@ -4266,6 +4326,64 @@ setInterval(function(){
  if(!C||!document.body.contains(C)){var c=mk();if(c){c.style.display='';loaded=false;look()}}},2000);
 var cx=$i('cx');if(cx)cx.addEventListener('click',function(){setTimeout(function(){loaded=false;S=null;open=false;if(C){C.remove();C=null}},80)});
 })();
+       /* ===== Risky numbers: advance first (v44): admin-only ON/OFF card on the Automation Center page ===== */
+(function(){
+var KEY='crm:automation',C=null,S=null,open=false,loaded=false,cur='',ERR='';
+var css=document.createElement('style');css.textContent='#rkcard:hover{transform:none!important}#rkcard .scr{display:flex;align-items:flex-start;gap:8px;margin-top:12px;font-size:13px}#rkcard .scr input[type=checkbox]{width:18px;height:18px;flex:none;padding:0;margin:1px 0 0}#rkcard .sch{font-size:11px;color:var(--muted);margin-top:3px;line-height:1.4}';document.head.appendChild(css);
+function adm(){return !!(window.isAdmin&&window.isAdmin())}
+function ok(){return !!(typeof sb!=='undefined'&&sb&&typeof BIZ!=='undefined'&&BIZ)}
+function $i(id){return document.getElementById(id)}
+function esc(s){return String(s==null?'':s).replace(/[&<>"]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]})}
+function say(id,t,c){var m=$i(id);if(m){m.textContent=t||'';m.style.color=c||'#19f39b'}}
+function sumTxt(){return S&&S.risk_advance_on?'ON \u00B7 '+(S.risk_advance_level==='careful_high'?'Careful and High risk':'High risk only'):'OFF \u00B7 flag only, staff handle it by hand'}
+function mk(){
+ if(C&&document.body.contains(C))return C;
+ var f=$i('crmf');if(!f||!f.parentNode)return null;
+ C=document.createElement('div');C.id='rkcard';C.className='rs-card p';C.style.cssText='display:none;margin:0 0 12px';
+ f.parentNode.insertBefore(C,f);
+ C.addEventListener('click',function(e){var t=e.target.closest&&e.target.closest('[data-rk]');if(!t)return;var a=t.getAttribute('data-rk');
+  if(a==='tog'){open=!open;draw();return}
+  if(a==='save')save()});
+ return C}
+function draw(){
+ if(!adm()){if(C){C.remove();C=null}return}
+ var c=mk();if(!c)return;
+ var on=!!(S&&S.risk_advance_on),lv=(S&&S.risk_advance_level)||'high';
+ var h='<button type="button" data-rk="tog" style="all:unset;display:flex;width:100%;align-items:center;justify-content:space-between;gap:10px;cursor:pointer"><span><span class="rs-sub" style="display:block">RISKY NUMBERS: ADVANCE FIRST</span><b style="font-size:16px;color:'+(on?'#19f39b':'#fbbf24')+'">'+(ERR?'Could not load':(!loaded?'Checking...':esc(sumTxt())))+'</b></span><span style="color:var(--muted);font-size:12px">'+(open?'Close \u25B2':'Open \u25BC')+'</span></button>';
+ if(open&&loaded&&!ERR){
+  h+='<div class="sch">When ON, an order from a risky phone number cannot be confirmed until an advance (amount, method and transaction ID) is recorded on the order. An admin can override with a reason. When OFF, the risk tag is only a flag and staff handle it by hand.</div>'
+  +'<div class="scr"><input type="checkbox" id="rk_on"'+(on?' checked':'')+'><label for="rk_on"><b>Block confirming until the advance is recorded</b></label></div>'
+  +'<div class="sch" style="margin-top:12px">Which numbers</div><select id="rk_lv"><option value="high"'+(lv==='careful_high'?'':' selected')+'>High risk only</option><option value="careful_high"'+(lv==='careful_high'?' selected':'')+'>Careful and High risk</option></select>'
+  +'<div style="margin-top:14px"><button type="button" class="pri" data-rk="save">Save</button></div><div id="rkm" class="sch" style="margin-top:8px"></div>'}
+ else if(open&&ERR){h+='<div class="sch" style="color:#fb7185;margin-top:8px">'+esc(ERR)+'</div>'}
+ c.innerHTML=h}
+async function look(){
+ if(!ok()||!adm())return;
+ try{var r=await sb.from('umb_settings').select('risk_advance_on,risk_advance_level').eq('business_id',BIZ).maybeSingle();
+  if(r.error)throw r.error;
+  S=r.data||{risk_advance_on:false,risk_advance_level:'high'};ERR='';loaded=true}
+ catch(e){ERR='Could not load: '+((e&&e.message)||e)}
+ draw()}
+async function save(){
+ if(!adm()||!ok())return;
+ var on=!!($i('rk_on')&&$i('rk_on').checked),lv=$i('rk_lv')?$i('rk_lv').value:'high';
+ say('rkm','Saving...','var(--muted)');
+ try{var r=await sb.from('umb_settings').update({risk_advance_on:on,risk_advance_level:lv}).eq('business_id',BIZ).select('business_id');
+  if(r.error)throw r.error;
+  if(!r.data||!r.data.length){r=await sb.from('umb_settings').upsert({business_id:BIZ,risk_advance_on:on,risk_advance_level:lv}).select('business_id');if(r.error)throw r.error}
+  S={risk_advance_on:on,risk_advance_level:lv};if(window.__rkCfgReset)window.__rkCfgReset();draw();
+  say('rkm',on?'Saved. Risky orders are blocked until an advance is recorded.':'Saved. Risky orders are only flagged.',on?'':'#fbbf24')}
+ catch(e){say('rkm','Could not save: '+((e&&e.message)||e),'#fb7185')}}
+var _t=tab;
+tab=function(t){_t.apply(this,arguments);cur=String(t);
+ if(cur===KEY&&adm()){var c=mk();if(c){c.style.display='';if(!loaded)look();else draw()}}
+ else if(C)C.style.display='none'};
+setInterval(function(){
+ if(cur!==KEY)return;
+ if(!adm()){if(C){C.remove();C=null}return}
+ if(!C||!document.body.contains(C)){var c=mk();if(c){c.style.display='';loaded=false;look()}}},2000);
+var cx=$i('cx');if(cx)cx.addEventListener('click',function(){setTimeout(function(){loaded=false;S=null;open=false;if(C){C.remove();C=null}},80)});
+})(); 
       /* ===== Order confirmed message (v40): when staff tap Confirm order, the customer gets the confirmation on WhatsApp by code (no AI). ON/OFF card on the Automation Center page ===== */
 (function(){
 var KEY='crm:automation',C=null,ON=null,loaded=false,cur='',ERR='';
