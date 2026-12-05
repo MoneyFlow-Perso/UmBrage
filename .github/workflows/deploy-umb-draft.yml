@@ -1,0 +1,22 @@
+name: Deploy umb-draft
+on:
+  push:
+    paths:
+      - 'umb-draft.ts'
+  workflow_dispatch:
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    env:
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: supabase/setup-cli@v1
+        with:
+          version: latest
+      - name: Deploy
+        run: |
+          mkdir -p supabase/functions/umb-draft
+          cp umb-draft.ts supabase/functions/umb-draft/index.ts
+          printf 'project_id = "umbrage"\n' > supabase/config.toml
+          supabase functions deploy umb-draft --project-ref ${{ secrets.SUPABASE_PROJECT_REF }} --use-api
