@@ -700,7 +700,7 @@ function tab(t){["inbox","camp","set","prod","test","learn"].forEach(function(s)
  document.querySelectorAll("[data-t]").forEach(function(b){b.classList.toggle("active",b.dataset.t===t)});$("#pt").textContent={inbox:"Inbox",camp:"Campaign Copy",prod:"Products",test:"Test set",learn:"Learning",set:"Settings & Data"}[t];
  if(t==="prod")renderProd();if(t==="test")renderTest();if(t==="learn")renderLearn();
  if(t==="camp")$("#cp").replaceChildren.apply($("#cp"),prods().map(function(p){return h("option",{},p.n)}));
- if(t==="set"){$("#kp").value=KB.products;$("#ks").value=KB.ship;$("#kh").value=KB.hours;$("#kt").value=KB.tone;$("#ksk").value=KB.stk;$("#kzk").value=KB.szk;$("#ku").value=KB.url;$("#cu").value=CFG.url||"";$("#al").value=sb&&KB.lim!=null?KB.lim:200;$("#au").textContent=sb?usageText():"Applies when connected to Supabase.";$("#ck").value=CFG.key||"";$("#fh").value=KB.fh||4;$("#ex").value=JSON.stringify(api.getState(),null,1)}}
+ if(t==="set"){$("#kp").value=KB.products;$("#ks").value=KB.ship;$("#kh").value=KB.hours;$("#kt").value=KB.tone;$("#ksk").value=KB.stk;$("#kzk").value=KB.szk;$("#ku").value=KB.url;$("#cu").value=CFG.url||"";$("#al").value=sb&&KB.lim!=null?KB.lim:200;$("#au").textContent=sb?usageText():"Applies when connected to Supabase.";$("#ck").value=CFG.key||"";$("#fh").value=KB.fh||4;$("#ex").value="";$("#ex").placeholder="Tap here or tap Copy to load the current state."}}
 
 function copy(t,b){try{navigator.clipboard.writeText(t).then(function(){b.textContent="Copied"}).catch(function(){b.textContent="Select and copy"})}catch(e){b.textContent="Select and copy"}}
 function camp(){var P=prods(),p=P[$("#cp").selectedIndex]||{n:"our product",p:""},n=p.n,pr=p.p||"available now",seg=$("#cs").value;
@@ -722,7 +722,9 @@ $("#dg").addEventListener("click",async function(){var n=$("#sn").value.trim(),t
 $("#gen").addEventListener("click",camp);
 $("#sv").addEventListener("click",function(){KB={products:$("#kp").value,ship:$("#ks").value.trim(),hours:$("#kh").value.trim(),tone:$("#kt").value,stk:$("#ksk").value,szk:$("#kzk").value,url:$("#ku").value.trim(),lim:(function(n){return isNaN(n)?200:Math.max(0,n)})(parseInt($("#al").value,10)),fh:(function(n){return isNaN(n)?4:Math.min(20,Math.max(1,n))})(parseInt($("#fh").value,10))};store.set("kb",KB);if(sb)sb.from("umb_settings").upsert({business_id:BIZ,show_stock:KB.stk,show_sizes:KB.szk!=="off",tone:KB.tone,delivery:KB.ship,hours:KB.hours,ai_daily_limit:KB.lim,followup_hours:KB.fh}).then(function(r){if(r.error)err(r.error)});emit("settings",{});render();$("#sv").textContent="Saved";setTimeout(function(){$("#sv").textContent="Save settings"},1500)});
 $("#clr").addEventListener("click",function(){convs=[];cur=null;persist();render();tab("set")});
-$("#cpx").addEventListener("click",function(){copy($("#ex").value,$("#cpx"))});
+function fillEx(){var e=$("#ex");if(e&&!e.value)e.value=JSON.stringify(api.getState(),null,1)}
+$("#ex").addEventListener("focus",fillEx);
+$("#cpx").addEventListener("click",function(){fillEx();copy($("#ex").value,$("#cpx"))});
 
 (async function init(){
  await boot();if(!convs&&!sb){convs=[];await ingest({name:"Rahim A.",ch:"whatsapp",text:"Hi, how much is the Hoodie?"});await ingest({name:"Nadia",ch:"instagram",text:"Is the Cap available in black?"})}
