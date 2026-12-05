@@ -41,6 +41,40 @@ p.appendChild(bar);p.appendChild(pre);document.body.appendChild(b);document.body
 }catch(e){}})();
   </script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+  <script>
+/*SHARE v1 (batch 1): one shared settings read and one admin check*/
+(function(){try{
+var S=window.supabase,CC=S&&S.createClient;if(!CC)return;
+S.createClient=function(){var c=CC.apply(this,arguments);try{share(c)}catch(e){}return c};
+function share(c){
+var adm={},set={},hold=0,star=true,TTL=15000,R=c.rpc.bind(c),F=c.from.bind(c);
+c.auth.onAuthStateChange(function(){adm={};set={}});
+c.rpc=function(n,a,o){
+if(n==='is_business_admin'&&a&&a.p_business_id){var k=a.p_business_id;
+if(!adm[k])adm[k]=Promise.resolve(R(n,a,o)).then(function(r){if(!r||r.error)delete adm[k];return r},function(e){delete adm[k];throw e});
+return adm[k]}
+if(/^umb_(auto_stop|backup_)/.test(n)){set={};hold=Date.now()+5000}
+return R(n,a,o)};
+function whole(biz){var e=set[biz];if(e&&Date.now()-e.t<TTL)return e.p;
+var p=Promise.resolve(F('umb_settings').select('*').eq('business_id',biz).maybeSingle()).then(function(r){if(!r||r.error){star=false;delete set[biz]}return r},function(x){delete set[biz];throw x});
+set[biz]={p:p,t:Date.now()};return p}
+c.from=function(t){var b=F(t);if(t!=='umb_settings')return b;
+var oS=b.select.bind(b);
+['update','upsert','insert','delete'].forEach(function(m){if(b[m]){var o=b[m].bind(b);b[m]=function(){set={};hold=Date.now()+5000;return o.apply(null,arguments)}}});
+b.select=function(cols,opts){var q=oS.apply(null,arguments),biz=null,other=false,oE=q.eq.bind(q),oM=q.maybeSingle.bind(q);
+q.eq=function(col,val){if(col==='business_id'&&biz===null)biz=val;else other=true;return oE(col,val)};
+q.maybeSingle=function(){
+if(biz===null||other||opts||!star||Date.now()<hold||typeof cols!=='string'||!/^[\w,\s*]+$/.test(cols))return oM();
+var want=cols.replace(/\s/g,'')==='*'?null:cols.split(',').map(function(x){return x.trim()}).filter(Boolean);
+return whole(biz).then(function(r){var d=r&&r.data;
+if(!r||r.error||(want&&d&&want.some(function(k){return !(k in d)})))return oM();
+if(!d)return r;var o={};if(want)want.forEach(function(k){o[k]=d[k]});else o=Object.assign({},d);
+return {error:null,data:o,count:null,status:r.status,statusText:r.statusText}})};
+return q};
+return b}
+}
+}catch(e){}})();
+  </script>
 <script src="https://cdn.jsdelivr.net/npm/echarts@5.5.1/dist/echarts.min.js"></script>
 <style>
 :root{--bg:#080c0a;--panel:#101713;--panel2:#151f19;--line:#26352c;--muted:#91a397;--text:#eff8f1;--green:#a5ff4f;--red:#ff7474;--amber:#ffc96b;--radius:17px;color-scheme:dark;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
