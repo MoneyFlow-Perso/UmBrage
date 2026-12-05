@@ -62,7 +62,7 @@ var p=Promise.resolve(F('umb_settings').select('*').eq('business_id',biz).maybeS
 set[biz]={p:p,t:Date.now()};return p}
 c.from=function(t){var b=F(t);if(t!=='umb_settings')return b;
 var oS=b.select.bind(b);
-['update','upsert','insert','delete'].forEach(function(m){if(b[m]){var o=b[m].bind(b);b[m]=function(){set={};hold=Date.now()+5000;return o.apply(null,arguments)}}});
+['update','upsert','insert','delete'].forEach(function(m){if(b[m]){var o=b[m].bind(b);b[m]=function(){set={};hold=Date.now()+5000;var q=o.apply(null,arguments);try{if(q&&typeof q.then==='function'){var oT=q.then.bind(q);q.then=function(a,e){return oT(function(r){set={};hold=Date.now()+300;return a?a(r):r},function(x){set={};hold=Date.now()+300;if(e)return e(x);throw x})}}}catch(x){}return q}}});
 b.select=function(cols,opts){var q=oS.apply(null,arguments),biz=null,other=false,oE=q.eq.bind(q),oM=q.maybeSingle.bind(q);
 q.eq=function(col,val){if(col==='business_id'&&biz===null)biz=val;else other=true;return oE(col,val)};
 q.maybeSingle=function(){
@@ -474,7 +474,8 @@ async function loadAll(){
  var qty={},cu={};D[3].forEach(function(k){qty[k.variant_id]=k.qty});D[4].forEach(function(c){cu[c.id]=c});
    var cm={};try{var cr=(await XP)[0]||{};(cr.data||[]).forEach(function(k){cm[k.product_id]=Number(k.cost_price)||0})}catch(e){}
   PR=D[1].map(function(p){var v=D[2].filter(function(x){return x.product_id===p.id&&x.active}).map(function(x){return{id:x.id,z:x.size||'',c:x.color||'',q:qty[x.id]||0}});return{id:p.id,name:p.name,code:p.code||'',price:Number(p.price),description:p.description,pitch:p.pitch,active:p.active,category:p.category||'',cost_price:cm[p.id]||0,v:v}});
- convs=D[5].map(function(c){var u=cu[c.customer_id]||{},ms=D[6].filter(function(m){return m.conversation_id===c.id}),dr=ms.filter(function(m){return m.status==='draft'})[0];
+ var MB={};D[6].forEach(function(m){(MB[m.conversation_id]=MB[m.conversation_id]||[]).push(m)});
+ convs=D[5].map(function(c){var u=cu[c.customer_id]||{},ms=MB[c.id]||[],dr=ms.filter(function(m){return m.status==='draft'})[0];
   return{id:c.id,cid:c.customer_id,name:u.name||'Customer',ch:c.channel,stage:u.stage||'New',score:u.lead_score||0,intent:c.intent||'',human:c.needs_human,hr:c.needs_human_reason||null,unread:c.unread_count,dr:dr?dr.id:null,draft:dr?dr.body:'',fk:!!(dr&&dr.kind==='followup'),aim:dr?(dr.ai_model||undefined):undefined,msgs:ms.filter(function(m){return m.status!=='draft'&&m.status!=='discarded'}).map(function(m){return{id:m.id,ed:!!m.edited,k:m.kind,r:m.direction==='in'?'c':'a',t:m.body,ts:Date.parse(m.platform_ts||m.created_at),st:m.status}})}});
  var us=(await XP)[1]||{};AI.used=us.data?us.data.calls:0;
  FU={};SV={};
@@ -497,9 +498,14 @@ async function dbSave(c){
  var e=[a,b].filter(function(x){return x.error})[0];if(e)throw e.error}
 async function approve(c,t){try{await dbSave(c);var r=await sb.from('umb_messages').update({status:'approved'}).eq('id',c.dr).select('id,edited,kind').single();if(r.error)throw r.error;c.msgs.push({id:r.data.id,ed:!!r.data.edited,k:r.data.kind,r:'a',t:t,ts:Date.now(),st:'approved'});delete FU[c.id];c.fk=false;c.draft='';c.dr=null;emit('approved',{id:c.id,text:t});render()}catch(e){err(e)}}
 
-var SHOWARCH=false;function renderProd(){var p=$('#pl');
+var SHOWARCH=false,PRN=15;function renderProd(){var p=$('#pl');
  if(!sb){p.replaceChildren(h('div',{class:'notice'},'Connect your Supabase project in Settings & Data to manage products. In demo mode, edit the product lines in Settings.'));return}
- p.replaceChildren(h('p',{},h('button',{class:'pri',onclick:function(){PR.unshift({name:'',v:[],active:true,price:0});renderProd()}},'+ Add product'),h('button',{style:'margin-left:8px',onclick:function(){SHOWARCH=!SHOWARCH;renderProd()}},SHOWARCH?'Hide archived':'Show archived')),...PR.filter(function(x){return SHOWARCH||x.active!==false}).map(prodCard))}
+ var L=PR.filter(function(x){return SHOWARCH||x.active!==false}),n=Math.min(PRN,L.length),more=null,mb=null;
+ var top=h('p',{},h('button',{class:'pri',onclick:function(){PR.unshift({name:'',v:[],active:true,price:0});renderProd()}},'+ Add product'),h('button',{style:'margin-left:8px',onclick:function(){SHOWARCH=!SHOWARCH;renderProd()}},SHOWARCH?'Hide archived':'Show archived'));
+ var kids=[top].concat(L.slice(0,n).map(prodCard));
+ if(L.length>n){mb=h('button',{class:'gh'},'Show more ('+(L.length-n)+' left)');more=h('p',{},mb);
+  mb.addEventListener('click',function(){var t=L.slice(n,n+15);n+=t.length;PRN=n;t.forEach(function(x){more.before(prodCard(x))});if(n>=L.length)more.remove();else mb.textContent='Show more ('+(L.length-n)+' left)'});kids.push(more)}
+ p.replaceChildren.apply(p,kids)}
 function prodCard(p){
  var box=h('div',{class:'card'}),key=function(s,c){return (s+'|'+c).toLowerCase()};
  p.q={};p.v.forEach(function(x){p.q[key(x.z,x.c)]=x.q});
@@ -651,16 +657,20 @@ function send(){var c=get(cur);if(!c)return;var t=(c.draft||"").trim();if(!t)ret
  c.msgs.push({r:"a",t:t,ts:Date.now()});c.draft="";persist();emit("sent",{id:c.id,channel:c.ch,text:t});render()}
 
 var tg=function(t,k){return h("span",{class:"tg "+(k||"")},t)};
+var INBN=40;
 function render(){var sf=$("#sf");if(sf)sf.hidden=!!sb;var pl=$(".pill");if(pl)pl.textContent=sb?"● Live data":"● Demo mode";
  var open=convs.filter(function(c){return c.stage!=="Won"&&c.stage!=="Lost"}).length;
  var avg=convs.length?Math.round(convs.reduce(function(a,c){return a+c.score},0)/convs.length):0;
  $("#m").replaceChildren.apply($("#m"),[["Chats",convs.length],["Open leads",open],["Won",convs.filter(function(c){return c.stage==="Won"}).length],["Avg lead score",avg],["Need a human",convs.filter(function(c){return c.human}).length]].map(function(a){return h("div",{class:"k"},h("b",{},String(a[1])),h("span",{},a[0]))}));
  $("#st").textContent=sb?"Live data from your Supabase project. Approving a reply saves it as approved; nothing reaches customers until a channel is connected. Simulated messages create test customers. "+(AI.msg?AI.msg+" ":"")+usageText():KB.url?"Drafts come from your backend and fall back to local rules if it fails. Sent replies stay in this browser until a channel is connected.":"Demo mode: drafts use local rules, and sent replies stay in this browser until a channel is connected.";
- var rows=(FLT==="fu"&&sb?convs.filter(function(c){return FU[c.id]}):convs).map(function(c){var last=c.msgs[c.msgs.length-1];
+ var CL=(FLT==="fu"&&sb?convs.filter(function(c){return FU[c.id]}):convs),CN=CL.length>INBN?CL.slice(0,INBN):CL;
+ if(CL.length>INBN){var cc=CL.filter(function(c){return c.id===cur})[0];if(cc&&CN.indexOf(cc)<0)CN=CN.concat([cc])}
+ var rows=CN.map(function(c){var last=c.msgs[c.msgs.length-1];
   return h("button",{class:"row"+(c.id===cur?" on":""),onclick:function(){cur=c.id;c.unread=0;persist();document.body.classList.add("chat");render()}},
    h("div",{class:"r1"},h("b",{},c.name),h("small",{},CH[c.ch])),
    h("div",{class:"r2"},last?last.t:""),
      h("div",{},tg(c.stage),c.intent?tg(c.intent):null,tg("Score "+c.score),c.human?tg(c.hr==='payment'?"Payment - check":"Needs a human","wn"):null,c.unread?tg("New reply","ok"):null,(sb&&(c.draft||"").trim()?tg("Draft waiting","wn"):null),FU[c.id]?tg("Follow-up due, "+Math.max(0,Math.floor(Number(FU[c.id].hours_left)))+"h left","wn"):null))}); 
+ if(CL.length>CN.length&&rows.length)rows.push(h("button",{class:"gh",style:"width:100%;margin:8px 0",onclick:function(){INBN+=40;render()}},"Show more chats ("+(CL.length-CN.length)+" left)"));
  var fl=$("#flt");if(fl){fl.style.display=sb?"flex":"none";fl.replaceChildren.apply(fl,[["all","All"],["fu","Follow-ups ("+Object.keys(FU).length+")"]].map(function(o){return h("button",{class:"gh"+(FLT===o[0]?" on":""),onclick:function(){FLT=o[0];render()}},o[1])}))}
  $("#lst").replaceChildren.apply($("#lst"),rows.length?rows:[h("div",{class:"em"},FLT==="fu"&&sb?"No chats are due for a follow-up.":"No conversations yet. Use Simulate message to add one.")]);
  renderChat()}
@@ -3084,7 +3094,21 @@ function fp(im,x0,y0,x1,y1){
  return hex}
 function jpg(im,max){var sw=im.naturalWidth||im.width,sh=im.naturalHeight||im.height,k=Math.min(1,max/Math.max(sw,sh)),c=cvs(Math.round(sw*k),Math.round(sh*k));c.getContext('2d').drawImage(im,0,0,c.width,c.height);return new Promise(function(ok,no){c.toBlob(function(b){b?ok(b):no(new Error('Could not prepare the picture'))},'image/jpeg',0.85)})}
 function rid(){return Date.now()+'-'+Math.random().toString(36).slice(2,8)}
-function sign(path){if(URLC[path])return Promise.resolve(URLC[path]);return sb.storage.from('umb-media').createSignedUrl(path,3600).then(function(r){var u=(r&&r.data&&r.data.signedUrl)||'';if(u)URLC[path]=u;return u}).catch(function(){return ''})}
+var SQ=[],SQT=null;
+function sign1(path){return sb.storage.from('umb-media').createSignedUrl(path,3600).then(function(r){var u=(r&&r.data&&r.data.signedUrl)||'';if(u)URLC[path]=u;return u}).catch(function(){return ''})}
+function sign(path){if(URLC[path])return Promise.resolve(URLC[path]);
+return new Promise(function(ok){SQ.push([path,ok]);if(SQT)return;
+SQT=setTimeout(function(){var q=SQ,ps=[];SQ=[];SQT=null;q.forEach(function(x){if(ps.indexOf(x[0])<0)ps.push(x[0])});
+var one=function(){q.forEach(function(x){sign1(x[0]).then(x[1])})};
+if(ps.length<2){one();return}
+Promise.resolve(sb.storage.from('umb-media').createSignedUrls(ps,3600)).then(function(r){var m={};((r&&r.data)||[]).forEach(function(x){if(x&&x.path&&x.signedUrl)m[x.path]=x.signedUrl});
+if(!Object.keys(m).length){one();return}
+q.forEach(function(x){var u=m[x[0]]||'';if(u)URLC[x[0]]=u;x[1](u)})},one)},30)})}
+var PHQ=[],PHT=null;
+function phFetch(pid){return new Promise(function(ok){PHQ.push([pid,ok]);if(PHT)return;
+PHT=setTimeout(function(){var q=PHQ,ids=[];PHQ=[];PHT=null;q.forEach(function(x){if(ids.indexOf(x[0])<0)ids.push(x[0])});
+Promise.resolve(sb.from('umb_product_photos').select('id,path,source,created_at,color,product_id').in('product_id',ids).order('created_at')).then(function(r){
+q.forEach(function(x){x[1]({error:r.error,data:(r.data||[]).filter(function(y){return y.product_id===x[0]})})})},function(e){q.forEach(function(x){x[1]({error:e,data:[]})})})},30)})}
 
 /* What to write for one product: which size+colour rows to add, change, switch off, and the stock numbers. */
 function planV(ex,bl){
@@ -3208,7 +3232,7 @@ prodCard=function(p){
 
  async function loadPh(){
   if(!p.id)return;
-  var r=await sb.from('umb_product_photos').select('id,path,source,created_at,color').eq('product_id',p.id).order('created_at');
+  var r=await phFetch(p.id);
   if(r.error)err(r.error);
   var m={};B.forEach(function(b){if(nk(b.c))m[nk(b.c)]=b});
   var solo=(B.length===1&&!nk(B[0].c))?B[0]:null;
