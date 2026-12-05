@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#090d0b">
 <title>Restart: Business Command Center</title>
 <script>
-/*PERF-DIAG v1 - temporary, remove after the lag is fixed*/
+/*PERF-DIAG v2 (adds LONG FRAMES: what ran during each freeze) - temporary, remove after the lag is fixed*/
 (function(){try{
 var P=window.__perf={t:{},st:[],tap:[],f:{}},now=function(){return performance.now()},SI=window.setInterval,ST=window.setTimeout,MO=window.MutationObserver,FE=window.fetch;
 function ln(){var a=((new Error()).stack||'').split('\n');for(var i=0;i<a.length;i++){var m=a[i].match(/:(\d+):\d+\)?\s*$/);if(m&&+m[1]>300)return +m[1]}return 0}
@@ -16,16 +16,18 @@ window.setInterval=function(f,d){if(typeof f==='function')f=wrap(f,P.t,'every '+
 window.setTimeout=function(f,d){if(typeof f==='function')f=wrap(f,P.t,'once @'+ln());return ST.apply(this,[f].concat([].slice.call(arguments,1)))};
 if(MO){window.MutationObserver=function(cb){return new MO(wrap(cb,P.t,'watcher @'+ln()))};window.MutationObserver.prototype=MO.prototype}
 if(FE)window.fetch=function(u){var s=String(u&&u.url||u),m=s.match(/\/(rest\/v1\/[\w]+|rest\/v1\/rpc\/[\w]+|functions\/v1\/[\w-]+|auth\/v1\/\w+|storage\/v1\/[\w\/]+)/),k=m?m[1]:s.slice(0,40),t=now(),p=FE.apply(this,arguments);p.then(function(){add(P.f,k,now()-t)},function(){add(P.f,k+' (failed)',now()-t)});return p};
+P.lo=[];try{new PerformanceObserver(function(l){l.getEntries().forEach(function(e){var s=(e.scripts||[]).slice(0,3).map(function(x){return (x.invoker||x.type||'?')+' '+(x.sourceFunctionName||'')+' c'+(x.sourceCharPosition==null?'':x.sourceCharPosition)+' '+Math.round(x.duration)+'ms'}).join(' | ');P.lo.push([e.startTime,e.duration,s]);if(P.lo.length>200)P.lo.shift()})}).observe({type:'long-animation-frame',buffered:true})}catch(e){P.lo=null}
 var last=now();(function tick(){var n=now(),g=n-last;if(!document.hidden&&g>150&&g<20000){P.st.push([n,g]);if(P.st.length>300)P.st.shift()}last=n;requestAnimationFrame(tick)})();
 document.addEventListener('visibilitychange',function(){last=now()});
 document.addEventListener('click',function(e){var t=now(),el=(e.target.closest&&e.target.closest('button,a,[data-t],.card'))||e.target,lb=String(el.textContent||el.id||el.tagName||'').trim().slice(0,22);requestAnimationFrame(function(){ST(function(){P.tap.push([t,now()-t,lb]);if(P.tap.length>60)P.tap.shift()},0)})},true);
 function top(o,k,n){return Object.keys(o).sort(function(a,b){return o[b][k]-o[a][k]}).slice(0,n)}
 function rep(){var o=[],r=Math.round,nav=performance.getEntriesByType('navigation')[0]||{};
-o.push('PERF v1 \u00B7 '+(r(now()/100)/10)+'s since open \u00B7 cores '+(navigator.hardwareConcurrency||'?')+' \u00B7 mem '+(navigator.deviceMemory||'?')+'GB');
+o.push('PERF v2 \u00B7 '+(r(now()/100)/10)+'s since open \u00B7 cores '+(navigator.hardwareConcurrency||'?')+' \u00B7 mem '+(navigator.deviceMemory||'?')+'GB');
 o.push('page ready '+r(nav.domContentLoadedEventEnd||0)+'ms \u00B7 fully loaded '+r(nav.loadEventEnd||0)+'ms');
 performance.getEntriesByType('resource').forEach(function(x){if(/supabase\.js|echarts/.test(x.name))o.push('script '+x.name.split('/').pop()+': '+r(x.duration)+'ms')});
 var tot=0;P.st.forEach(function(s){tot+=s[1]});o.push('','FROZEN '+P.st.length+' times, '+r(tot)+'ms in total');
 P.st.slice().sort(function(a,b){return b[1]-a[1]}).slice(0,8).forEach(function(s){o.push('  at '+(r(s[0]/100)/10)+'s froze '+r(s[1])+'ms')});
+o.push('','LONG FRAMES (what ran)');if(!P.lo)o.push('  not supported on this browser');else P.lo.slice().sort(function(a,b){return b[1]-a[1]}).slice(0,8).forEach(function(e){o.push('  at '+(r(e[0]/100)/10)+'s '+r(e[1])+'ms '+(e[2]||'(drawing only)'))});
 o.push('','TIMERS / WATCHERS (total ms, calls, worst)');top(P.t,'ms',9).forEach(function(k){var e=P.t[k];o.push('  '+k+': '+r(e.ms)+'ms, '+e.n+'x, worst '+r(e.mx))});
 o.push('','DATABASE CALLS (calls, total ms)');top(P.f,'n',9).forEach(function(k){var e=P.f[k];o.push('  '+k+': '+e.n+'x, '+r(e.ms)+'ms')});
 o.push('','SLOWEST TAPS');P.tap.slice().sort(function(a,b){return b[1]-a[1]}).slice(0,6).forEach(function(s){o.push('  "'+s[2]+'" '+r(s[1])+'ms at '+(r(s[0]/100)/10)+'s')});
@@ -35,7 +37,7 @@ var b=document.createElement('button'),p=document.createElement('div'),pre=docum
 b.textContent='PERF';b.style.cssText='position:fixed;left:6px;bottom:70px;z-index:2147483647;padding:6px 10px;font:700 11px sans-serif;border-radius:10px;border:1px solid #888;background:#000c;color:#fff';
 p.style.cssText='display:none;position:fixed;inset:6px;z-index:2147483647;background:#000e;color:#d7ffd0;padding:10px;border-radius:12px;overflow:auto;font:11px/1.35 monospace';
 pre.style.cssText='white-space:pre-wrap;margin:8px 0 0';bar.style.cssText='display:flex;gap:8px';
-[['Refresh',function(){pre.textContent=rep()}],['Reset',function(){P.t={};P.st=[];P.tap=[];P.f={};pre.textContent='Reset. Do the slow thing now, then tap Refresh.'}],['Copy',function(){try{navigator.clipboard.writeText(pre.textContent)}catch(e){}}],['Close',function(){p.style.display='none'}]].forEach(function(x){var c=document.createElement('button');c.textContent=x[0];c.style.cssText='padding:6px 10px;font:700 12px sans-serif';c.onclick=x[1];bar.appendChild(c)});
+[['Refresh',function(){pre.textContent=rep()}],['Reset',function(){P.t={};P.st=[];P.tap=[];P.f={};if(P.lo)P.lo=[];pre.textContent='Reset. Do the slow thing now, then tap Refresh.'}],['Copy',function(){try{navigator.clipboard.writeText(pre.textContent)}catch(e){}}],['Close',function(){p.style.display='none'}]].forEach(function(x){var c=document.createElement('button');c.textContent=x[0];c.style.cssText='padding:6px 10px;font:700 12px sans-serif';c.onclick=x[1];bar.appendChild(c)});
 b.onclick=function(){pre.textContent=rep();p.style.display='block'};
 p.appendChild(bar);p.appendChild(pre);document.body.appendChild(b);document.body.appendChild(p)})
 }catch(e){}})();
@@ -465,9 +467,9 @@ async function boot(){if(!CFG.url||!CFG.key||!window.supabase)return;try{sb=wind
 async function loadAll(){
  var q=function(t){return sb.from(t).select('*').eq('business_id',BIZ)};
  var XP=Promise.all([sb.from('umb_product_costs').select('product_id,cost_price').eq('business_id',BIZ),sb.from('umb_ai_usage').select('calls').eq('business_id',BIZ).eq('day',today()).maybeSingle(),sb.from('umb_followup_due').select('*').eq('business_id',BIZ),sb.from('umb_learned_responses').select('source_message_id').eq('business_id',BIZ)]).catch(function(){return[]});
- var R=await Promise.all([q('umb_settings'),q('umb_products').order('name'),q('umb_variants').order('sort'),q('umb_stock'),q('umb_customers'),q('umb_conversations').order('last_message_at',{ascending:false}),q('umb_messages').order('created_at')]);
+ var R=await Promise.all([q('umb_settings'),q('umb_products').order('name'),q('umb_variants').order('sort'),q('umb_stock'),q('umb_customers'),q('umb_conversations').order('last_message_at',{ascending:false}),q('umb_messages').order('created_at',{ascending:false}).limit(800)]);
  var e=R.filter(function(x){return x.error})[0];if(e)throw e.error;
- var D=R.map(function(x){return x.data}),s=D[0][0];
+ var D=R.map(function(x){return x.data}),s=D[0][0];D[6]=(D[6]||[]).slice().reverse();
  if(s)KB=Object.assign(KB,{ship:s.delivery,hours:s.hours,tone:s.tone,stk:s.show_stock,szk:s.show_sizes?'on':'off',lim:s.ai_daily_limit,fh:s.followup_hours});
  var qty={},cu={};D[3].forEach(function(k){qty[k.variant_id]=k.qty});D[4].forEach(function(c){cu[c.id]=c});
    var cm={};try{var cr=(await XP)[0]||{};(cr.data||[]).forEach(function(k){cm[k.product_id]=Number(k.cost_price)||0})}catch(e){}
@@ -1763,8 +1765,12 @@ var cp=e.target.closest('#xcp');
 if(cp){try{navigator.clipboard.writeText(reTxt).then(function(){cp.textContent='Copied'},function(){cp.textContent='Not allowed here'})}catch(x){cp.textContent='Not allowed here'}return}
 var r=e.target.closest('[data-conv]');if(r){if(window.openConv)window.openConv(r.dataset.conv);return}
 if(e.target.closest('#xd'))tab(window.DELIV_TAB||'ord')});
+var RUNK='',RUNV=-1,RUNT=0;
 function run(){if(!sb||!BIZ)return;var sp=span();paintStock();
-[['#xd',paintDeliv],['#xc',paintCash],['#xu',paintCust]].forEach(function(p){p[1](sp).catch(function(e){$(p[0]).innerHTML=head('ERROR')+'<div class="ovn">'+E((e&&e.message)||e)+'</div>'})})}
+var rk=sp.f+'|'+sp.to,rv=window.__dataVer||0;
+if(rk===RUNK&&rv===RUNV&&Date.now()-RUNT<20000)return;
+RUNK=rk;RUNV=rv;RUNT=Date.now();
+[['#xd',paintDeliv],['#xc',paintCash],['#xu',paintCust]].forEach(function(p){p[1](sp).catch(function(e){RUNT=0;$(p[0]).innerHTML=head('ERROR')+'<div class="ovn">'+E((e&&e.message)||e)+'</div>'})})}
 document.addEventListener('ovpaint',run);
 var _pe=paintExtras;paintExtras=function(){_pe.apply(this,arguments);paintStock()};
 })();
