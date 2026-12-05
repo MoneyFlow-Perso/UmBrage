@@ -5,6 +5,41 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#090d0b">
 <title>Restart: Business Command Center</title>
+  <script>
+/*PERF-DIAG v1 - temporary, remove after the lag is fixed*/
+(function(){try{
+var P=window.__perf={t:{},st:[],tap:[],f:{}},now=function(){return performance.now()},SI=window.setInterval,ST=window.setTimeout,MO=window.MutationObserver,FE=window.fetch;
+function ln(){var a=((new Error()).stack||'').split('\n');for(var i=0;i<a.length;i++){var m=a[i].match(/:(\d+):\d+\)?\s*$/);if(m&&+m[1]>300)return +m[1]}return 0}
+function add(o,k,ms){var e=o[k]||(o[k]={n:0,ms:0,mx:0});e.n++;e.ms+=ms;if(ms>e.mx)e.mx=ms}
+function wrap(fn,o,k){return function(){var t=now();try{return fn.apply(this,arguments)}finally{add(o,k,now()-t)}}}
+window.setInterval=function(f,d){if(typeof f==='function')f=wrap(f,P.t,'every '+d+'ms @'+ln());return SI.apply(this,[f].concat([].slice.call(arguments,1)))};
+window.setTimeout=function(f,d){if(typeof f==='function')f=wrap(f,P.t,'once @'+ln());return ST.apply(this,[f].concat([].slice.call(arguments,1)))};
+if(MO){window.MutationObserver=function(cb){return new MO(wrap(cb,P.t,'watcher @'+ln()))};window.MutationObserver.prototype=MO.prototype}
+if(FE)window.fetch=function(u){var s=String(u&&u.url||u),m=s.match(/\/(rest\/v1\/[\w]+|rest\/v1\/rpc\/[\w]+|functions\/v1\/[\w-]+|auth\/v1\/\w+|storage\/v1\/[\w\/]+)/),k=m?m[1]:s.slice(0,40),t=now(),p=FE.apply(this,arguments);p.then(function(){add(P.f,k,now()-t)},function(){add(P.f,k+' (failed)',now()-t)});return p};
+var last=now();(function tick(){var n=now(),g=n-last;if(!document.hidden&&g>150&&g<20000){P.st.push([n,g]);if(P.st.length>300)P.st.shift()}last=n;requestAnimationFrame(tick)})();
+document.addEventListener('visibilitychange',function(){last=now()});
+document.addEventListener('click',function(e){var t=now(),el=(e.target.closest&&e.target.closest('button,a,[data-t],.card'))||e.target,lb=String(el.textContent||el.id||el.tagName||'').trim().slice(0,22);requestAnimationFrame(function(){ST(function(){P.tap.push([t,now()-t,lb]);if(P.tap.length>60)P.tap.shift()},0)})},true);
+function top(o,k,n){return Object.keys(o).sort(function(a,b){return o[b][k]-o[a][k]}).slice(0,n)}
+function rep(){var o=[],r=Math.round,nav=performance.getEntriesByType('navigation')[0]||{};
+o.push('PERF v1 \u00B7 '+(r(now()/100)/10)+'s since open \u00B7 cores '+(navigator.hardwareConcurrency||'?')+' \u00B7 mem '+(navigator.deviceMemory||'?')+'GB');
+o.push('page ready '+r(nav.domContentLoadedEventEnd||0)+'ms \u00B7 fully loaded '+r(nav.loadEventEnd||0)+'ms');
+performance.getEntriesByType('resource').forEach(function(x){if(/supabase\.js|echarts/.test(x.name))o.push('script '+x.name.split('/').pop()+': '+r(x.duration)+'ms')});
+var tot=0;P.st.forEach(function(s){tot+=s[1]});o.push('','FROZEN '+P.st.length+' times, '+r(tot)+'ms in total');
+P.st.slice().sort(function(a,b){return b[1]-a[1]}).slice(0,8).forEach(function(s){o.push('  at '+(r(s[0]/100)/10)+'s froze '+r(s[1])+'ms')});
+o.push('','TIMERS / WATCHERS (total ms, calls, worst)');top(P.t,'ms',9).forEach(function(k){var e=P.t[k];o.push('  '+k+': '+r(e.ms)+'ms, '+e.n+'x, worst '+r(e.mx))});
+o.push('','DATABASE CALLS (calls, total ms)');top(P.f,'n',9).forEach(function(k){var e=P.f[k];o.push('  '+k+': '+e.n+'x, '+r(e.ms)+'ms')});
+o.push('','SLOWEST TAPS');P.tap.slice().sort(function(a,b){return b[1]-a[1]}).slice(0,6).forEach(function(s){o.push('  "'+s[2]+'" '+r(s[1])+'ms at '+(r(s[0]/100)/10)+'s')});
+return o.join('\n')}
+document.addEventListener('DOMContentLoaded',function(){
+var b=document.createElement('button'),p=document.createElement('div'),pre=document.createElement('pre'),bar=document.createElement('div');
+b.textContent='PERF';b.style.cssText='position:fixed;left:6px;bottom:70px;z-index:2147483647;padding:6px 10px;font:700 11px sans-serif;border-radius:10px;border:1px solid #888;background:#000c;color:#fff';
+p.style.cssText='display:none;position:fixed;inset:6px;z-index:2147483647;background:#000e;color:#d7ffd0;padding:10px;border-radius:12px;overflow:auto;font:11px/1.35 monospace';
+pre.style.cssText='white-space:pre-wrap;margin:8px 0 0';bar.style.cssText='display:flex;gap:8px';
+[['Refresh',function(){pre.textContent=rep()}],['Reset',function(){P.t={};P.st=[];P.tap=[];P.f={};pre.textContent='Reset. Do the slow thing now, then tap Refresh.'}],['Copy',function(){try{navigator.clipboard.writeText(pre.textContent)}catch(e){}}],['Close',function(){p.style.display='none'}]].forEach(function(x){var c=document.createElement('button');c.textContent=x[0];c.style.cssText='padding:6px 10px;font:700 12px sans-serif';c.onclick=x[1];bar.appendChild(c)});
+b.onclick=function(){pre.textContent=rep();p.style.display='block'};
+p.appendChild(bar);p.appendChild(pre);document.body.appendChild(b);document.body.appendChild(p)})
+}catch(e){}})();
+  </script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/echarts@5.5.1/dist/echarts.min.js"></script>
 <style>
