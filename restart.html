@@ -924,7 +924,7 @@ async function orderDlg(c){
    try{
     var nmv=WK?(nm.value.trim()||'Walk-in customer'):c.name;
     var base={business_id:BIZ,customer_id:c.cid||null,conversation_id:c.id||null,customer_name:nmv,phone:ph.value.trim(),address:ad.value.trim(),district:di.value.trim(),status:'draft',payment_method:pm.value,subtotal:T.s,discount:T.d,delivery_charge:T.dl,total:T.t,ai_assisted:!WK&&!!(c.aim&&String(c.aim).indexOf('gemini')===0),created_by:UID};
-    if(WK)base.source='walkin';
+    if(WK)base.source='walkin';if(c.xnote)base.note=c.xnote;
     var o=await sb.from('umb_orders').insert(base).select().single();
     for(var k=0;k<3&&o.error&&WK;k++){var em=String(o.error.message||'');
      if(base.source&&/source/i.test(em))delete base.source;
@@ -981,7 +981,8 @@ async function orderDlg(c){
  if(F.address){ad.value=F.address;mk(ad)}
  if(F.district){di.value=F.district;di.dispatchEvent(new Event('input'));mk(di)}
  if(F.pay){pm.value=F.pay;mk(pm)}
- if(F.items.length){F.items.forEach(function(x){addRow();var r=items[items.length-1];r.ps.value=x.k;fillV(r);r.zs.value=x.i;r.qt.value=x.q;[r.ps,r.zs,r.qt].forEach(mk);calc()})}else if(ED){if(!LK)(ED._its||[]).forEach(function(i){var k=P.findIndex(function(p){return p.id===i.product_id});if(k<0)return;addRow();var r=items[items.length-1];r.ps.value=k;fillV(r);var vi=P[k].v.findIndex(function(v){return v.id===i.variant_id});if(vi>=0)r.zs.value=vi;r.qt.value=i.qty;calc()});if(!LK&&!items.length)addRow();calc()}else addRow();
+ if(F.items.length){F.items.forEach(function(x){addRow();var r=items[items.length-1];r.ps.value=x.k;fillV(r);r.zs.value=x.i;r.qt.value=x.q;[r.ps,r.zs,r.qt].forEach(mk);calc()})}else if(ED){if(!LK)(ED._its||[]).forEach(function(i){var k=P.findIndex(function(p){return p.id===i.product_id});if(k<0)return;addRow();var r=items[items.length-1];r.ps.value=k;fillV(r);var vi=P[k].v.findIndex(function(v){return v.id===i.variant_id});if(vi>=0)r.zs.value=vi;r.qt.value=i.qty;calc()});if(!LK&&!items.length)addRow();calc()}else if(c.prefill&&c.prefill.length){c.prefill.forEach(function(i){var k=P.findIndex(function(p){return p.id===i.product_id});if(k<0)return;addRow();var r=items[items.length-1];r.ps.value=k;fillV(r);var vi=P[k].v.findIndex(function(v){return v.id===i.variant_id});if(vi>=0)r.zs.value=vi;r.qt.value=i.qty});if(c.xname)nm.value=c.xname;if(c.xphone)ph.value=c.xphone;if(!items.length)addRow();calc()}else addRow();
+ if(c.xorder)dlg.insertBefore(h('p',{style:'color:#d9a441;font-size:13px;margin:6px 0'},'Exchange for '+c.xorder+(c.xcredit?': the old sale\u2019s \u09F3'+c.xcredit+' is already marked refunded as credit, so take the full price of this new sale.':'.')+' Remove the items the customer gives back and add the new ones.'),dlg.children[1]);
  if(F.phone||F.address||F.district||F.pay||F.items.length)dlg.insertBefore(h('p',{style:'color:#d9a441;font-size:13px;margin:6px 0'},'Yellow fields were filled from the chat - please check them.'),dlg.children[1]);
    var rk=h('p',{style:'margin:4px 0'}),rkt=null,pr0=ph.parentNode&&ph.parentNode.parentNode;
  if(pr0)pr0.after(rk);
@@ -1218,13 +1219,47 @@ async function cancelConfirmed(o){
  $('#st').textContent=o.order_no+' cancelled, stock put back';
  try{await loadAll()}catch(e){}
  document.dispatchEvent(new Event('ovpaint'));renderOrders()}
+function returnDlg(o,its){
+ var old=document.getElementById('xdlg');if(old)old.remove();
+ var op=function(a){return h('option',{value:a[0]},a[1])},
+  dlg=h('dialog',{id:'xdlg',style:'max-height:92vh;overflow:auto'}),
+  kd=h('select',{},[['return','Return (give the money back)'],['exchange','Exchange (customer takes other items)']].map(op)),
+  rs=h('select',{},['Wrong size','Damaged or defective','Changed mind','Wrong item','Other'].map(function(x){return op([x,x])})),
+  nt=h('input',{placeholder:'Optional'}),
+  st=h('select',{},[['yes','Yes, they can be sold again'],['no','No (damaged or lost)']].map(op)),
+  hint=h('small',{style:'display:block;color:var(--muted);margin:8px 0'},''),
+  sv=h('button',{class:'pri',type:'button'},'Save return'),
+  fee=Number(o.delivery_charge)>0?Number(o.delivery_charge):(Number(o.courier_cost)||0),
+  rf=o.payment_status==='paid'?Math.max(0,Number(o.total)-fee):0,
+  list=(its||[]).map(function(i){return i.qty+' x '+i.product_name+(i.size?' '+i.size:'')+(i.color?' / '+i.color:'')}).join(', ');
+ function hintSet(){var ex=kd.value==='exchange';sv.textContent=ex?'Save return, then new sale':'Save return';
+  hint.textContent=(rf?(ex?'The refund of \u09F3'+rf+' is marked done as exchange credit. ':'Refund due: \u09F3'+rf+'. ')+(fee?'(Delivery fee \u09F3'+fee+' is kept.) ':''):'This order is not marked paid, so no refund is created. ')+(ex?'Next you get a new sale with the same items: remove what the customer gives back and add the new items.':'')}
+ kd.addEventListener('change',hintSet);hintSet();
+ sv.addEventListener('click',async function(){
+  var ex=kd.value==='exchange',why=rs.value+(nt.value.trim()?': '+nt.value.trim():'');
+  sv.disabled=true;
+  try{
+   var r=await sb.rpc('umb_return_order',{p_order:o.id,p_restock:st.value==='yes',p_reason:why,p_exchange:ex});
+   if(r.error){err(r.error);sv.disabled=false;return}
+  }catch(e){err(e);sv.disabled=false;return}
+  dlg.close();dlg.remove();
+  try{await loadAll()}catch(e){}
+  $('#st').style.borderColor='';
+  $('#st').textContent=o.order_no+' returned'+(st.value==='yes'?', stock put back':', stock not changed')+(rf?(ex?'; refund of \u09F3'+rf+' used as exchange credit':'; refund of \u09F3'+rf+' is due (see Mark refunded)'):'');
+  document.dispatchEvent(new Event('ovpaint'));renderOrders();
+  if(ex)orderDlg({prefill:its||[],xorder:o.order_no,xcredit:rf,xnote:'Exchange for '+o.order_no+(rf?' (credit \u09F3'+rf+' from the returned sale)':''),xname:(o.customer_name&&o.customer_name!=='Walk-in customer')?o.customer_name:'',xphone:o.phone||''})});
+ dlg.append(h('b',{},'Return / Exchange \u00B7 '+o.order_no),h('p',{style:'font-size:13px;margin:4px 0'},(o.customer_name||'')+' \u00B7 total \u09F3'+o.total),h('small',{style:'display:block;color:var(--muted)'},list),
+  h('label',{},'What is this?'),kd,h('label',{},'Reason'),rs,h('label',{},'Note'),nt,h('label',{},'Put the returned items back in stock?'),st,hint,
+  h('p',{class:'ac'},h('button',{class:'gh',onclick:function(){dlg.close();dlg.remove()}},'Cancel'),sv));
+ document.body.append(dlg);dlg.showModal()}
 var _oc6=orderCard;
 orderCard=function(o,its){var el=_oc6(o,its);
- var open=o.status==='draft',tos=o.status==='confirmed'&&(!o.delivery_status||o.delivery_status==='pending')&&!o.returned_at;
- if(open||tos){el.append(h('p',{class:'ac'},
+ var open=o.status==='draft',tos=o.status==='confirmed'&&(!o.delivery_status||o.delivery_status==='pending')&&!o.returned_at,dl=ordTab(o)==='delivered';
+ if(open||tos||dl){el.append(h('p',{class:'ac'},
   open?h('button',{class:'gh',onclick:function(){deleteDraft(o)}},'Delete'):null,
   tos?h('button',{class:'gh',onclick:function(){cancelConfirmed(o)}},'Cancel order'):null,
-  h('button',{class:'gh',onclick:function(){editOrder(o,its)}},'Edit')))}
+  dl?h('button',{class:'gh',onclick:function(){returnDlg(o,its)}},'Return / Exchange'):null,
+  (open||tos)?h('button',{class:'gh',onclick:function(){editOrder(o,its)}},'Edit'):null))}
  return el};
 function contactDlg(o,after){
  var old=document.getElementById('cdlg');if(old)old.remove();
