@@ -914,9 +914,16 @@ async function orderDlg(c){
     made=o.data
    }catch(e){if(oid)await sb.from('umb_orders').delete().eq('id',oid);err(e);sv.disabled=false;if(sc)sc.disabled=false;return}
    dlg.close();dlg.remove();
-   if(confirmNow){window.__rkSkip=true;var okc=await confirmOrder(made);
-    if(okc&&NOWS){var uu=await sb.from('umb_orders').update({delivery_status:'delivered',delivered_at:new Date().toISOString(),payment_status:'paid'}).eq('id',made.id);
-     if(uu.error)err(uu.error);else{$('#st').textContent=made.order_no+' saved: paid and handed over';document.dispatchEvent(new Event('ovpaint'));renderOrders()}}}
+   if(confirmNow){window.__rkSkip=true;await confirmOrder(made);
+    if(NOWS){
+     var ck=await sb.from('umb_orders').select('status').eq('id',made.id).maybeSingle();
+     if(ck.data&&ck.data.status==='confirmed'){
+      var uu=await sb.from('umb_orders').update({delivery_status:'delivered',delivered_at:new Date().toISOString(),payment_status:'paid'}).eq('id',made.id).select('id,delivery_status,payment_status');
+      var row=uu.data&&uu.data[0];
+      if(uu.error)err(new Error(made.order_no+' is confirmed but could not be marked delivered and paid: '+(uu.error.message||uu.error)));
+      else if(!row||row.delivery_status!=='delivered'||row.payment_status!=='paid')err(new Error(made.order_no+' is confirmed, but it was not marked delivered and paid. Open Deliveries to finish it.'));
+      else{$('#st').textContent=made.order_no+' saved: paid and handed over';document.dispatchEvent(new Event('ovpaint'));renderOrders()}}
+     else err(new Error(made.order_no+' was saved as a draft and not confirmed, so it was not marked delivered. Confirm it from Orders.'))}}
    else{$('#st').textContent='Order '+made.order_no+' saved as draft';var to=$('#t-ord');if(to&&!to.hidden)renderOrders()}
   }
   sv.addEventListener('click',function(){saveIt(false)});if(sc)sc.addEventListener('click',function(){saveIt(true)});
