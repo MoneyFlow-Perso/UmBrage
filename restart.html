@@ -1182,11 +1182,20 @@ async function deleteDraft(o){
 function editOrder(o,its){
  if(!sb){err('Connect Supabase in Settings & Data first');return}
  orderDlg({edit:Object.assign({},o,{_its:its||[]}),cid:o.customer_id,id:o.conversation_id,name:o.customer_name})}
+async function cancelConfirmed(o){
+ var why=prompt('Cancel '+o.order_no+'? The stock goes back. Reason (optional):','');
+ if(why===null)return;
+ var r=await sb.rpc('umb_cancel_order',{p_order:o.id,p_reason:why.trim()||null});
+ if(r.error){err(r.error);renderOrders();return}
+ $('#st').textContent=o.order_no+' cancelled, stock put back';
+ try{await loadAll()}catch(e){}
+ document.dispatchEvent(new Event('ovpaint'));renderOrders()}
 var _oc6=orderCard;
 orderCard=function(o,its){var el=_oc6(o,its);
  var open=o.status==='draft',tos=o.status==='confirmed'&&(!o.delivery_status||o.delivery_status==='pending')&&!o.returned_at;
  if(open||tos){el.append(h('p',{class:'ac'},
   open?h('button',{class:'gh',onclick:function(){deleteDraft(o)}},'Delete'):null,
+  tos?h('button',{class:'gh',onclick:function(){cancelConfirmed(o)}},'Cancel order'):null,
   h('button',{class:'gh',onclick:function(){editOrder(o,its)}},'Edit')))}
  return el};
 function contactDlg(o,after){
