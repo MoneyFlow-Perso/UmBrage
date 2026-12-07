@@ -844,16 +844,17 @@ function ofrEval(O,L){
   if(g.bp&&g.bd&&pcs>=g.bp){var ok=c.check_stock===false||g.L.every(function(x){return !x.v||!x.v.id||x.q<=x.v.q});if(ok&&g.bd>out.disc)out.disc=g.bd}});
  return out}
 async function orderDlg(c){
+ c=c||{};var WK=!c.cid;
  var old=document.getElementById('odlg');if(old)old.remove();
  var P=PR.filter(function(p){return p.id&&p.active!==false});
  if(!P.length){err('Add an active product first');return}
- var cu=await sb.from('umb_customers').select('address,district').eq('id',c.cid).maybeSingle();
- var idn=await sb.from('umb_identities').select('channel,external_id').eq('customer_id',c.cid);
+ var cu=WK?{data:null}:await sb.from('umb_customers').select('address,district').eq('id',c.cid).maybeSingle();
+ var idn=WK?{data:[]}:await sb.from('umb_identities').select('channel,external_id').eq('customer_id',c.cid);
  var wa=(idn.data||[]).filter(function(x){return x.channel==='whatsapp'&&String(x.external_id).indexOf('sim-')!==0})[0];
  var dlg=h('dialog',{id:'odlg',style:'max-height:92vh;overflow:auto'}),box=h('div',{}),items=[],tot=h('b',{});
  var ph=h('input',{type:'tel'}),ad=h('textarea',{rows:'2'}),di=h('input',{}),dc=h('input',{type:'number',min:'0'}),dv=h('input',{type:'number',min:'0'});
   var pm=h('select',{},[['cod','Cash on delivery'],['bkash','bKash'],['nagad','Nagad'],['rocket','Rocket'],['bank','Bank transfer'],['other','Other']].map(function(o){return h('option',{value:o[0]},o[1])}));
- ph.value=wa?wa.external_id:'';ad.value=(cu.data&&cu.data.address)||'';di.value=(cu.data&&cu.data.district)||'';dc.value=0;
+ var nm=h('input',{placeholder:'Customer name (optional)'});ph.value=wa?wa.external_id:'';ad.value=(cu.data&&cu.data.address)||'';di.value=(cu.data&&cu.data.district)||'';dc.value=0;
  dv.value=/dhaka/i.test(di.value)||!di.value?60:120;
  function calc(){var s=0;items.forEach(function(r){s+=P[r.ps.value].price*(parseInt(r.qt.value,10)||0)});var d=Number(dc.value)||0,dl=Number(dv.value)||0;tot.textContent='Subtotal ৳'+s+'  |  Total ৳'+Math.max(0,s-d+dl);return{s:s,d:d,dl:dl,t:Math.max(0,s-d+dl)}}
  function fillV(r){var p=P[r.ps.value];r.zs.replaceChildren.apply(r.zs,(p.v.length?p.v:[{id:'',z:'',c:'',q:0}]).map(function(v,i){return h('option',{value:i},((v.z||'One size')+(v.c?' / '+v.c:''))+(v.id?' (stock '+v.q+')':''))}));calc()}
@@ -862,28 +863,40 @@ async function orderDlg(c){
   r.ps.addEventListener('change',function(){fillV(r)});r.qt.addEventListener('input',calc);items.push(r);box.append(r.el);fillV(r)}
  di.addEventListener('input',function(){if(!dv.dataset.m){dv.value=/dhaka/i.test(di.value)?60:120;calc()}});
  dv.addEventListener('input',function(){dv.dataset.m=1;calc()});dc.addEventListener('input',calc);
- var sv=h('button',{class:'pri'},'Save order (draft)');
- sv.addEventListener('click',async function(){
-  var T=calc(),its=items.filter(function(r){return(parseInt(r.qt.value,10)||0)>0});
-  if(!its.length){err('Add at least one item');return}
-  if(!ph.value.trim()||!ad.value.trim()||!di.value.trim()){err('Phone, address and district are needed');return}
-  sv.disabled=true;var oid=null;
-  try{
-   var o=await sb.from('umb_orders').insert({business_id:BIZ,customer_id:c.cid,conversation_id:c.id,customer_name:c.name,phone:ph.value.trim(),address:ad.value.trim(),district:di.value.trim(),status:'draft',payment_method:pm.value,subtotal:T.s,discount:T.d,delivery_charge:T.dl,total:T.t,ai_assisted:!!(c.aim&&String(c.aim).indexOf('gemini')===0),created_by:UID}).select().single();
-   if(o.error)throw o.error;oid=o.data.id;
-      var rows=its.map(function(r){var p=P[r.ps.value],v=p.v[r.zs.value]||null,q=parseInt(r.qt.value,10);return{business_id:BIZ,order_id:oid,product_id:p.id,variant_id:v?v.id:null,product_name:p.name,code:p.code||null,size:(v&&v.z)||null,color:(v&&v.c)||null,qty:q,unit_price:p.price,line_total:p.price*q}});
-   var r2=await sb.from('umb_order_items').insert(rows);
-   if(r2.error&&/generated|line_total/i.test(r2.error.message)){rows.forEach(function(x){delete x.line_total});r2=await sb.from('umb_order_items').insert(rows)}
-   if(r2.error)throw r2.error;
-   await sb.from('umb_customers').update({address:ad.value.trim(),district:di.value.trim()}).eq('id',c.cid);
-   dlg.close();dlg.remove();$('#st').textContent='Order '+o.data.order_no+' saved as draft'
-  }catch(e){if(oid)await sb.from('umb_orders').delete().eq('id',oid);err(e);sv.disabled=false}
- });
- dlg.append(h('b',{},'Create order for '+c.name),h('label',{},'Items'),box,h('p',{},h('button',{class:'gh',onclick:addRow},'+ Add item')),
+  var sv=h('button',{class:WK?'gh':'pri',type:'button'},WK?'Save as draft':'Save order (draft)'),sc=WK?h('button',{class:'pri',type:'button'},'Save & confirm'):null;
+  async function saveIt(confirmNow){
+   var T=calc(),its=items.filter(function(r){return(parseInt(r.qt.value,10)||0)>0});
+   if(!its.length){err('Add at least one item');return}
+   if(!ph.value.trim()||!ad.value.trim()||!di.value.trim()){err('Phone, address and district are needed');return}
+   sv.disabled=true;if(sc)sc.disabled=true;var oid=null,made=null;
+   try{
+    var nmv=WK?(nm.value.trim()||'Walk-in customer'):c.name;
+    var base={business_id:BIZ,customer_id:c.cid||null,conversation_id:c.id||null,customer_name:nmv,phone:ph.value.trim(),address:ad.value.trim(),district:di.value.trim(),status:'draft',payment_method:pm.value,subtotal:T.s,discount:T.d,delivery_charge:T.dl,total:T.t,ai_assisted:!WK&&!!(c.aim&&String(c.aim).indexOf('gemini')===0),created_by:UID};
+    if(WK)base.source='walkin';
+    var o=await sb.from('umb_orders').insert(base).select().single();
+    for(var k=0;k<3&&o.error&&WK;k++){var em=String(o.error.message||'');
+     if(base.source&&/source/i.test(em))delete base.source;
+     else if(!base.customer_id&&(o.error.code==='23502'||/null value|not-null|customer/i.test(em))){var cr=await sb.from('umb_customers').insert({business_id:BIZ,name:nmv,address:base.address,district:base.district}).select().single();if(cr.error)throw cr.error;base.customer_id=cr.data.id}
+     else break;
+     o=await sb.from('umb_orders').insert(base).select().single()}
+    if(o.error)throw o.error;oid=o.data.id;
+    var rows=its.map(function(r){var p=P[r.ps.value],v=p.v[r.zs.value]||null,q=parseInt(r.qt.value,10);return{business_id:BIZ,order_id:oid,product_id:p.id,variant_id:v?v.id:null,product_name:p.name,code:p.code||null,size:(v&&v.z)||null,color:(v&&v.c)||null,qty:q,unit_price:p.price,line_total:p.price*q}});
+    var r2=await sb.from('umb_order_items').insert(rows);
+    if(r2.error&&/generated|line_total/i.test(r2.error.message)){rows.forEach(function(x){delete x.line_total});r2=await sb.from('umb_order_items').insert(rows)}
+    if(r2.error)throw r2.error;
+    if(c.cid)await sb.from('umb_customers').update({address:ad.value.trim(),district:di.value.trim()}).eq('id',c.cid);
+    made=o.data
+   }catch(e){if(oid)await sb.from('umb_orders').delete().eq('id',oid);err(e);sv.disabled=false;if(sc)sc.disabled=false;return}
+   dlg.close();dlg.remove();
+   if(confirmNow){window.__rkSkip=true;await confirmOrder(made)}
+   else{$('#st').textContent='Order '+made.order_no+' saved as draft';var to=$('#t-ord');if(to&&!to.hidden)renderOrders()}
+  }
+  sv.addEventListener('click',function(){saveIt(false)});if(sc)sc.addEventListener('click',function(){saveIt(true)});
+ dlg.append(h('b',{},WK?'New order (walk-in)':'Create order for '+c.name),WK?h('label',{},'Customer name'):null,WK?nm:null,h('label',{},'Items'),box,h('p',{},h('button',{class:'gh',onclick:addRow},'+ Add item')),
   h('div',{class:'two'},h('div',{},h('label',{},'Phone'),ph),h('div',{},h('label',{},'Payment'),pm)),
   h('label',{},'Address'),ad,h('div',{class:'two'},h('div',{},h('label',{},'District'),di),h('div',{},h('label',{},'Delivery charge'),dv)),
   h('label',{},'Discount'),dc,h('p',{},tot),
-  h('p',{class:'ac'},h('button',{class:'gh',onclick:function(){dlg.close();dlg.remove()}},'Cancel'),sv));
+  h('p',{class:'ac'},h('button',{class:'gh',onclick:function(){dlg.close();dlg.remove()}},'Cancel'),sv,sc));
    document.body.append(dlg);
  var OFR=null;
  try{var g1=await sb.from('umb_compromise').select('*').eq('business_id',BIZ).maybeSingle(),g2=await sb.from('umb_product_compromise').select('*').eq('business_id',BIZ),c0=g1.data,td=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Dhaka',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
@@ -897,7 +910,7 @@ async function orderDlg(c){
   note.textContent=(res.free||res.disc)?'Win-Win Offer applied: '+[res.free?'free delivery':'',res.disc?res.disc+' Tk off':''].filter(Boolean).join(' and ')+'. You can still change the boxes.':''}
  var _calc=calc;calc=function(){offerApply();return _calc()};
  dv.addEventListener('input',function(){dv.style.borderColor=''});dc.addEventListener('input',function(){dc.dataset.m=1;dc.style.borderColor=''});
- var F;try{F=chatFill(c,P)}catch(e){F={items:[]}}
+ var F={items:[]};if(!WK){try{F=chatFill(c,P)}catch(e){F={items:[]}}}
  function mk(el){el.style.borderColor='#d9a441';var f=function(){el.style.borderColor='';el.removeEventListener('input',f);el.removeEventListener('change',f)};el.addEventListener('input',f);el.addEventListener('change',f)}
  if(F.phone){ph.value=F.phone;mk(ph)}
  if(F.address){ad.value=F.address;mk(ad)}
@@ -917,6 +930,16 @@ async function orderDlg(c){
   var n=document.createElement('button');n.dataset.t='ord';
   n.innerHTML=b.closest('.mobilebar')?'<span>▤</span>Orders':'<span class="ico">▤</span> Orders';
   n.addEventListener('click',function(){tab('ord')});b.after(n)});
+})();
+/* ===== New order button (v44): manual / walk-in orders from Overview and Orders ===== */
+(function(){
+ function go(){if(!sb){err('Connect Supabase in Settings & Data first');return}orderDlg(null)}
+ function mkb(){return h('p',{style:'margin:10px 0'},h('button',{class:'pri',type:'button',onclick:go},'+ New order'))}
+ var o=$('#t-ord');if(o)o.prepend(mkb());
+ var d=$('#t-dash'),sb0=d&&d.querySelector('.rs-sub');if(sb0)sb0.after(mkb());
+ var _ocw=orderCard;orderCard=function(o,its){var el=_ocw(o,its);
+  if(o.source==='walkin'){var p0=el.querySelector('p'),t0=p0&&p0.querySelector('.tg'),nt=tg('Walk-in','wn');if(t0)t0.after(' ',nt);else if(p0)p0.append(' ',nt)}
+  return el};
 })();
 var _tab=(window.__tp||function(f){return f})(tab,"L919");
 tab=function(t){var s=$('#t-ord');
