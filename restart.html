@@ -461,7 +461,33 @@ function localDraft(c){
 
 var sb=null,BIZ=null,ROLE='',UID=null,PR=[],CFG=store.get('cfg',{});
 var lst=function(s){return s.split(',').map(function(x){return x.trim()}).filter(Boolean)};
-function err(e){var n=$('#st');n.textContent='Problem: '+((e&&e.message)||e);n.style.borderColor='#ff7474'}
+function errPlain(e){var raw=String((e&&(e.message||e.error_description))||e||''),c=String((e&&e.code)||''),t=raw,m;
+ if(!raw||raw==='undefined'||raw==='[object Object]'){t='Something went wrong. Try again.';raw=''}
+ else if(c==='42501'||/row-level security|permission denied/i.test(raw))t='You do not have permission to do this. Ask the admin.';
+ else if(c==='23505'||/duplicate key value/i.test(raw))t='This already exists, so it was not saved again.';
+ else if(c==='23503'||/foreign key constraint/i.test(raw))t='This is linked to other records, or a record it needs is missing, so it cannot be saved or removed.';
+ else if(c==='23502'||/violates not-null|null value in column/i.test(raw)){m=raw.match(/column "([^"]+)"/);t='A required field is empty'+(m?' ('+m[1].replace(/_/g,' ')+')':'')+'.'}
+ else if(c==='23514'||/violates check constraint/i.test(raw))t='One of the values is not allowed. Check the numbers and options.';
+ else if(c==='22P02'||/invalid input syntax/i.test(raw))t='A value has the wrong format, for example text where a number is needed.';
+ else if(c==='42883'||c==='PGRST202'||/could not find the function|function [a-z_.0-9]+\(.*does not exist/i.test(raw)){m=raw.match(/function (?:public\.)?([a-z_0-9]+)/i);t='A database step is not set up yet'+(m?' ('+m[1]+')':'')+'. Its SQL must be run first.'}
+ else if(c==='42P01'||c==='42703'||c==='PGRST204'||c==='PGRST205'||/(relation|column|table) .*does not exist|could not find the .* (table|column)/i.test(raw))t='The database is missing a table or column this needs. Its SQL must be run first.';
+ else if(c==='57014'||/statement timeout/i.test(raw))t='The database took too long. Try again in a moment.';
+ else if(c==='PGRST301'||/jwt|refresh token|not authenticated/i.test(raw))t='Your login has expired. Refresh the page and sign in again.';
+ else if(/invalid login credentials/i.test(raw))t='Wrong email or password.';
+ else if(/failed to fetch|networkerror|load failed|network request failed/i.test(raw))t='No connection to the server. Check the internet and try again.';
+ else if((e&&e.status===429)||/rate limit|too many requests|resource.?exhausted/i.test(raw))t='The AI limit was reached for now. Wait a minute and try again.';
+ else return{t:raw,raw:''};
+ return{t:t,raw:raw+(e&&e.details?' | '+e.details:'')+(e&&e.hint?' | hint: '+e.hint:'')}}
+function err(e,quiet){var m=errPlain(e),n=$('#st'),ds=document.querySelectorAll('dialog[open]'),d=ds.length?ds[ds.length-1]:null;
+ n.textContent='Problem: '+m.t;n.style.borderColor='#ff7474';
+ if(quiet&&!d)return;
+ document.querySelectorAll('.umb-err,#umbErrTop').forEach(function(x){x.remove()});
+ var bx=h('div',{class:'umb-err',role:'alert',style:'border:1px solid #ff7474;background:#2a1216;color:#ffd2d6;border-radius:12px;padding:10px 12px;margin:10px 0;font-size:13px;line-height:1.45;text-align:left'},h('b',{},'Not done: '),m.t);
+ if(m.raw)bx.append(h('details',{style:'margin-top:6px;font-size:11px;opacity:.85'},h('summary',{style:'cursor:pointer'},'Show details'),h('div',{style:'word-break:break-word;margin-top:4px'},m.raw)));
+ if(d){var ac=d.querySelectorAll('.ac');ac=ac.length?ac[ac.length-1]:null;if(ac&&ac.parentNode)ac.parentNode.insertBefore(bx,ac);else d.append(bx);try{bx.scrollIntoView({block:'nearest'})}catch(x){}return}
+ var tp=h('div',{id:'umbErrTop',style:'position:fixed;left:10px;right:10px;top:calc(env(safe-area-inset-top,0px) + 10px);z-index:99999;box-shadow:0 8px 30px #000a;border-radius:12px'},bx,h('button',{type:'button',style:'position:absolute;right:8px;top:6px;background:none;border:0;color:#ffd2d6;font-size:18px;line-height:1;padding:4px 8px',onclick:function(){tp.remove()}},'\u2715'));
+ bx.style.margin='0';bx.style.paddingRight='38px';document.body.append(tp);setTimeout(function(){tp.remove()},20000)}
+document.addEventListener('click',function(ev){var t=ev.target,d=t&&t.closest&&t.closest('dialog');if(d&&t.closest('button')&&!t.closest('.umb-err')){var x=d.querySelector('.umb-err');if(x)x.remove()}},true);
 function realProds(){return PR.filter(function(p){return p.id&&p.active}).map(function(p){var z=[];p.v.forEach(function(x){if(x.z&&z.indexOf(x.z)<0)z.push(x.z)});return{n:p.name,p:'৳'+p.price,s:p.v.reduce(function(a,x){return a+x.q},0),z:z.join(', ')}})}
 async function pickBiz(uid){UID=uid;var m=await sb.from('business_members').select('business_id,role').eq('user_id',uid).limit(1);if(m.error)throw m.error;if(!m.data.length)throw new Error('This user is not a member of any business');BIZ=m.data[0].business_id;ROLE=m.data[0].role}
 async function connect(em,pw){if(!window.supabase)throw new Error('Supabase library did not load');sb=window.supabase.createClient(CFG.url,CFG.key);var r=await sb.auth.signInWithPassword({email:em,password:pw});if(r.error)throw r.error;await pickBiz(r.data.user.id);await loadAll()}
@@ -494,9 +520,9 @@ async function dbSave(c){
  var a=await sb.from('umb_conversations').update({intent:c.intent||null,needs_human:!!c.human,needs_human_reason:c.human?(c.hr||(c.intent==='complaint'?'complaint':c.intent==='discount'?'discount':'unknown_detail')):null,unread_count:c.unread}).eq('id',c.id);
  var b=await sb.from('umb_customers').update({stage:c.stage,lead_score:c.score}).eq('id',c.cid);
  var t=(c.draft||'').trim();
- if(c.dr&&!t){await sb.from('umb_messages').update({status:'discarded'}).eq('id',c.dr);c.dr=null;c.fk=false}
- else if(c.dr){await sb.from('umb_messages').update(c.aim?{body:t,ai_model:c.aim}:{body:t}).eq('id',c.dr)}
- else if(t){var r=await sb.from('umb_messages').insert({business_id:BIZ,conversation_id:c.id,direction:'out',status:'draft',body:t,ai_generated:true,ai_model:c.aim||'local-rules'}).select().single();if(r.data)c.dr=r.data.id}
+ if(c.dr&&!t){var x1=await sb.from('umb_messages').update({status:'discarded'}).eq('id',c.dr);if(x1.error)throw x1.error;c.dr=null;c.fk=false}
+ else if(c.dr){var x2=await sb.from('umb_messages').update(c.aim?{body:t,ai_model:c.aim}:{body:t}).eq('id',c.dr);if(x2.error)throw x2.error}
+ else if(t){var r=await sb.from('umb_messages').insert({business_id:BIZ,conversation_id:c.id,direction:'out',status:'draft',body:t,ai_generated:true,ai_model:c.aim||'local-rules'}).select().single();if(r.error)throw r.error;if(r.data)c.dr=r.data.id}
  var e=[a,b].filter(function(x){return x.error})[0];if(e)throw e.error}
 async function approve(c,t){try{await dbSave(c);var r=await sb.from('umb_messages').update({status:'approved'}).eq('id',c.dr).select('id,edited,kind').single();if(r.error)throw r.error;c.msgs.push({id:r.data.id,ed:!!r.data.edited,k:r.data.kind,r:'a',t:t,ts:Date.now(),st:'approved'});delete FU[c.id];c.fk=false;c.draft='';c.dr=null;emit('approved',{id:c.id,text:t});render()}catch(e){err(e)}}
 
@@ -551,7 +577,7 @@ async function saveProd(p,box){try{
  await loadAll();renderProd();$('#st').textContent='Saved '+row.name
 }catch(e){err(e)}}
 var AI={used:0,msg:''},TC=[],FU={},SV={},FLT='all';
-window.addEventListener('unhandledrejection',function(e){err(e.reason)});
+window.addEventListener('unhandledrejection',function(e){err(e.reason,true)});
 function today(){return new Date(Date.now()+216e5).toISOString().slice(0,10)}
 function usageText(){return KB.lim>0?'AI drafts today: '+AI.used+' of '+KB.lim+'.':'AI drafting is off.'}
 async function aiErr(e){try{var j=await e.context.json();return j.error||e.message}catch(x){return e.message}}
@@ -1017,8 +1043,9 @@ async function confirmOrder(o){
  await loadAll();renderOrders();return true}
 async function cancelOrder(o){
  if(!confirm('Cancel '+o.order_no+'?'))return;
- var r=await sb.from('umb_orders').update({status:'cancelled',cancelled_at:new Date().toISOString()}).eq('id',o.id).eq('status','draft');
+ var r=await sb.from('umb_orders').update({status:'cancelled',cancelled_at:new Date().toISOString()}).eq('id',o.id).eq('status','draft').select('id');
  if(r.error){err(r.error);return}
+ if(!r.data||!r.data.length){err(new Error('Not cancelled (no permission, or '+o.order_no+' is no longer a draft).'));renderOrders();return}
  renderOrders()}
   /* ===== Receipts ===== */
 var _oc=orderCard;
@@ -1132,8 +1159,9 @@ orderCard=function(o,its){var el=_oc5(o,its);
 async function markRefunded(o){
  var v=prompt('Refund amount for '+o.order_no+' (\u09F3):',o.refund_amount);if(v===null)return;
  var a=Number(v);if(!(a>=0)||v===''){alert('Please type a number');return}
- var r=await sb.from('umb_orders').update({refund_status:'done',refund_amount:a,refunded_at:new Date().toISOString()}).eq('id',o.id).eq('refund_status','due');
+ var r=await sb.from('umb_orders').update({refund_status:'done',refund_amount:a,refunded_at:new Date().toISOString()}).eq('id',o.id).eq('refund_status','due').select('id');
  if(r.error){err(r.error);return}
+ if(!r.data||!r.data.length){err(new Error('Refund not saved (no permission, or no refund is due on '+o.order_no+' now).'));renderOrders();return}
  $('#st').textContent=o.order_no+' refund of \u09F3'+a+' marked done';
  renderOrders()}
 /* ===== Orders tabs, Edit and Delete (v45) ===== */
@@ -1992,8 +2020,9 @@ h('small',{},(o.payment_method||'').toUpperCase()+(cod?' \u00B7 collect ':' \u00
 info.length?h('p',{},h('small',{},info.join(' | '))):null,
 acts.length?h('p',{class:'ac'},acts):null)}
 async function setSt(o,patch){
-var r=await sb.from('umb_orders').update(patch).eq('id',o.id);
+var r=await sb.from('umb_orders').update(patch).eq('id',o.id).select('id');
 if(r.error){err(r.error);return false}
+if(!r.data||!r.data.length){err(new Error('Not saved (no permission, or '+(o.order_no||'the order')+' changed). Refresh and try again.'));return false}
 document.dispatchEvent(new Event('ovpaint'));renderDeliv();return true}
 function dlgOf(title,fields,ok,fn){
 var dlg,sv=h('button',{class:'pri'},ok);
@@ -2111,8 +2140,9 @@ function dec(){
   function ask(){var k=h('input',{type:'number',min:'0',inputmode:'decimal',value:c.dataset.cc,placeholder:'Amount'}),dlg,sv=h('button',{class:'pri'},'Save');
    sv.addEventListener('click',async function(){var t=k.value.trim(),n=t===''?null:Number(t);
     if(n!==null&&(!isFinite(n)||n<0)){k.style.borderColor='#fb7185';return}
-    sv.disabled=true;var r=await sb.from('umb_orders').update({courier_cost:n}).eq('id',c.dataset.oid);
+    sv.disabled=true;var r=await sb.from('umb_orders').update({courier_cost:n}).eq('id',c.dataset.oid).select('id');
     if(r.error){err(r.error);sv.disabled=false;return}
+    if(!r.data||!r.data.length){err(new Error('Not saved (no permission, or the order is not available).'));sv.disabled=false;return}
     c.dataset.cc=n==null?'':String(n);show();dlg.close();dlg.remove();document.dispatchEvent(new Event('ovpaint'))});
    dlg=h('dialog',{},h('b',{},'Courier cost \u00B7 '+no),h('label',{},'What the courier charges you (\u09f3)'),k,h('p',{class:'ac'},h('button',{class:'gh',onclick:function(){dlg.close();dlg.remove()}},'Cancel'),sv));
    document.body.append(dlg);dlg.showModal()}
@@ -4171,8 +4201,9 @@ prodCard=function(p){
    if(v.length>700){say('Too long. Keep it under 700 letters.','#fb7185');return}
    sv.disabled=true;say('Saving...');
    try{
-    var r=await sb.from('umb_products').update({price_reply:v||null}).eq('id',p.id);
+    var r=await sb.from('umb_products').update({price_reply:v||null}).eq('id',p.id).select('id');
     if(r.error)throw r.error;
+    if(!r.data||!r.data.length)throw new Error('not saved (no permission, or the product no longer exists)');
     say(v?'Saved. Auto will send this the first time a customer says the price is high or cheaper elsewhere.':'Saved as empty. The team answers price objections.','#34d399');
    }catch(e){say('Could not save: '+((e&&e.message)||e),'#fb7185')}
    sv.disabled=false});
