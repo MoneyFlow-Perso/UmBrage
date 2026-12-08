@@ -1430,6 +1430,16 @@ if (isPay) return stay('pre:payment', 'other');
                         if (/^1[3-9]\d{8}$/.test(ph)) ph = '0' + ph;
                         const addrMsg = usersT.slice().reverse().find((u) => !/[?？]|\bkoto\b|কত|deliver|ডেলিভারি|charge|চার্জ/i.test(u) && (ADDR_RE.test(u) || (PHONE_RE.test(toEn(u)) && (tokensOf(u).length >= 7 || u.split(/\n|,/).filter((x) => /[A-Za-z\u0980-\u09FF]/.test(x)).length >= 2)))) ?? '';
                         const addrTxt = stripPhone(addrMsg).replace(/\s*[,;\n]\s*/g, ', ').replace(/(,\s*){2,}/g, ', ').replace(/\s+/g, ' ').replace(/^[,\s]+|[,\s]+$/g, '').trim();
+                                                   // v8.4: the customer's own name, typed in the same message as the phone (name / phone / address on separate lines, "Name: ...", or "Name, phone, address"). Only when it clearly looks like a name; otherwise empty and the profile name stays.
+                        let custName = '';
+                        {
+                        const nLbl = /(?:^|\n)\s*(?:name|নাম)\s*[:：\-]\s*([^\n,;]{2,40})/i.exec(addrMsg);
+                        let nSegs = stripPhone(addrMsg).split(/\n|\/|\||;/).map((x) => x.replace(/[,\s]+$/g, '').trim()).filter(Boolean);
+                        if (nSegs.length < 2) nSegs = stripPhone(addrMsg).split(',').map((x) => x.trim()).filter(Boolean);
+                        const nCand = nLbl ? nLbl[1].trim() : (nSegs[0] ?? '');
+                        const nOk = nCand.length >= 2 && nCand.length <= 40 && !/[\d@:?？]/.test(nCand) && !ADDR_RE.test(nCand) && nCand.split(/\s+/).length <= 4 && /[A-Za-z\u0980-\u09FF]/.test(nCand);
+                        if (nOk) custName = nCand.replace(/\s+/g, ' ');
+                        } 
                         const DISTS = 'bagerhat bandarban barguna barishal barisal bhola bogura bogra brahmanbaria chandpur chapainawabganj chattogram chittagong chuadanga comilla cumilla coxsbazar cox gaibandha gazipur gopalganj habiganj jamalpur jashore jessore jhalokathi jhenaidah joypurhat khagrachari khulna kishoreganj kurigram kushtia lakshmipur lalmonirhat madaripur magura manikganj meherpur moulvibazar munshiganj mymensingh naogaon narail narayanganj narsingdi natore netrokona nilphamari noakhali pabna panchagarh patuakhali pirojpur rajbari rajshahi rangamati rangpur satkhira shariatpur sherpur sirajganj sunamganj sylhet tangail thakurgaon dinajpur faridpur feni';
                         const oth = DISTS.split(' ').find((d) => new RegExp('\\b' + d + '\\b', 'i').test(addrTxt)) ?? '';
                         const dist = /dhaka|ঢাকা|dhanmondi|mirpur|uttara|gulshan|banani|mohammadpur|motijheel|badda|rampura|khilgaon|jatrabari|savar|dhamrai|keraniganj|ধানমন্ডি|মিরপুর|উত্তরা|গুলশান|বনানী|মোহাম্মদপুর|মতিঝিল|বাড্ডা|রামপুরা|সাভার|ধামরাই/i.test(addrTxt) ? 'Dhaka' : oth ? oth.charAt(0).toUpperCase() + oth.slice(1) : '';
@@ -1438,7 +1448,7 @@ if (isPay) return stay('pre:payment', 'other');
                         const delv = freeNow ? 0 : dist === 'Dhaka' ? 60 : 120;
                         const tot2 = net + delv;
                         const totLine = freeNow || dist ? L('সব মিলিয়ে ' + toBn(tot2) + ' টাকা' + (freeNow ? ' (ডেলিভারি ফ্রি)' : ' (ডেলিভারি চার্জ ' + toBn(delv) + ' টাকা সহ)') + '।', 'Total to pay: ' + tot2 + ' taka' + (freeNow ? ' (free delivery)' : ' (including ' + delv + ' taka delivery)') + '.') : dl;
-                        orderDraft = { product_id: pidD, product_name: pn, code: sprod?.code ?? null, unit_price: price, items: os.lines.map((l: any) => ({ color: l.c || null, size: l.z || null, qty: l.q })), phone: ph, address: addrTxt, district: dist, delivery_charge: delv, discount: discNow };
+                        orderDraft = { product_id: pidD, product_name: pn, code: sprod?.code ?? null, unit_price: price, items: os.lines.map((l: any) => ({ color: l.c || null, size: l.z || null, qty: l.q })), phone: ph, name: custName, address: addrTxt, district: dist, delivery_charge: delv, discount: discNow };
                                                 // v8.3 (W3 / W4): a risky number pays an advance first, but only while the Automation Center switch is ON. Worked out in code, no AI call. If anything is missing (no accounts set, no risk result) the normal reply stays.
                                                                         let advTxt = '';
                                                                                                 try {
