@@ -922,7 +922,7 @@ async function orderDlg(c){
    if((!WK||(NW&&hm.value==='later'))&&(!ph.value.trim()||!ad.value.trim()||!di.value.trim())){err('Phone, address and district are needed');return}
    sv.disabled=true;if(sc)sc.disabled=true;var oid=null,made=null;
    try{
-    var nmv=WK?(nm.value.trim()||'Walk-in customer'):c.name;
+      var nmv=WK?(nm.value.trim()||'Walk-in customer'):(nm.value.trim()||c.name);
     var base={business_id:BIZ,customer_id:c.cid||null,conversation_id:c.id||null,customer_name:nmv,phone:ph.value.trim(),address:ad.value.trim(),district:di.value.trim(),status:'draft',payment_method:pm.value,subtotal:T.s,discount:T.d,delivery_charge:T.dl,total:T.t,ai_assisted:!WK&&!!(c.aim&&String(c.aim).indexOf('gemini')===0),created_by:UID};
     if(WK)base.source='walkin';if(c.xnote)base.note=c.xnote;
     var o=await sb.from('umb_orders').insert(base).select().single();
@@ -954,7 +954,7 @@ async function orderDlg(c){
   }
   sv.addEventListener('click',function(){saveIt(false)});if(sc)sc.addEventListener('click',function(){saveIt(true)});
  var dvw=h('div',{},h('label',{},'Delivery charge'),dv);
- dlg.append(h('b',{},ED?'Edit '+ED.order_no:(WK?'New order (walk-in)':'Create order for '+c.name)),(WK||ED)?h('label',{},'Customer name'):null,(WK||ED)?nm:null,NW?h('label',{},'Sale type'):null,NW?hm:null,NW?hint:null,
+  dlg.append(h('b',{},ED?'Edit '+ED.order_no:(WK?'New order (walk-in)':'Create order for '+c.name)),h('label',{},'Customer name'),nm,NW?h('label',{},'Sale type'):'',NW?hm:'',NW?hint:'',
   LK?h('div',{},h('label',{},'Items'),(ED._its||[]).map(function(i){return h('div',{},i.qty+' \u00d7 '+i.product_name+(i.size?' '+i.size:'')+(i.color?' / '+i.color:''))}),h('small',{style:'display:block;color:var(--muted);margin:4px 0'},'Items cannot be changed after the order is confirmed.')):h('div',{},h('label',{},'Items'),box,h('p',{},h('button',{class:'gh',onclick:addRow},'+ Add item'))),
   h('div',{class:'two'},h('div',{},h('label',{},'Phone'),ph),h('div',{},h('label',{},'Payment'),pm)),
   h('label',{},'Address'),ad,h('div',{class:'two'},h('div',{},h('label',{},'District'),di),dvw),
@@ -983,7 +983,8 @@ async function orderDlg(c){
  if(F.pay){pm.value=F.pay;mk(pm)}
  if(F.items.length){F.items.forEach(function(x){addRow();var r=items[items.length-1];r.ps.value=x.k;fillV(r);r.zs.value=x.i;r.qt.value=x.q;[r.ps,r.zs,r.qt].forEach(mk);calc()})}else if(ED){if(!LK)(ED._its||[]).forEach(function(i){var k=P.findIndex(function(p){return p.id===i.product_id});if(k<0)return;addRow();var r=items[items.length-1];r.ps.value=k;fillV(r);var vi=P[k].v.findIndex(function(v){return v.id===i.variant_id});if(vi>=0)r.zs.value=vi;r.qt.value=i.qty;calc()});if(!LK&&!items.length)addRow();calc()}else if(c.prefill&&c.prefill.length){c.prefill.forEach(function(i){var k=P.findIndex(function(p){return p.id===i.product_id});if(k<0)return;addRow();var r=items[items.length-1];r.ps.value=k;fillV(r);var vi=P[k].v.findIndex(function(v){return v.id===i.variant_id});if(vi>=0)r.zs.value=vi;r.qt.value=i.qty});if(c.xname)nm.value=c.xname;if(c.xphone)ph.value=c.xphone;if(!items.length)addRow();calc()}else addRow();
  if(c.xorder)dlg.insertBefore(h('p',{style:'color:#d9a441;font-size:13px;margin:6px 0'},'Exchange for '+c.xorder+(c.xcredit?': the old sale\u2019s \u09F3'+c.xcredit+' is already marked refunded as credit, so take the full price of this new sale.':'.')+' Remove the items the customer gives back and add the new ones.'),dlg.children[1]);
- if(F.phone||F.address||F.district||F.pay||F.items.length)dlg.insertBefore(h('p',{style:'color:#d9a441;font-size:13px;margin:6px 0'},'Yellow fields were filled from the chat - please check them.'),dlg.children[1]);
+  if(!WK&&!ED){nm.value=c.name||'';if(F.name){nm.value=F.name;mk(nm)}}
+ if(F.name||F.phone||F.address||F.district||F.pay||F.items.length)dlg.insertBefore(h('p',{style:'color:#d9a441;font-size:13px;margin:6px 0'},'Yellow fields were filled from the chat - please check them.'),dlg.children[1]);
    var rk=h('p',{style:'margin:4px 0'}),rkt=null,pr0=ph.parentNode&&ph.parentNode.parentNode;
  if(pr0)pr0.after(rk);
  ph.addEventListener('input',function(){clearTimeout(rkt);rkt=setTimeout(function(){riskLoad(rk,ph.value,ED?ED.id:null)},500)});
