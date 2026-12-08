@@ -274,6 +274,7 @@ const ORDER_RE = /\border\b|\boder\b|\bnibo\b|\bnebo\b|\bnibo\b|nite chai|\bkinb
 const ADDR_NUM = /(?:\b(?:house|road|rd|flat|block|sector|ward|holding|plot|lane)|বাড়ি|বাড়ী|রোড|ফ্ল্যাট|ব্লক|সেক্টর|ওয়ার্ড|হোল্ডিং|প্লট|লেন)\s*(?:no\.?|#|নং|নম্বর|number)?\s*[:\-]?\s*[0-9A-Za-z\/-]+/gi;
 const stripAddr = (s: string) => stripPhone(s).replace(ADDR_NUM, ' ');
 const NO_ORDER_RE = /(nibo|nebo|neb[oa]|lagbe|kinbo|korbo)\s*na\b|নেব\s*না|নিব\s*না|লাগবে\s*না|কিনব\s*না/i;
+const HOBE_ORD = (s: string) => /\S\s+(?:hobe|হবে)[\s.!]*$/i.test(s) && !/^\s*(?:ji+|jee+|ok+|okay|haa?|han|yes|জি|ওকে|হ্যাঁ)\s/i.test(s) && !/[?？]|\b(?:koto|kto|dam|price|charge|delivery|na|nah|ki|kobe|kokhon|kemon)\b|কত|দাম|চার্জ|ডেলিভারি|না|কবে|কখন/i.test(s);
 const OBJ_RE = /beshi|besi|bisi|onek dam|dam (ta )?(ekto|onek|kom)|kom(e|ai|ao|aben|ben|bo|ano)\b|komiye|rakh(en|un)|last price|discount|bargain|ছাড়|বেশি|কমান|কমাতে|ডিসকাউন্ট|দাম কম/i;
 // v7.0: a bare "yes" (ji, hobe, ok, haa, yes) said right after OUR "shall I confirm your order?" question means "order it" (used by buildSession).
 const YES_RE = /^(ji+|jee+|haa?|han|hya|hoy|hobe|hobey|ok+|okay|okey|ok thik ache|thik ache|thik ase|yes|yep|yeah|yup|sure|please|korun|koren|kore den|জি|জ্বি|হ্যাঁ|হ্যা|হাঁ|হা|হবে|ঠিক আছে|ঠিকাছে|ওকে|অকে|করুন|করেন|করে দেন)( (ji|vai|bhai|bro|apu|vaiya|sir|জি|ভাই|আপু|স্যার|ভাইয়া))?$/;
@@ -442,7 +443,7 @@ function buildSession(msgs: { role: string; content: string }[], prods: any[], v
     S.price_objections = users.filter((u) => OBJ_RE.test(u)).length;
     const allU = users.join('\n');
     const yesOrder = msgs.some((m, i) => i > 0 && m.role === 'user' && msgs[i - 1].role === 'assistant' && CONFIRM_Q.test(msgs[i - 1].content) && !CONFIRM_NOT.test(msgs[i - 1].content) && YES_RE.test(yesWords(m.content)));
-    const wants = (ORDER_RE.test(allU) || yesOrder) && !NO_ORDER_RE.test(users[users.length - 1] ?? '');
+        const wants = (ORDER_RE.test(allU) || yesOrder || HOBE_ORD(users[users.length - 1] ?? '')) && !NO_ORDER_RE.test(users[users.length - 1] ?? '');
     S.wants_to_order = wants;
     if (wants) {
         const miss: string[] = [];
