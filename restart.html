@@ -498,6 +498,7 @@ async function loadAll(){
  var R=await Promise.all([q('umb_settings'),q('umb_products').order('name'),q('umb_variants').order('sort'),q('umb_stock'),q('umb_customers'),q('umb_conversations').order('last_message_at',{ascending:false}),q('umb_messages').order('created_at',{ascending:false}).limit(800)]);
  var e=R.filter(function(x){return x.error})[0];if(e)throw e.error;
  var D=R.map(function(x){return x.data}),s=D[0][0];D[6]=(D[6]||[]).slice().reverse();
+var CP=[['products',1],['variants',2],['stock rows',3],['customers',4],['chats',5]].filter(function(x){return(D[x[1]]||[]).length>=1000}).map(function(x){return x[0]});if(CP.length&&!window._capWarned){window._capWarned=1;setTimeout(function(){err('Only the first 1000 of these were loaded: '+CP.join(', ')+'. The rest are missing from this page. Ask Claude to add paging.')},900)}
  if(s)KB=Object.assign(KB,{ship:s.delivery,hours:s.hours,tone:s.tone,stk:s.show_stock,szk:s.show_sizes?'on':'off',lim:s.ai_daily_limit,fh:s.followup_hours});
  var qty={},cu={};D[3].forEach(function(k){qty[k.variant_id]=k.qty});D[4].forEach(function(c){cu[c.id]=c});
    var cm={};try{var cr=(await XP)[0]||{};(cr.data||[]).forEach(function(k){cm[k.product_id]=Number(k.cost_price)||0})}catch(e){}
@@ -860,9 +861,9 @@ function ofrEval(O,L){
  var c=O.c,n=function(v){var x=Number(v);return isFinite(x)&&x>0?x:0},out={free:false,disc:0},sc=c.product_scope||'all',same=c.bundle_scope==='same';
  var inc=L.filter(function(x){var r=O.rows[String(x.p.id)];if(r&&r.mode==='off')return false;if(sc==='selected')return !!(r&&r.selected);if(sc==='except')return !(r&&r.selected);return true});
  if(!inc.length)return out;
- var gs=[],pool=[],fa=n(c.free_delivery_min_amount),amt=0;
+ var gs=[],pool=[],cg={},fa=n(c.free_delivery_min_amount),amt=0;
  inc.forEach(function(x){amt+=(Number(x.p.price)||0)*x.q;var r=O.rows[String(x.p.id)];
-  if(r&&r.mode==='custom')gs.push({L:[x],fd:n(r.free_delivery_pieces),bp:n(r.bundle_pieces),bd:n(r.bundle_discount)});else pool.push(x)});
+  if(r&&r.mode==='custom'){var ck='c'+x.p.id;if(!cg[ck]){cg[ck]={L:[],fd:n(r.free_delivery_pieces),bp:n(r.bundle_pieces),bd:n(r.bundle_discount)};gs.push(cg[ck])}cg[ck].L.push(x)}else pool.push(x)});
  var base={fd:n(c.free_delivery_pieces),bp:n(c.bundle_pieces),bd:n(c.bundle_discount)};
  if(pool.length){if(same){var by={};pool.forEach(function(x){(by[x.p.id]=by[x.p.id]||[]).push(x)});for(var k in by)gs.push({L:by[k],fd:base.fd,bp:base.bp,bd:base.bd})}else gs.push({L:pool,fd:base.fd,bp:base.bp,bd:base.bd});if(fa&&amt>=fa)out.free=true}
  gs.forEach(function(g){var pcs=g.L.reduce(function(s,x){return s+x.q},0);
@@ -963,10 +964,10 @@ async function orderDlg(c){
    document.body.append(dlg);
  function modeSet(){if(!NW)return;var now=hm.value==='now';dvw.style.display=now?'none':'';hint.textContent=now?'Paid and handed over on the spot. Phone, address and district are optional.':'Needs phone, address and district for delivery.';pm.options[0].textContent=now?'Cash (paid now)':'Cash on delivery';sc.textContent=now?'Save sale (paid)':'Save & confirm';delete dv.dataset.m;dv.value=noDel()?0:(/dhaka/i.test(di.value)?60:120);calc()}
  if(NW)hm.addEventListener('change',modeSet);
- var OFR=null;
+ var OFR=null,ofrErr='';
  try{var g1=await sb.from('umb_compromise').select('*').eq('business_id',BIZ).maybeSingle(),g2=await sb.from('umb_product_compromise').select('*').eq('business_id',BIZ),c0=g1.data,td=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Dhaka',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
-  if(c0&&c0.enabled&&!(c0.valid_from&&String(c0.valid_from).slice(0,10)>td)&&!(c0.valid_until&&String(c0.valid_until).slice(0,10)<td)){var rw={};(g2.data||[]).forEach(function(x){rw[String(x.product_id)]=x});OFR={c:c0,rows:rw}}}catch(e){}
- var note=h('p',{style:'color:#19f39b;font-size:13px;margin:6px 0'},'');tot.parentNode.before(note);
+  if(c0&&c0.enabled&&!(c0.valid_from&&String(c0.valid_from).slice(0,10)>td)&&!(c0.valid_until&&String(c0.valid_until).slice(0,10)<td)){if(g1.error||g2.error)ofrErr=String((g1.error||g2.error).message||'read error').slice(0,80);var rw={};(g2.data||[]).forEach(function(x){rw[String(x.product_id)]=x});OFR={c:c0,rows:rw}}}catch(e){ofrErr=String((e&&e.message)||e).slice(0,80)}
+ var note=h('p',{style:'color:#19f39b;font-size:13px;margin:6px 0'},'');tot.parentNode.before(note);if(ofrErr){note.style.color='#fbbf24';note.textContent='Could not read the Win-Win Offer ('+ofrErr+'). It is not applied: set delivery and discount yourself.'}
  function offerApply(){
   if(!OFR||ED)return;
   var res=ofrEval(OFR,items.map(function(r){var p=P[r.ps.value];return{p:p,q:parseInt(r.qt.value,10)||0,v:p.v[r.zs.value]||null}}).filter(function(x){return x.q>0}));
@@ -4785,7 +4786,7 @@ confirmOrder=async function(o){
   if(od.data&&od.data.length){var x0=od.data[0];
    if(x0.ai_generated&&!x0.edited){var dd=await sb.from('umb_messages').update({status:'discarded'}).eq('id',x0.id);if(dd.error)throw new Error('discard: '+dd.error.message)}
    else{note('Order confirmed, but the confirmation message was not sent: this chat has a draft you edited. Send or discard it, then message the customer.');return}}
-  var ins=await sb.from('umb_messages').insert({business_id:BIZ,conversation_id:o.conversation_id,direction:'out',status:'draft',body:text,ai_generated:false}).select('id').single();
+  var row={business_id:BIZ,conversation_id:o.conversation_id,direction:'out',status:'draft',body:text,ai_generated:false,auto_sent:true};var ins=await sb.from('umb_messages').insert(row).select('id').single();if(ins.error){delete row.auto_sent;ins=await sb.from('umb_messages').insert(row).select('id').single()}
   if(ins.error)throw new Error('insert: '+ins.error.message);
   var ap=await sb.from('umb_messages').update({status:'approved'}).eq('id',ins.data.id);
   if(ap.error)throw new Error('approve: '+ap.error.message);
