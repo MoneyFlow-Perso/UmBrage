@@ -1651,7 +1651,7 @@ if (isPay) return stay('pre:payment', 'other');
         });
         // v8.0 (1/2): code-only mode. umb-auto asks for quick answers with code_only: true. Everything above this line is built in code; from here on the AI would be needed, so nothing is answered and no AI call is made.
         if (b.code_only === true)
-        return new Response(JSON.stringify({ result: 'NOCODE', text: '', needs_human: false, fixes: ['nocode'] }), { status: 200, headers: { ...cors, 'Content-Type': 'application/json' } });
+        return new Response(JSON.stringify({ result: 'NOCODE', text: '', needs_human: false, fixes: ['nocode'], why: 'v' + UN_VER + ' wants=' + (sess?.wants_to_order ? 1 : 0) + ' prod=' + (sess?.product ? 1 : 0) + ' os=' + ((sess as any)?._os ? 1 : 0) + ' yes=' + unReply(fresh) }), { status: 200, headers: { ...cors, 'Content-Type': 'application/json' } });
         // v8.0 (2/2): every extra request to the model (retry after a server error, backup model) is counted in the daily meter too.
         const takeMore = async (): Promise<boolean> => { const k2: any = await sb.rpc('umb_ai_take_call', { p_business: biz }); if (k2.error || k2.data < 0) return false; t.data = k2.data; return true; };
                 // v4.9: this reply needs the AI, so count the call now. -1 means the daily limit is reached.
