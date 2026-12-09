@@ -273,7 +273,7 @@ const ORDER_RE = /\border\b|\boder\b|\bnibo\b|\bnebo\b|\bnibo\b|nite chai|\bkinb
 // Numbers that belong to an address (house 34, road 5, flat 3B) are not sizes or budgets.
 const ADDR_NUM = /(?:\b(?:house|road|rd|flat|block|sector|ward|holding|plot|lane)|বাড়ি|বাড়ী|রোড|ফ্ল্যাট|ব্লক|সেক্টর|ওয়ার্ড|হোল্ডিং|প্লট|লেন)\s*(?:no\.?|#|নং|নম্বর|number)?\s*[:\-]?\s*[0-9A-Za-z\/-]+/gi;
 const stripAddr = (s: string) => stripPhone(s).replace(ADDR_NUM, ' ');
-const NO_ORDER_RE = { test: (s: string) => unLeaves(s) }; // v8.9: reads the whole message (see UNDERSTAND v1 below): "nebo na, Hoodie nebo" is not a goodbye
+const NO_ORDER_RE = { test: (s: string) => unLeaves(s) }; // v8.9: reads the whole message (see UNDERSTAND v2 below): "nebo na, Hoodie nebo" is not a goodbye
 const HOBE_ORD = (s: string) => /\S\s+(?:hobe|হবে)[\s.!]*$/i.test(s) && !/^\s*(?:ji+|jee+|ok+|okay|haa?|han|yes|জি|ওকে|হ্যাঁ)\s/i.test(s) && !/[?？]|\b(?:koto|kto|dam|price|charge|delivery|na|nah|ki|kobe|kokhon|kemon)\b|কত|দাম|চার্জ|ডেলিভারি|না|কবে|কখন/i.test(s);
 const OBJ_RE = /beshi|besi|bisi|onek dam|dam (ta )?(ekto|onek|kom)|kom(e|ai|ao|aben|ben|bo|ano)\b|komiye|rakh(en|un)|last price|discount|bargain|ছাড়|বেশি|কমান|কমাতে|ডিসকাউন্ট|দাম কম|\bkom\s+(korben|korte|den|dam|dame|hobe|hoy|dile)|\bektu\s+kom\b|\bar\s+kom\b|(price|dam|daam)\s+(high|beshi)|too\s+expensive|\bexpensive\b|\bcostly\b|\bdami\b|\bsh?osta\b|\bsasta\b|\bcheaper\b|onno\s+(jaygay|jayga|jaigay|page|shop|dokan)|fixed\s+price|কমে\s*(দেওয়া|দেয়া|হবে|দেন)|কম\s*দামে|একটু\s*কম|আর\s*কম|কম\s*হবে|সস্তা|অনেক\s*দাম|দামি/i;
 // v7.0: a bare "yes" (ji, hobe, ok, haa, yes) said right after OUR "shall I confirm your order?" question means "order it" (used by buildSession).
@@ -281,10 +281,10 @@ const YES_RE = { test: (s: string) => unYes(s) }; // v8.9: any short yes (ji kor
 const CONFIRM_Q = /কনফার্ম করব|অর্ডারটি কনফার্ম|কনফার্ম করি|কনফার্ম করে দিই|confirm your order|confirm it|place the order|shall i confirm|would you like to (place|confirm)|অর্ডার করতে চান|অর্ডার করবেন|অর্ডার দিবেন/i;
 const CONFIRM_NOT = /কোন |কয়টি|which |how many/i;
 const yesWords = (s: string) => String(s ?? ''); // v8.9: the raw message goes to unYes (it needs the emoji and the question mark)
-// ===== UNDERSTAND v1 (the SAME block sits in umb-draft and umb-auto; change both together) =====
+// ===== UNDERSTAND v2 (the SAME block sits in umb-draft and umb-auto; change both together) =====
 // One place for: yes / no / later / cancel / change / "nothing more" words, and talk about an EXISTING order.
 // Words are only the first step: the rules below also look at the rest of the message (a buying word next to "na" means it is NOT a goodbye).
-const UN_VER = 1;
+const UN_VER = 2;
 const unNorm = (s: unknown): string =>
   String(s ?? '').toLowerCase()
     .replace(/[\u09E6-\u09EF]/g, (c) => String(c.charCodeAt(0) - 0x09e6))
@@ -368,10 +368,11 @@ function unExisting(s: unknown): 'cancel' | 'status' | 'none' {
   const j = unNorm(raw);
   if (!j) return 'none';
   if (unHas(j, UN_CANCEL).length && j.split(' ').length <= 8) return 'cancel';
+  if (/\b(korle|dile|nile|hole|dilei|korlei|jodi|if)\b|করলে|দিলে|নিলে|হলে|যদি/.test(j)) return 'none'; // "order korle kobe pabo?" is a question before buying, not about an existing order
   const st = /\b(order|oder)\w*\s+(ta |ti |er )?(status|kothay|kobe|kokhon|track|hoyeche|hoise|holo|confirm hoyeche|confirm hoise|pabo|pabo)\b|\b(kobe|kokhon|kotodin)\s+(pabo|pachchi|pai|asbe|ashbe|ashe)\b|\b(my|amar)\s+order\b|\btrack(ing)?\b|\bconfirm\s+(hoyeche|hoise|holo)\b|\bdelivery\s+(hoyeche|hoise|kobe|kokhon)\b|\bpathaiyen\s+ni\b|অর্ডার\w*\s*(কবে|কোথায়|স্ট্যাটাস|কনফার্ম\s*হ)|কবে\s*(পাব|পাবো|পাচ্ছি)|কখন\s*(পাব|পাবো)|কনফার্ম\s*হ(য়েছে|ইছে|লো)|আমার\s*অর্ডার/.test(j);
   return st ? 'status' : 'none';
 }
-// ===== end UNDERSTAND v1 =====
+// ===== end UNDERSTAND v2 =====
 const tokensOf = (s: string) => toEn(s).match(/\d+(?:\.\d+)?[A-Za-z]*|[A-Za-z]+|[\u0980-\u09FF]+/g) ?? [];
 // More words that mean "a count or a time", not a size (pairs for shoes, hours).
 const QTY_MORE = new Set(['jora', 'joda', 'pair', 'pairs', 'জোড়া', 'tar', 'tay', 'টার', 'টায়']);
