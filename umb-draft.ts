@@ -273,14 +273,105 @@ const ORDER_RE = /\border\b|\boder\b|\bnibo\b|\bnebo\b|\bnibo\b|nite chai|\bkinb
 // Numbers that belong to an address (house 34, road 5, flat 3B) are not sizes or budgets.
 const ADDR_NUM = /(?:\b(?:house|road|rd|flat|block|sector|ward|holding|plot|lane)|বাড়ি|বাড়ী|রোড|ফ্ল্যাট|ব্লক|সেক্টর|ওয়ার্ড|হোল্ডিং|প্লট|লেন)\s*(?:no\.?|#|নং|নম্বর|number)?\s*[:\-]?\s*[0-9A-Za-z\/-]+/gi;
 const stripAddr = (s: string) => stripPhone(s).replace(ADDR_NUM, ' ');
-const NO_ORDER_RE = /(nibo|nebo|neb[oa]|lagbe|kinbo|korbo)\s*na\b|নেব\s*না|নিব\s*না|লাগবে\s*না|কিনব\s*না/i;
+const NO_ORDER_RE = { test: (s: string) => unLeaves(s) }; // v8.9: reads the whole message (see UNDERSTAND v1 below): "nebo na, Hoodie nebo" is not a goodbye
 const HOBE_ORD = (s: string) => /\S\s+(?:hobe|হবে)[\s.!]*$/i.test(s) && !/^\s*(?:ji+|jee+|ok+|okay|haa?|han|yes|জি|ওকে|হ্যাঁ)\s/i.test(s) && !/[?？]|\b(?:koto|kto|dam|price|charge|delivery|na|nah|ki|kobe|kokhon|kemon)\b|কত|দাম|চার্জ|ডেলিভারি|না|কবে|কখন/i.test(s);
-const OBJ_RE = /beshi|besi|bisi|onek dam|dam (ta )?(ekto|onek|kom)|kom(e|ai|ao|aben|ben|bo|ano)\b|komiye|rakh(en|un)|last price|discount|bargain|ছাড়|বেশি|কমান|কমাতে|ডিসকাউন্ট|দাম কম/i;
+const OBJ_RE = /beshi|besi|bisi|onek dam|dam (ta )?(ekto|onek|kom)|kom(e|ai|ao|aben|ben|bo|ano)\b|komiye|rakh(en|un)|last price|discount|bargain|ছাড়|বেশি|কমান|কমাতে|ডিসকাউন্ট|দাম কম|\bkom\s+(korben|korte|den|dam|dame|hobe|hoy|dile)|\bektu\s+kom\b|\bar\s+kom\b|(price|dam|daam)\s+(high|beshi)|too\s+expensive|\bexpensive\b|\bcostly\b|\bdami\b|\bsh?osta\b|\bsasta\b|\bcheaper\b|onno\s+(jaygay|jayga|jaigay|page|shop|dokan)|fixed\s+price|কমে\s*(দেওয়া|দেয়া|হবে|দেন)|কম\s*দামে|একটু\s*কম|আর\s*কম|কম\s*হবে|সস্তা|অনেক\s*দাম|দামি/i;
 // v7.0: a bare "yes" (ji, hobe, ok, haa, yes) said right after OUR "shall I confirm your order?" question means "order it" (used by buildSession).
-const YES_RE = /^(ji+|jee+|haa?|han|hya|hoy|hobe|hobey|ok+|okay|okey|ok thik ache|thik ache|thik ase|yes|yep|yeah|yup|sure|please|korun|koren|kore den|জি|জ্বি|হ্যাঁ|হ্যা|হাঁ|হা|হবে|ঠিক আছে|ঠিকাছে|ওকে|অকে|করুন|করেন|করে দেন)( (ji|vai|bhai|bro|apu|vaiya|sir|জি|ভাই|আপু|স্যার|ভাইয়া))?$/;
-const CONFIRM_Q = /কনফার্ম করব|অর্ডারটি কনফার্ম|confirm your order|shall i confirm|would you like to (place|confirm)|অর্ডার করতে চান|অর্ডার করবেন|অর্ডার দিবেন/i;
+const YES_RE = { test: (s: string) => unYes(s) }; // v8.9: any short yes (ji koren, ok kore den, 👍, জি করুন, ar kichu lagbe na confirm koren)
+const CONFIRM_Q = /কনফার্ম করব|অর্ডারটি কনফার্ম|কনফার্ম করি|কনফার্ম করে দিই|confirm your order|confirm it|place the order|shall i confirm|would you like to (place|confirm)|অর্ডার করতে চান|অর্ডার করবেন|অর্ডার দিবেন/i;
 const CONFIRM_NOT = /কোন |কয়টি|which |how many/i;
-const yesWords = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}\p{M}\s]+/gu, ' ').replace(/\s+/g, ' ').trim();
+const yesWords = (s: string) => String(s ?? ''); // v8.9: the raw message goes to unYes (it needs the emoji and the question mark)
+// ===== UNDERSTAND v1 (the SAME block sits in umb-draft and umb-auto; change both together) =====
+// One place for: yes / no / later / cancel / change / "nothing more" words, and talk about an EXISTING order.
+// Words are only the first step: the rules below also look at the rest of the message (a buying word next to "na" means it is NOT a goodbye).
+const UN_VER = 1;
+const unNorm = (s: unknown): string =>
+  String(s ?? '').toLowerCase()
+    .replace(/[\u09E6-\u09EF]/g, (c) => String(c.charCodeAt(0) - 0x09e6))
+    .replace(/[\u{1F44D}\u{1F44C}\u{2705}\u{1F64F}\u{1F4AF}\u{1F44F}]/gu, ' yesemoji ')
+    .replace(/[\u{1F44E}\u{274C}\u{1F6AB}]/gu, ' noemoji ')
+    .replace(/[^\p{L}\p{M}\p{N}\s]+/gu, ' ')
+    .replace(/([a-z])\1+/g, '$1') // jii, hooo, okkk, nooo, accha -> same word whatever the spelling
+    .replace(/\s+/g, ' ').trim();
+const unSet = (a: string[]) => new Set(a.map(unNorm).filter(Boolean));
+const UN_YES = unSet(['ji', 'jee', 'ho', 'ha', 'han', 'haa', 'hya', 'hy', 'hoy', 'hobe', 'hobey', 'hbe', 'ok', 'okay', 'okey', 'oke', 'yes', 'yep', 'yeah', 'yup', 'sure', 'agree', 'done',
+  'korun', 'koren', 'kor', 'kore den', 'kore dien', 'kore dao', 'kore din', 'kore diben', 'kore dilei hobe', 'korte paren', 'korte paro', 'confirm', 'confirm koren', 'confirm korun', 'confirm kore den', 'confirm kore dao', 'confirm kore din',
+  'thik ache', 'thik ase', 'thik achhe', 'thikache', 'thik hoyeche', 'thik ache vai', 'accha', 'acha', 'achha', 'ok accha', 'ok thik ache',
+  'pathan', 'pathiye den', 'pathiye din', 'pathiye dao', 'pathaben', 'den', 'dien', 'dao', 'din', 'dite paren', 'nibo', 'nebo', 'nite chai', 'chai', 'lagbe', 'abossoi', 'obosshoi', 'sure thing', 'of course', 'go ahead', 'please do', 'yesemoji',
+  'জি', 'জ্বি', 'হ্যাঁ', 'হ্যা', 'হাঁ', 'হা', 'হবে', 'হয়', 'ঠিক আছে', 'ঠিকাছে', 'ওকে', 'অকে', 'করুন', 'করেন', 'করে দেন', 'করে দিন', 'করে দিয়েন', 'কনফার্ম', 'কনফার্ম করুন', 'কনফার্ম করেন', 'কনফার্ম করে দিন', 'কনফার্ম করে দেন',
+  'পাঠান', 'পাঠিয়ে দিন', 'পাঠিয়ে দেন', 'দিন', 'দেন', 'নিব', 'নেব', 'নিবো', 'নেবো', 'নিতে চাই', 'চাই', 'লাগবে', 'আচ্ছা', 'অবশ্যই']);
+const UN_FILL = unSet(['ji', 'vai', 'bhai', 'bhaiya', 'vaiya', 'bro', 'apu', 'apa', 'vabi', 'dada', 'sir', 'madam', 'boss', 'plz', 'pls', 'please', 'tahole', 'tobe', 'to', 'toh', 'ekhon', 'akhon', 'ebar', 'tai', 'ta',
+  'ভাই', 'ভাইয়া', 'আপু', 'আপা', 'স্যার', 'ম্যাডাম', 'তাহলে', 'তো', 'এখন', 'প্লিজ']);
+const UN_NO = unSet(['thak', 'thakuk', 'thak na', 'lagbe na', 'lagena', 'lagbena', 'dorkar nai', 'dorkar nei', 'darkar nai', 'nibo na', 'nebo na', 'nibona', 'nebona', 'kinbo na', 'kinbona', 'korbo na', 'chai na', 'caina', 'cai na', 'nite chai na', 'nite parbo na', 'nite parbona',
+  'not interested', 'no thanks', 'no thank you', 'will not buy', 'wont buy', 'dont want', 'do not want', 'dont need', 'no need', 'noemoji',
+  'নেবো না', 'নিবো না', 'নেব না', 'নিব না', 'লাগবে না', 'লাগেনা', 'লাগে না', 'কিনবো না', 'কিনব না', 'দরকার নেই', 'দরকার নাই', 'চাই না', 'চাইনা', 'থাক', 'থাকুক']);
+const UN_NO1 = unSet(['na', 'no', 'nope', 'nah', 'nai', 'nei', 'না', 'নাই', 'নেই', 'নো']); // a bare "no" counts only when nothing else is said
+const UN_LATER = unSet(['pore', 'pore janabo', 'pore jante', 'pore nibo', 'pore nebo', 'pore dekhi', 'pore bolbo', 'pore kotha hobe', 'ektu pore', 'not now', 'later', 'maybe later', 'vabi', 'bhabi', 'bhebe dekhi', 'vebe dekhi', 'kal janabo', 'another time',
+  'ভেবে দেখি', 'পরে', 'পরে জানাবো', 'পরে নিবো', 'এখন না', 'কাল জানাবো']);
+const UN_CANCEL = unSet(['cancel', 'cancle', 'cencel', 'batil', 'bad den', 'bad dao', 'cancel korbo', 'cancel koren', 'cancel kore den', 'cancel kore din', 'order cancel', 'বাতিল', 'ক্যান্সেল', 'ক্যানসেল', 'ক্যান্সেল করুন', 'অর্ডার বাতিল', 'অর্ডার ক্যান্সেল']);
+const UN_CHANGE = unSet(['change', 'bodlay', 'bodle', 'bodol', 'badle', 'onno', 'onyo', 'arek', 'arekta', 'oita na', 'ota na', 'eta na', 'ei ta na', 'change korbo', 'চেঞ্জ', 'বদলে', 'বদল', 'অন্য', 'আরেকটা', 'এটা না']);
+const UN_NOMORE = unSet(['ar kichu lagbe na', 'aro kichu lagbe na', 'ar kisu lagbe na', 'ar kichu na', 'ar kisu na', 'extra kichu lagbe na', 'kichu lagbe na', 'ar kichu dorkar nai', 'ar kichu nibo na', 'ar kisu nibo na', 'ar kichu chai na', 'nothing else', 'no more', 'thats all', 'that is all', 'just this', 'only this', 'etai', 'etai nibo', 'shudhu eta', 'ar kichu nai',
+  'আর কিছু লাগবে না', 'আর কিছু না', 'আর কিছু দরকার নেই', 'আর কিছু লাগবেনা', 'এটাই', 'শুধু এটা']);
+// words that mean "I buy / do it" when they stand on their own (not next to "na")
+const UN_BUY = unSet(['nibo', 'nebo', 'nite', 'kinbo', 'chai', 'confirm', 'koren', 'korun', 'kore', 'dao', 'den', 'din', 'dien', 'pathan', 'pathaben', 'lagbe', 'dekhan', 'dekhao', 'dekhaben', 'dekhte',
+  'দেখান', 'দেখাও', 'দেখাবেন', 'দেখতে', 'নিবো', 'নেবো', 'নিব', 'নেব', 'চাই', 'কনফার্ম', 'করেন', 'করুন', 'দিন', 'দেন', 'পাঠান', 'লাগবে']);
+const unHas = (j: string, set: Set<string>): string[] => { // phrases of the set found in the text (whole words)
+  const out: string[] = [];
+  for (const p of set) if (p && (' ' + j + ' ').includes(' ' + p + ' ')) out.push(p);
+  return out.sort((a, b) => b.length - a.length);
+};
+const unStrip = (j: string, ps: string[]): string => {
+  let x = ' ' + j + ' ';
+  for (const p of ps) x = x.split(' ' + p + ' ').join('  ');
+  return x.replace(/\s+/g, ' ').trim();
+};
+const unAllIn = (toks: string[], yes: Set<string>, fill: Set<string>): boolean => { // every word is a yes word or a polite filler (greedy, longest phrase first)
+  let i = 0, seen = false;
+  while (i < toks.length) {
+    let hit = 0;
+    for (let n = Math.min(4, toks.length - i); n >= 1; n--) if (yes.has(toks.slice(i, i + n).join(' '))) { hit = n; break; }
+    if (hit) { seen = true; i += hit; continue; }
+    if (fill.has(toks[i])) { i++; continue; }
+    return false;
+  }
+  return seen;
+};
+type UnKind = 'yes' | 'no' | 'later' | 'cancel' | 'change' | 'nomore' | 'other';
+// What did the customer answer? Looks at the whole short message, not at one word.
+function unReply(s: unknown): UnKind {
+  const raw = String(s ?? '');
+  const j = unNorm(raw), toks = j ? j.split(' ') : [];
+  if (!toks.length || toks.length > 9) return 'other';
+  const q = /[?？]/.test(raw);
+  const nomore = unHas(j, UN_NOMORE);
+  // "ar / aro / extra / onno + kichu ... na" in any wording = nothing more
+  const ki = toks.findIndex((t) => ['kichu', 'kisu', 'kichhu', 'কিছু', 'কিছুই'].includes(t));
+  const nomoreLoose = ki > 0 && ['ar', 'aro', 'aar', 'extra', 'onno', 'anno', 'আর', 'আরো', 'অন্য'].includes(toks[ki - 1]) && (toks.slice(ki + 1).some((t) => UN_NO1.has(t)) || unHas(toks.slice(ki + 1).join(' '), UN_NO).length > 0);
+  if ((nomore.length || nomoreLoose) && !q) return 'nomore';
+  if (unHas(j, UN_CANCEL).length && toks.length <= 6) return 'cancel';
+  const noP = unHas(j, UN_NO), laterP = unHas(j, UN_LATER);
+  const rest = unStrip(j, noP.concat(laterP));
+  const restT = rest ? rest.split(' ') : [];
+  const buying = restT.some((t) => UN_BUY.has(t)); // a buying word left over = not a goodbye
+  if ((noP.length || laterP.length) && !q && !buying && toks.length <= 8) return laterP.length || toks.some((t) => ['ekhon', 'akhon', 'এখন'].includes(t)) ? 'later' : 'no';
+  if (!q && toks.every((t) => UN_NO1.has(t) || UN_FILL.has(t)) && toks.some((t) => UN_NO1.has(t))) return toks.some((t) => ['ekhon', 'akhon', 'এখন'].includes(t)) ? 'later' : 'no'; // "na", "na vai", "ekhon na"
+
+  if (unHas(j, UN_CHANGE).length && toks.length <= 8) return 'change';
+  if (unAllIn(toks, UN_YES, UN_FILL)) return 'yes';
+  return 'other';
+}
+const unYes = (s: unknown) => { const k = unReply(s); return k === 'yes' || k === 'nomore'; };
+const unLeaves = (s: unknown) => { const k = unReply(s); return k === 'no' || k === 'later'; };
+// Talk about an order that ALREADY exists (cancel it, where is it, is it confirmed): never a new purchase.
+function unExisting(s: unknown): 'cancel' | 'status' | 'none' {
+  const raw = String(s ?? '');
+  const j = unNorm(raw);
+  if (!j) return 'none';
+  if (unHas(j, UN_CANCEL).length && j.split(' ').length <= 8) return 'cancel';
+  const st = /\b(order|oder)\w*\s+(ta |ti |er )?(status|kothay|kobe|kokhon|track|hoyeche|hoise|holo|confirm hoyeche|confirm hoise|pabo|pabo)\b|\b(kobe|kokhon|kotodin)\s+(pabo|pachchi|pai|asbe|ashbe|ashe)\b|\b(my|amar)\s+order\b|\btrack(ing)?\b|\bconfirm\s+(hoyeche|hoise|holo)\b|\bdelivery\s+(hoyeche|hoise|kobe|kokhon)\b|\bpathaiyen\s+ni\b|অর্ডার\w*\s*(কবে|কোথায়|স্ট্যাটাস|কনফার্ম\s*হ)|কবে\s*(পাব|পাবো|পাচ্ছি)|কখন\s*(পাব|পাবো)|কনফার্ম\s*হ(য়েছে|ইছে|লো)|আমার\s*অর্ডার/.test(j);
+  return st ? 'status' : 'none';
+}
+// ===== end UNDERSTAND v1 =====
 const tokensOf = (s: string) => toEn(s).match(/\d+(?:\.\d+)?[A-Za-z]*|[A-Za-z]+|[\u0980-\u09FF]+/g) ?? [];
 // More words that mean "a count or a time", not a size (pairs for shoes, hours).
 const QTY_MORE = new Set(['jora', 'joda', 'pair', 'pairs', 'জোড়া', 'tar', 'tay', 'টার', 'টায়']);
@@ -443,7 +534,7 @@ function buildSession(msgs: { role: string; content: string }[], prods: any[], v
     S.price_objections = users.filter((u) => OBJ_RE.test(u)).length;
     const allU = users.join('\n');
     const yesOrder = msgs.some((m, i) => i > 0 && m.role === 'user' && msgs[i - 1].role === 'assistant' && CONFIRM_Q.test(msgs[i - 1].content) && !CONFIRM_NOT.test(msgs[i - 1].content) && YES_RE.test(yesWords(m.content)));
-        const wants = (ORDER_RE.test(allU) || yesOrder || HOBE_ORD(users[users.length - 1] ?? '')) && !NO_ORDER_RE.test(users[users.length - 1] ?? '');
+        const wants = (ORDER_RE.test(allU) || yesOrder || HOBE_ORD(users[users.length - 1] ?? '')) && !NO_ORDER_RE.test(users[users.length - 1] ?? '') && unExisting(users[users.length - 1] ?? '') === 'none';
     S.wants_to_order = wants;
     if (wants) {
         const miss: string[] = [];
@@ -1036,7 +1127,7 @@ return J({ text: addGreeting(ptx), language: cBn ? 'bn' : 'en', intent: 'general
 if (isPay) return stay('pre:payment', 'other');
 }
                                                                                                                                                                                                             if (COMPLAINT_RE.test(fresh)) return stay('pre:complaint', 'complaint');
-                                                                                                                                                                                                                            const leavingLike = /\b(ne[bo]+|nib?o|lagbe|kinbo|korbo)\s*na\b|nebona|nibona|\bthaa?k\b|por(e|ey)\s+dekh|not interested|no thanks|লাগবে\s*না|নেব\s*না|নিব\s*না|থাক/i.test(fresh);
+                                                                                                                                                                                                                            const leavingLike = unLeaves(fresh);
                                                                                                                                                                                                                                             const general = /deliver|ডেলিভারি|charge|চার্জ|hour|সময়|address|ঠিকানা|location|assalam|salam|সালাম/i.test(fresh);
                                                                                                                                                                                                                                                             if (!sess?.product && !sess?.products_mentioned && !leavingLike && !general && ASKY_RE.test(fresh)) return stay('pre:product', 'other');
                                                                                                                                                                                                                                                                         }
@@ -1052,8 +1143,7 @@ if (isPay) return stay('pre:payment', 'other');
                                                                                                                             return J({ text: addGreeting(st0), language: cBn ? 'bn' : 'en', intent: smGreet ? 'hello' : 'general', needs_human: false, reason: null, model: 'rules', left: t.data, script_ok: true, fixes: ['smalltalk'], session: sess });
                                                                                                                                         }
             // 1) Customer is leaving: warm exit, products at or under the last amount he wrote, worked out here in code.
-            const leaving = !/[?？]/.test(fresh) && tokensOf(fresh).length <= 7 && (/\b(ne[bo]+|nib?o|lagbe|kinbo|korbo)\s*na\b|\b(nebona|nibona|lagbena|kinbona)\b|\bthaa?k\b|\bpor(e|ey)\s+dekh/i.test(fresh)
-                || /লাগবে\s*না|নেব\s*না|নিব\s*না|কিনব\s*না|পরে\s*দেখ|(^|[\s,.!।])থাক($|[\s,.!।])/.test(fresh));
+            const leaving = unLeaves(fresh); // v8.9: one shared check (buying words next to "na" are not a goodbye)
             if (leaving) {
                 // last amount he wrote that is not a real price, a phone number or an address number (worked out in the session summary)
                 const amt: number = Number(sess?.budget) || 0;
