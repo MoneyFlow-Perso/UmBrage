@@ -893,7 +893,7 @@ async function orderDlg(c){
   r.el=h('div',{style:'border:1px solid #344438;border-radius:12px;padding:8px;margin:8px 0'},r.ps,r.zs,h('div',{class:'two'},r.qt,h('button',{class:'gh',onclick:function(){items.splice(items.indexOf(r),1);r.el.remove();calc()}},'Remove')));
   r.ps.addEventListener('change',function(){fillV(r)});r.qt.addEventListener('input',calc);items.push(r);box.append(r.el);fillV(r)}
  di.addEventListener('input',function(){if(!dv.dataset.m){dv.value=noDel()?0:(/dhaka/i.test(di.value)?60:120);calc()}});
- dv.addEventListener('input',function(){dv.dataset.m=1;calc()});dc.addEventListener('input',calc);
+ dv.addEventListener('input',function(){dv.dataset.m=1;dv.dataset.u=1;calc()});dc.addEventListener('input',calc);
   var sv=h('button',{class:(WK&&!ED)?'gh':'pri',type:'button'},ED?'Save changes':(WK?'Save as draft':'Save order (draft)')),sc=(WK&&!ED)?h('button',{class:'pri',type:'button'},'Save & confirm'):null;
   async function saveEd(){
    var T=calc(),its=items.filter(function(r){return(parseInt(r.qt.value,10)||0)>0});
@@ -964,18 +964,29 @@ async function orderDlg(c){
    document.body.append(dlg);
  function modeSet(){if(!NW)return;var now=hm.value==='now';dvw.style.display=now?'none':'';hint.textContent=now?'Paid and handed over on the spot. Phone, address and district are optional.':'Needs phone, address and district for delivery.';pm.options[0].textContent=now?'Cash (paid now)':'Cash on delivery';sc.textContent=now?'Save sale (paid)':'Save & confirm';delete dv.dataset.m;dv.value=noDel()?0:(/dhaka/i.test(di.value)?60:120);calc()}
  if(NW)hm.addEventListener('change',modeSet);
+ var EDX=false,edO=null;/* v49: EDX = staff touched an item (product, variant, pieces, Add item, Remove) in the Edit box */
+ if(ED&&!LK){var itemEvt=function(e){var t=e.target;if(t&&t.closest&&(box.contains(t)||(t.tagName==='BUTTON'&&/Add item/.test(t.textContent||''))))EDX=true};['input','change','click'].forEach(function(n){dlg.addEventListener(n,itemEvt,true)})}
  var OFR=null,ofrErr='';
  try{var g1=await sb.from('umb_compromise').select('*').eq('business_id',BIZ).maybeSingle(),g2=await sb.from('umb_product_compromise').select('*').eq('business_id',BIZ),c0=g1.data,td=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Dhaka',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
   if(c0&&c0.enabled&&!(c0.valid_from&&String(c0.valid_from).slice(0,10)>td)&&!(c0.valid_until&&String(c0.valid_until).slice(0,10)<td)){if(g1.error||g2.error)ofrErr=String((g1.error||g2.error).message||'read error').slice(0,80);var rw={};(g2.data||[]).forEach(function(x){rw[String(x.product_id)]=x});OFR={c:c0,rows:rw}}}catch(e){ofrErr=String((e&&e.message)||e).slice(0,80)}
  var note=h('p',{style:'color:#19f39b;font-size:13px;margin:6px 0'},'');tot.parentNode.before(note);if(ofrErr){note.style.color='#fbbf24';note.textContent='Could not read the Win-Win Offer ('+ofrErr+'). It is not applied: set delivery and discount yourself.'}
  function offerApply(){
-  if(!OFR||ED)return;
+  if(!OFR||(ED&&(LK||!EDX)))return;
   var res=ofrEval(OFR,items.map(function(r){var p=P[r.ps.value];return{p:p,q:parseInt(r.qt.value,10)||0,v:p.v[r.zs.value]||null}}).filter(function(x){return x.q>0}));
+  if(ED){/* v49: Edit box: after staff change the items of a draft, delivery and discount follow the Win-Win Offer, but only the part the offer had given (a free delivery or a discount typed by hand stays) and never what staff typed in this box */
+   if(!edO)edO=ofrEval(OFR,(ED._its||[]).map(function(i){var k=P.findIndex(function(p){return p.id===i.product_id});if(k<0)return null;var vi=P[k].v.findIndex(function(v){return v.id===i.variant_id});return{p:P[k],q:Number(i.qty)||0,v:vi>=0?P[k].v[vi]:null}}).filter(function(x){return x&&x.q>0}));
+   var od=Number(ED.discount)||0,ol=Number(ED.delivery_charge)||0,nrm=(WK&&!di.value.trim())?0:(/dhaka/i.test(di.value)||!di.value?60:120);
+   var tdv=(edO.free&&ol===0)?(res.free?0:nrm):(res.free?0:null);
+   var tdc=(edO.disc>0&&od===edO.disc)?res.disc:(res.disc>0?Math.max(od,res.disc):null);
+   if(!dv.dataset.u&&tdv!==null){dv.value=tdv;dv.style.borderColor=res.free?'#19f39b':''}
+   if(!dc.dataset.u&&tdc!==null){dc.value=tdc;dc.style.borderColor=res.disc?'#19f39b':''}
+   note.textContent=(res.free||res.disc)?'Win-Win Offer applied: '+[res.free?'free delivery':'',res.disc?res.disc+' Tk off':''].filter(Boolean).join(' and ')+'. You can still change the boxes.':((edO.free&&!res.free)||edO.disc>res.disc?'The Win-Win Offer no longer applies to these items, so delivery and discount were updated. You can still change the boxes.':'');
+   return}
   if(!dv.dataset.m){dv.value=res.free?0:(noDel()?0:(/dhaka/i.test(di.value)||!di.value?60:120));dv.style.borderColor=res.free?'#19f39b':''}
   if(!dc.dataset.m){dc.value=res.disc||0;dc.style.borderColor=res.disc?'#19f39b':''}
   note.textContent=(res.free||res.disc)?'Win-Win Offer applied: '+[res.free?'free delivery':'',res.disc?res.disc+' Tk off':''].filter(Boolean).join(' and ')+'. You can still change the boxes.':''}
  var _calc=calc;calc=function(){offerApply();return _calc()};
- dv.addEventListener('input',function(){dv.style.borderColor=''});dc.addEventListener('input',function(){dc.dataset.m=1;dc.style.borderColor=''});
+ dv.addEventListener('input',function(){dv.style.borderColor=''});dc.addEventListener('input',function(){dc.dataset.m=1;dc.dataset.u=1;dc.style.borderColor=''});
  var F={items:[]};if(!WK&&!ED){try{F=chatFill(c,P)}catch(e){F={items:[]}}}
  function mk(el){el.style.borderColor='#d9a441';var f=function(){el.style.borderColor='';el.removeEventListener('input',f);el.removeEventListener('change',f)};el.addEventListener('input',f);el.addEventListener('change',f)}
  if(F.phone){ph.value=F.phone;mk(ph)}
