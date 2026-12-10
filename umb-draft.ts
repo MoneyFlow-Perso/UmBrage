@@ -934,7 +934,9 @@ return J({ error: 'could not read products or variants (' + String((pr.error ?? 
         const retryable = [429, 500, 503, 504];
         // v4.8: a short message with no sign of language after OUR Bangla reply is Bangla (Black M, Grey o black, 2), unless it is clearly English.
         const EN_SIG = /\b(the|is|are|was|what|how|which|where|when|why|can|could|do|does|have|has|will|would|you|your|i|my|we|want|need|with|for|please)\b/gi;
-        const cBn = custBn(lastUser) || msgs.filter((x) => x.role === 'user').slice(-3).some((x) => custBn(x.content)) || (droppedA.some((x) => hasBn(x)) && lastUser.trim().split(/\s+/).length <= 6) || (hasBn(String(msgs.filter((x) => x.role === 'assistant').slice(-1)[0]?.content ?? '')) && lastUser.trim().split(/\s+/).length <= 4 && (lastUser.match(EN_SIG) ?? []).length < 2);
+        const EN_NOW = /\b(the|is|are|was|what|how|which|where|when|why|can|could|do|does|have|has|will|would|you|your|i|my|we|want|need|with|for|please|this|that|it|of|in|any|available|much)\b/gi;
+const enNow = !custBn(lastUser) && lastUser.trim().split(/\s+/).length >= 3 && (lastUser.match(EN_NOW) ?? []).length >= 2 && !/trxid|balance/i.test(lastUser);
+const cBn = enNow ? false : custBn(lastUser) ||
         const fixes: string[] = [];
         const lastAi = msgs.map((x) => x.role).lastIndexOf('assistant');
         const fresh0 = msgs.slice(lastAi + 1).filter((x) => x.role === 'user').map((x) => x.content).join('\n');
