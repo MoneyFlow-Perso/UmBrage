@@ -47,6 +47,37 @@ const EXIT_T = {
                                                                                                 }
                                                                                                     return (bn ? 'আমাদের কার্যসময়: ' : 'Our working hours: ') + s.replace(/[.\s]+$/, '') + (bn ? '।' : '.');
                                                                                                     }
+// v9.1: the stock list in code: colours with their sizes in stock. info = what we have, q = the closing question. Two wordings, so a customer who asks again gets the same facts in other words.
+function stockListParts(S: any, bn: boolean, ask: 'both' | 'colour' | 'size'): { info: string; q: string }[] {
+const cI: string[] = S?.colours_in_stock ?? [];
+const bC: Record<string, string[]> = S?.sizes_in_stock_by_colour ?? {};
+if (!S || !S.product || !cI.length) return [];
+const pN = String(S.product.name);
+const jn = (a: string[]) => (a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + (bn ? ' ও ' : ' and ') + a[a.length - 1]);
+const hasZ = cI.every((c) => (bC[c] ?? []).length > 0);
+const sw = (c: string) => (hasZ ? c + ' (' + bC[c].join(', ') + ')' : c);
+if (cI.length === 1) {
+const c = cI[0], zs = hasZ ? bC[c] : [];
+const q1 = zs.length > 1 ? (bn ? 'কোন সাইজটি নিতে চান?' : 'Which size would you like?') : (bn ? 'অর্ডারটি কনফার্ম করবো?' : 'Shall I confirm your order?');
+const q2 = zs.length > 1 ? (bn ? 'কোনটি নেবেন?' : 'Which one would you like?') : q1;
+return [
+{ info: bn ? `জি, ${pN} এখন শুধু ${c} কালারে আছে${zs.length ? `, সাইজ ${jn(zs)} স্টকে আছে` : ''}।` : `${pN} is in stock only in ${c}${zs.length ? `, sizes ${jn(zs)}` : ''}.`, q: q1 },
+{ info: bn ? `${pN} শুধু ${c} কালারেই পাবেন${zs.length ? `, সাইজ ${jn(zs)}` : ''}।` : `We have ${pN} only in ${c}${zs.length ? `, in sizes ${jn(zs)}` : ''}.`, q: q2 },
+];
+}
+if ((ask === 'both' || ask === 'size') && hasZ) {
+const per = jn(cI.map(sw));
+return [
+{ info: bn ? `জি, ${pN} এর কালার ও সাইজ: ${per}।` : `${pN} colours and sizes in stock: ${per}.`, q: bn ? 'কোন কালার ও সাইজটি নিতে চান?' : 'Which colour and size would you like?' },
+{ info: bn ? `স্টকে পাবেন: ${per}।` : `In stock: ${per}.`, q: bn ? 'কোনটি নিতে চান?' : 'Which one would you like?' },
+];
+}
+const lst = jn(cI.map(sw));
+return [
+{ info: bn ? `জি, ${pN} এর কালার: ${lst}।` : `${pN} colours in stock: ${lst}.`, q: bn ? 'কোন কালারটি নিতে চান?' : 'Which colour would you like?' },
+{ info: bn ? `${pN} পাবেন ${lst} কালারে।` : `${pN} comes in ${lst}.`, q: bn ? 'কোনটি নেবেন?' : 'Which one would you like?' },
+];
+}
                                                                                                     // Applied to every answer of this function. Pre-decided answers carry o.result already; the rest are judged here.
                                                                                                     function brainFinish(o: any): any {
                                                                                                         const B = BRAIN;
@@ -68,7 +99,7 @@ const EXIT_T = {
                                                                                                                                                                                                     const clarify = (topic: string, note: string) => {
                                                                                                                                                                                                             const asked = B.assistant.filter((x: string) => x.includes(markOf(topic, bn))).length;
                                                                                                                                                                                                                     if (asked >= 2) return handover('asked "' + topic + '" twice, still not clear: ' + note, 'unknown_detail');
-                                                                                                                                                                                                                            return mk('CLARIFY', B.greet(bn ? CLAR[topic].bn : CLAR[topic].en), topic, note, false, null);
+                                                                                                                                                                                                                            { const sl = topic === 'colour_size' ? stockListParts(B.sess, bn, 'both')[0] : null; return mk('CLARIFY', B.greet((sl ? sl.info + ' ' : '') + (bn ? CLAR[topic].bn : CLAR[topic].en)), topic, note, false, null); }
                                                                                                                                                                                                                                 };
                                                                                                                                                                                                                                     B.clarify = clarify; B.handover = handover;
                                                                                                                                                                                                                                         // decided before the AI was asked (payment, complaint, no product named)
@@ -380,7 +411,7 @@ const QTY_MORE = new Set(['jora', 'joda', 'pair', 'pairs', 'জোড়া', 't
 const NUM_WORD = new Set(['number', 'no', 'nmbr', 'নম্বর', 'নাম্বার', 'নং', 'size', 'সাইজ']);
 // Sizes of the product that this one customer message names.
 // Works for letters (S-4XL), numbers (waist 28-44, shoes 36-46 or 5-13, kids 1-14) and half sizes (8.5).
-function sizesNamed(text: string, sizes: string[], priceSet: Set<number>): string[] {
+function sizesNamed(text: string, sizes: string[], priceSet: Set<number>, colours: string[] = []): string[] {
     const toks = tokensOf(stripAddr(text));
     const lowToks = toks.map((t) => t.toLowerCase());
     const hasWord = SIZE_WORD.test(text);
@@ -389,6 +420,9 @@ function sizesNamed(text: string, sizes: string[], priceSet: Set<number>): strin
     const allNum = sizes.length > 0 && sizes.every((z) => /^\d+(\.\d+)?$/.test(sizeNorm(z)));
     const found: string[] = [];
     const hits: [number, string][] = [];
+// v9.1: a single letter (S, M, L) is a size when it is typed in capitals ("Grey M 2 ta nibo"), or stands next to a colour of the product or a number / piece word ("grey m", "m 2 ta"); "I'm" and "that's" are not sizes
+const nearOk = (j: number) => { if (j < 0 || j >= toks.length) return false; const w = lowToks[j]; return /^\d{1,3}$/.test(w) || QTY_NEXT.has(w) || QTY_MORE.has(w) || (colours.length > 0 && coloursNamed(w, colours).length > 0); };
+const oneLetter = (i: number, tk: string) => (tk === tk.toUpperCase() && !new RegExp("['’]" + tk + '(?![A-Za-z])').test(text)) || nearOk(i - 1) || nearOk(i + 1);
     for (const sz of sizes) {
         const n = sizeNorm(sz);
         const isNum = /^\d+(\.\d+)?$/.test(n);
@@ -408,7 +442,7 @@ function sizesNamed(text: string, sizes: string[], priceSet: Set<number>): strin
             else if (n.length > 1 && LETTER_SIZES.indexOf(n) > -1) {
                 hits.push([i, sz]);
             }
-            else if (hasWord || short) {
+            else if (hasWord || short || oneLetter(i, tk)) {
                 hits.push([i, sz]);
             }
         });
@@ -476,7 +510,7 @@ function buildSession(msgs: { role: string; content: string }[], prods: any[], v
         }
         for (let i = users.length - 1; i >= 0; i--) {
             if (i < prodIdx && hasOther) break;
-            const z = sizesNamed(users[i], sizes, priceSet);
+            const z = sizesNamed(users[i], sizes, priceSet, colours);
             if (z.length === 1) { S.size = z[0]; break; }
             if (z.length > 1) { S.sizes_mentioned = z.sort(sizeCmp); break; }
         }
@@ -611,7 +645,7 @@ function orderState(relevant: string[], fresh: string, colours: string[], sizes:
                                                                                                                                             const segs = String(m).split(/[,;\n+]+|\s+(?:and|o|ar)\s+|\s+(?:ও|এবং|আর)\s+/i).map((s) => s.trim()).filter(Boolean);
                                                                                                                                                     segs.forEach((seg) => {
                                                                                                                                                                 const cs = colourNeeded || colours.length === 1 ? coloursNamed(seg, colours) : [];
-                                                                                                                                                                            const zs = showSizes ? sizesNamed(seg, sizes, priceSet) : [];
+                                                                                                                                                                            const zs = showSizes ? sizesNamed(seg, sizes, priceSet, colours) : [];
                                                                                                                                                                                         const q = qtyIn(seg);
                                                                                                                                                                                                     if (cs.length === 1 && zs.length === 1) { add(cs[0], zs[0], q ?? 1); lastC = null; }
                                                                                                                                                                                                                 else if (cs.length === 1 && !zs.length) { lastC = cs[0]; lastQ = q; qByCol.set(cs[0], q ?? 1); if (!sizeNeeded) add(cs[0], '', q ?? 1); }
@@ -654,7 +688,7 @@ function orderState(relevant: string[], fresh: string, colours: string[], sizes:
                                                                                                                                                                                                                                                                                                                                                                                                                             if (open.length) need.push('size_for:' + open.join('|'));
                                                                                                                                                                                                                                                                                                                                                                                                                                     if (qtyTotal && qtyTotal > sumQ) need.push('more:' + (qtyTotal - sumQ));
                                                                                                                                                                                                                                                                                                                                                                                                                                         }
-                                                                                                                                                                                                                                                                                                                                                                                                                                            const inStock = (l: OLine) => { const r = V.find((v) => v.color === l.c && (!l.z || sizeNorm(v.size) === sizeNorm(l.z))); return r ? r.ok !== false : true; };
+                                                                                                                                                                                                                                                                                                                                                                                                                                            const inStock = (l: OLine) => { const r = V.find((v) => v.color === l.c && (!l.z || sizeNorm(v.size) === sizeNorm(l.z))); return r ? r.ok !== false : V.length === 0; }; // v9.1: a colour / size that is not in the product's list at all is NOT in stock (it used to pass)
                                                                                                                                                                                                                                                                                                                                                                                                                                                 const allOk = lines.every(inStock);
                                                                                                                                                                                                                                                                                                                                                                                                                                                     return { lines, qty: qtyTotal, total: Math.max(sumQ, 0), need, allOk };
                                                                                                                                                                                                                                                                                                                                                                                                                                                     }
@@ -846,13 +880,17 @@ Deno.serve(async (req) => {
                         const t: any = await sb.rpc('umb_ai_left', { p_business: biz });
                                 if (t.error)
                                             return J({ error: t.error.message }, 403);
-        const [pr, va, ex, st] = await Promise.all([
-            sb.from('umb_ai_products').select('*').eq('business_id', biz),
-            sb.from('umb_ai_variants').select('*').eq('business_id', biz),
+        // v9.1: products and variants are read in pages of 1000, so nothing is cut off silently; a read error stops the draft (a wrong "not listed" answer is worse than none)
+const readAll = async (tbl: string): Promise<any> => { const out: any[] = []; for (let from = 0; from < 20000; from += 1000) { const rr: any = await sb.from(tbl).select('*').eq('business_id', biz).range(from, from + 999); if (rr.error) return { data: null, error: rr.error }; const d = rr.data ?? []; out.push(...d); if (d.length < 1000) break; } return { data: out, error: null }; };
+const [pr, va, ex, st] = await Promise.all([
+            readAll('umb_ai_products'),
+            readAll('umb_ai_variants'),
             sb.from('umb_ai_examples').select('*').eq('business_id', biz).limit(100),
             sb.from('umb_settings').select('tone,delivery,hours,show_sizes').eq('business_id', biz).maybeSingle(),
         ]);
-        // Placeholder texts such as "Not yet" in pitch / description are hidden from the AI.
+        if (pr.error || va.error)
+return J({ error: 'could not read products or variants (' + String((pr.error ?? va.error)?.message ?? '').slice(0, 80) + ')' }, 502);
+// Placeholder texts such as "Not yet" in pitch / description are hidden from the AI.
         const prods: any[] = (pr.data ?? []).map((p: any) => ({ ...p, pitch: clean(p.pitch), description: clean(p.description) }));
         const priceSet = new Set<number>(prods.map((p: any) => Number(p.price)).filter((n: number) => n > 0));
         // Show the 5 approved examples closest to what the customer just wrote.
@@ -1224,7 +1262,7 @@ if (isPay) return stay('pre:payment', 'other');
                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 const AV_FILL = new Set(['ase', 'asey', 'ashe', 'ache', 'achhe', 'achey', 'available', 'avail', 'stock', 'stoke', 'e', 'er', 'ta', 'ti', 'ki', 'kono', 'ei', 'eta', 'etai', 'ota', 'ji', 'vai', 'bhai', 'bro', 'apu', 'sir', 'vaiya', 'is', 'it', 'are', 'do', 'you', 'have', 'in', 'the', 'this', 'a', 'এটা', 'এটি', 'এই', 'টা', 'টি', 'কি', 'কী', 'ভাই', 'আপু', 'স্যার', 'আছে', 'স্টকে', 'এখনো', 'এখন']);
                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 const avWords = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}\p{M}\s]+/gu, ' ').replace(/\s+/g, ' ').trim().split(' ').filter(Boolean);
                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 // only the product name, its colours and filler words may be in the message: a size, a number or any other word sends it to the AI
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                const szF = !!sess?.size && sizesNamed(fresh, [String(sess.size)], priceSet).length > 0;
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                const szF = !!sess?.size && sizesNamed(fresh, [String(sess.size)], priceSet, sess?.colours_in_stock ?? []).length > 0;
                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 const szW = new Set<string>(szF ? avWords(String(sess.size)).concat(['size', 'sizes', 'siz', 'saiz', 'sise', 'সাইজ']) : []);
                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               const avOnly = () => { const known = new Set<string>(avWords(String(sess.product.name)).concat(...(sess.colours_in_stock ?? []).map(avWords))); const more = new Set(['hi', 'hello', 'hey', 'salam', 'assalamualaikum', 'slm', 'hlw', 'dear', 'please', 'pls', 'naki', 'kina', 'abar', 'ekhon', 'akhon', 'hobe', 'hbe', 'hoibo', 'hoy', 'pawa', 'paoa', 'jabe', 'jay', 'পাওয়া', 'যাবে', 'যায়', 'হবে', 'নাকি']); const near = (w: string) => known.has(w) || Array.from(known).some((k) => k.length >= 4 && w.startsWith(k) && w.length - k.length <= 2); return avWords(fresh).every((w) => AV_FILL.has(w) || more.has(w) || near(w) || szW.has(w)); };
                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 // v8.8: a bare colour / size choice ("Navy", "Navy M", "M") outside the order flow is answered like "Navy ase?": that colour's sizes, or a confirm question (no AI call).
@@ -1404,16 +1442,59 @@ if (isPay) return stay('pre:payment', 'other');
             // 3) He asks for a colour / size that is sold out (and asks nothing else): code-built reply, always flagged for the team.
             if (sess && sess.choice_status === 'out_of_stock') {
                 const txt0 = oosText();
-                const askedChoice = !!((sess.colour && coloursNamed(fresh, [sess.colour]).length > 0) || (sess.size && sizesNamed(fresh, sizesOfProd, priceSet).some((z) => sizeNorm(z) === sizeNorm(sess.size))));
+                const askedChoice = !!((sess.colour && coloursNamed(fresh, [sess.colour]).length > 0) || (sess.size && sizesNamed(fresh, sizesOfProd, priceSet, sess.colours_in_stock ?? []).some((z) => sizeNorm(z) === sizeNorm(sess.size))));
                 const otherTopic = /\bdam\b|price|koto|কত|দাম|deliver|ডেলিভারি|charge|চার্জ|\bkobe\b|কবে|\border\b|অর্ডার/i.test(fresh);
                 if (txt0 && askedChoice && !otherTopic && !prevA.some((pv) => similar(pv, txt0))) {
                     return J({ text: addGreeting(txt0), language: cBn ? 'bn' : 'en', intent: 'stock', needs_human: true, reason: 'unknown_detail', model: 'rules', left: t.data, script_ok: true, fixes: ['oos_template'], session: sess });
                 }
             }
 
+            // v9.1 (a): a colour AND a size he named that this product does not come in ("Navy M" when Navy is only made in L): said in code with what we do have, no AI call (before, "Navy M nibo" became an order for a variant that does not exist).
+            if (sess && sess.product && sprod && sess.choice_status === 'not_listed' && sess.colour && sess.size && tokensOf(fresh).length <= 12 && !OBJ.test(fresh) && !counter
+                && (coloursNamed(fresh, [String(sess.colour)]).length > 0 || sizesNamed(fresh, [String(sess.size)], priceSet, sess.colours_in_stock ?? []).length > 0)
+                && !/\bdam\b|daam|price|দাম|মূল্য|\bkoto\b|\bkto\b|কত|deliver|ডেলিভারি|charge|চার্জ|\bcod\b|payment|advance|fabric|quality|material|কাপড়|কোয়ালিটি|discount|ডিসকাউন্ট|ছাড়|restock/i.test(fresh)) {
+                const cN: string[] = sess.colours_in_stock ?? [];
+                const bN: Record<string, string[]> = sess.sizes_in_stock_by_colour ?? {};
+                const zN: string[] = bN[sess.colour] ?? [];
+                const cwN = cN.filter((c) => c !== sess.colour && (bN[c] ?? []).some((z) => sizeNorm(z) === sizeNorm(sess.size)));
+                if (cN.length && (zN.length || cwN.length)) {
+                    const pNn = String(sess.product.name);
+                    const a1 = L(`দুঃখিত, ${pNn} এর ${sess.colour} কালারে ${sess.size} সাইজ নেই।`, `Sorry, ${pNn} does not come in ${sess.colour} in size ${sess.size}.`);
+                    const a2 = zN.length ? ' ' + L(`${sess.colour} কালারে সাইজ ${joinL(zN)} আছে।`, `In ${sess.colour} we have size ${joinL(zN)}.`) : '';
+                    const a3 = cwN.length ? ' ' + L(`${sess.size} সাইজটি ${joinL(cwN)} কালারে আছে।`, `Size ${sess.size} is available in ${joinL(cwN)}.`) : '';
+                    const tN = a1 + a2 + a3 + ' ' + L('কোনটি নিতে চান?', 'Which one would you like?');
+                    const tN2 = L(`${sess.colour} কালারে ${sess.size} সাইজটি আমাদের কাছে নেই।`, `We do not have ${sess.colour} in size ${sess.size}.`) + a2 + a3 + ' ' + L('কোনটি নেবেন?', 'Which one will you take?');
+                    const tNx = prevA.some((pv) => similar(pv, tN)) ? tN2 : tN;
+                    if (!prevA.some((pv) => similar(pv, tNx)))
+                        return J({ text: addGreeting(tNx), language: cBn ? 'bn' : 'en', intent: 'stock', needs_human: false, reason: null, model: 'rules', left: t.data, script_ok: true, fixes: ['size_not_listed'], session: sess });
+                }
+            }
+            // v9.1 (b): a plain "which colours / sizes do you have" question, in any wording and with or without a question mark ("Kon colour o size ase !", "ki ki colour pabo", "which sizes do you have"): the stock list is built here in code, no AI call. Asked again: the same facts in other words; asked a third time: the AI / the team takes over.
+            {
+                const LC_NOUN = /^(colou?rs?|colu?rs?|coler|kolor|kalar|kolar|rong\w*|rang\w*|কালার\S*|রং\S*|রঙ\S*)$/i;
+                const LS_NOUN = /^(sizes?|siz|sise|saiz|sz|সাইজ\S*)$/i;
+                const LST_FILL = new Set(['kon', 'kono', 'konta', 'kontai', 'koyta', 'koita', 'koyti', 'ki', 'ke', 'kemon', 'o', 'ebong', 'and', 'ar', 'er', 'gulo', 'golo', 'gulor', 'sob', 'shob', 'sobgulo', 'all', 'any', 'list', 'details', 'detail', 'dekhan', 'dekhao', 'dekhaben', 'janan', 'jananen', 'jante', 'bolen', 'bolun', 'bolte', 'pabo', 'pabo', 'pai', 'paoa', 'pawa', 'jabe', 'jay', 'ase', 'asey', 'ashe', 'ache', 'achhe', 'achey', 'asche', 'available', 'avail', 'stock', 'naki', 'kina', 'what', 'which', 'are', 'is', 'there', 'do', 'you', 'have', 'in', 'the', 'of', 'this', 'that', 'for', 'me', 'show', 'tell', 'please', 'pls', 'plz', 'ji', 'vai', 'bhai', 'bro', 'apu', 'sir', 'vaiya', 'hi', 'hello', 'salam', 'ta', 'ti', 'e', 'ei', 'eta', 'ota', 'ekhon', 'akhon', 'abar', 'dear', 'আছে', 'আছে', 'কোন', 'কোনো', 'কি', 'কী', 'কয়টা', 'কয়টি', 'ও', 'এবং', 'আর', 'এর', 'সব', 'সবগুলো', 'গুলো', 'জানান', 'জানাবেন', 'বলেন', 'বলুন', 'দেখান', 'পাবো', 'পাব', 'পাওয়া', 'যাবে', 'যায়', 'নাকি', 'ভাই', 'আপু', 'স্যার', 'জি', 'এটা', 'এটি', 'এই', 'টা', 'টি', 'স্টকে', 'এখন']);
+                const lw = avWords(fresh);
+                const nounC = lw.some((w) => LC_NOUN.test(w)), nounZ = lw.some((w) => LS_NOUN.test(w));
+                const cL: string[] = sess?.colours_in_stock ?? [];
+                const prodW = sess?.product ? avWords(String(sess.product.name)) : [];
+                if (sess && sess.product && sprod && cL.length && (nounC || nounZ) && lw.length <= 10 && sess.choice_status !== 'out_of_stock' && !OBJ.test(fresh) && !counter && !OSZ_NOT.test(fresh)
+                    && coloursNamed(fresh, cL).length === 0 && sizesNamed(fresh, sizesOfProd, priceSet, cL).length === 0
+                    && lw.every((w) => LC_NOUN.test(w) || LS_NOUN.test(w) || LST_FILL.has(w) || prodW.includes(w))) {
+                    const tl = stockListParts(sess, cBn, nounC && nounZ ? 'both' : nounC ? 'colour' : 'size').map((p) => p.info + ' ' + p.q);
+                    if (tl.length) {
+                        const tL = tl[0] && prevA.some((pv) => similar(pv, tl[0])) && tl[1] ? tl[1] : tl[0];
+                        if (!prevA.some((pv) => similar(pv, tL)))
+                            return J({ text: addGreeting(tL), language: cBn ? 'bn' : 'en', intent: 'stock', needs_human: false, reason: null, model: 'rules', left: t.data, script_ok: true, fixes: ['stock_list'], session: sess });
+                    }
+                }
+            }
             // 4) v3.5: he wants to order: product, colours, sizes and pieces are checked in code; only what is still missing is asked, in one question.
             const os: any = sess && sess.product && sess.wants_to_order ? (sess as any)._os : null;
-            if (os && sess.choice_status !== 'out_of_stock' && os.allOk && !/[?？]/.test(fresh) && !OBJ_RE.test(fresh) && !counter) {
+            // v9.1: a question written without a question mark ("delivery charge koto", "kapor ta kemon") is not an answer to our order question: the order check steps aside and the rest of the flow (or the AI) answers it. A message that also carries an order detail (colour, size, pieces, phone) stays with the order check.
+            const QCUE = /\b(koto|kto|kemon|kemne|kivabe|kibhabe|kobe|kokhon|kothay|kothai|kon|konta|koyta|keno|naki|why|what|how|when|where|which|does)\b|কত|কেমন|কীভাবে|কিভাবে|কবে|কখন|কোথায়|কোন|কেন|নাকি/i;
+            const pureQ = QCUE.test(fresh) && !!sess && !!sess.product && coloursNamed(fresh, sess.colours_in_stock ?? []).length === 0 && sizesNamed(fresh, sizesOfProd, priceSet, sess.colours_in_stock ?? []).length === 0 && qtyIn(fresh) === null && !PHONE_RE.test(toEn(fresh));
+            if (os && sess.choice_status !== 'out_of_stock' && os.allOk && !/[?？]/.test(fresh) && !pureQ && !OBJ_RE.test(fresh) && !counter) {
                 const pn = String(sess.product.name);
                 const price = Number(sess.product.price) || 0;
                 const lineTxt = (l: any) => `${[l.c, l.z].filter(Boolean).join(' ')} ${cBn ? toBn(l.q) + 'টি' : '× ' + l.q}`;
