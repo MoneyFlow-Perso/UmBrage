@@ -1274,6 +1274,22 @@ orderCard=function(o,its){var el=_oc6(o,its);
   dl?h('button',{class:'gh',onclick:function(){returnDlg(o,its)}},'Return / Exchange'):null,
   (open||tos)?h('button',{class:'gh',onclick:function(){editOrder(o,its)}},'Edit'):null))}
  return el};
+/* Restore (admin only): undo a Cancel / Returned / Failed marked by mistake */
+var _ocR=orderCard;
+orderCard=function(o,its){var el=_ocR(o,its);
+ if(window.isAdmin&&window.isAdmin()&&ordTab(o)==='closed')el.append(h('p',{class:'ac'},h('button',{class:'gh',onclick:function(){restoreOrder(o)}},'Restore')));
+ return el};
+async function restoreOrder(o){
+ var take=null,cancelled=o.status==='cancelled',back=!cancelled&&(o.returned_at||o.delivery_status==='returned');
+ if(back&&o.return_restocked==null){
+  var a=prompt('Were the items of '+o.order_no+' put back into stock when it was returned? Type YES or NO','');if(a===null)return;
+  a=a.trim().toLowerCase();if(a!=='yes'&&a!=='no'){alert('Nothing changed. Please type YES or NO.');return}take=a==='yes'}
+ else if(!confirm('Restore '+o.order_no+'?'+(cancelled||o.return_restocked?' The items will come out of stock again.':'')))return;
+ var r=await sb.rpc('umb_restore_order',{p_order:o.id,p_take_stock:take});
+ if(r.error){alert('Not restored: '+r.error.message);return}
+ $('#st').textContent=o.order_no+' restored';
+ try{await loadAll()}catch(e){}
+ document.dispatchEvent(new Event('ovpaint'));renderOrders()}
 function contactDlg(o,after){
  var old=document.getElementById('cdlg');if(old)old.remove();
  var dlg=h('dialog',{id:'cdlg',style:'max-height:92vh;overflow:auto'}),ph=h('input',{type:'tel',value:o.phone||''}),ad=h('textarea',{rows:'2'}),di=h('input',{value:o.district||''}),
@@ -2058,7 +2074,7 @@ if(s==='pending')acts.push(btn('Mark shipped',true,function(){shipDlg(o)}));
 if(s==='shipped'){acts.push(btn('Delivered',true,function(){doneDlg(o,cod)}));acts.push(btn('Failed',false,function(){setSt(o,{delivery_status:'failed'})}))}
 if(s==='shipped'||s==='delivered')acts.push(btn('Returned',false,function(){retDlg(o)}));
 if(s==='failed')acts.push(btn('Ship again',true,function(){shipDlg(o)}));
-if(s!=='pending')acts.push(btn('Reset',false,function(){setSt(o,{delivery_status:'pending',courier:null,tracking_no:null,courier_cost:null,shipped_at:null,delivered_at:null,returned_at:null,return_reason:null})}));
+if(s!=='pending'&&!(s==='returned'&&o.return_restocked))acts.push(btn('Reset',false,function(){setSt(o,{delivery_status:'pending',courier:null,tracking_no:null,courier_cost:null,shipped_at:null,delivered_at:null,returned_at:null,return_reason:null,return_restocked:null})}));
 if(late){if(waNo(o.phone))acts.push(btn(o.delay_told_at?'Message again':'Message customer',!o.delay_told_at,function(){dlyDlg(o)}));acts.push(o.delay_told_at?btn('Undo told',false,function(){setSt(o,{delay_told_at:null})}):btn('Told customer',false,function(){setSt(o,{delay_told_at:new Date().toISOString()})}))}
 return h('div',{class:'card','data-oid':o.id,'data-st':s,'data-cod':o.payment_status==='paid'?'':o.total,'data-cs':o.courier_status||'','data-cour':o.courier||'','data-cid':o.consignment_id?'1':'','data-cc':o.courier_cost==null?'':o.courier_cost,'data-sh':o.shipped_at||'','data-dist':o.district||''},
 h('p',{},h('b',{},o.order_no+' \u00B7 '+o.customer_name),' ',tg(DL[s]||s,s==='delivered'?'ok':(s==='pending'?'':'wn')),late?h('small',{style:'color:#fbbf24'},'  waiting over '+DAYS+' days'):null,h('br'),h('small',{},new Date(o.created_at).toLocaleString())),
@@ -2097,7 +2113,7 @@ return setSt(o,patch)})}
 function retDlg(o){
 var r=h('select',{},['Customer refused','Wrong size','Damaged','Not reachable','Other'].map(function(x){return h('option',{value:x},x)})),n=h('input',{placeholder:'Optional'});
 dlgOf('Returned \u00B7 '+o.order_no,[h('label',{},'Reason'),r,h('label',{},'Note'),n,h('small',{},'Stock is not changed. Add resellable items back in Products.')],'Save return',function(){
-return setSt(o,{delivery_status:'returned',returned_at:new Date().toISOString(),return_reason:r.value+(n.value.trim()?': '+n.value.trim():'')})})}
+return setSt(o,{delivery_status:'returned',return_restocked:false,returned_at:new Date().toISOString(),return_reason:r.value+(n.value.trim()?': '+n.value.trim():'')})})}
 })();
   /* ===== Courier add-on: Send to Steadfast, Refresh status, auto-sync when Deliveries opens ===== */
 (function(){
