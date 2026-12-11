@@ -5138,6 +5138,55 @@ if(mb&&!mb.querySelector('[data-t="restock"]')){var mn=document.createElement('b
  var od=mb.querySelector('[data-t="deliv"]');if(od)od.after(mn);else mb.appendChild(mn)}
 document.addEventListener('visibilitychange',function(){if(!document.hidden)quiet()});
 setTimeout(quiet,4000);setInterval(quiet,300000)})();
+  /* ===== Ads card (W10): chats and orders per ad, link an ad to a product ===== */
+(function(){
+var C=null,open=false,TY={};
+function E(s){return String(s==null?'':s).replace(/[&<>"]/g,function(x){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[x]})}
+function opts(sel){return '<option value="">No product</option>'+(PR||[]).filter(function(p){return p.id&&p.active!==false}).map(function(p){return '<option value="'+E(p.id)+'"'+(p.id===sel?' selected':'')+'>'+E(p.name)+'</option>'}).join('')}
+function say(t,bad){var m=C&&C.querySelector('[data-msg]');if(m){m.textContent=t;m.style.color=bad?'#fb7185':'#19f39b'}}
+async function load(){
+ var box=C.lastChild;box.innerHTML='<p>Loading...</p>';
+ try{
+  var r=await Promise.all([
+   sb.from('umb_conversations').select('id,src_id,src_type,src_headline').eq('business_id',BIZ).not('src_at','is',null).limit(1000),
+   sb.from('umb_source_map').select('source_id,source_type,product_id').eq('business_id',BIZ),
+   sb.from('umb_orders').select('conversation_id,status,delivery_status,returned_at,total').eq('business_id',BIZ).not('conversation_id','is',null).order('created_at',{ascending:false}).limit(1000)]);
+  r.forEach(function(x){if(x.error)throw x.error});
+  var A={},byChat={};TY={};
+  function ad(id,name){var k=id||name;return A[k]||(A[k]={id:id,name:name,chats:0,orders:0,done:0,money:0,pid:''})}
+  r[0].data.forEach(function(c){var a=ad(c.src_id,c.src_headline||c.src_type||'Ad');a.chats++;byChat[c.id]=a;if(c.src_id)TY[c.src_id]=c.src_type});
+  r[1].data.forEach(function(m){var a=ad(m.source_id,'Ad '+m.source_id);a.pid=m.product_id;if(m.source_type)TY[m.source_id]=m.source_type});
+  r[2].data.forEach(function(o){var a=byChat[o.conversation_id];
+   if(!a||['confirmed','shipped','delivered'].indexOf(o.status)<0||o.returned_at||o.delivery_status==='returned'||o.delivery_status==='failed')return;
+   a.orders++;if(o.status==='delivered'||o.delivery_status==='delivered'){a.done++;a.money+=Number(o.total)||0}});
+  var rows=Object.keys(A).map(function(k){var a=A[k];return '<div style="border-top:1px solid #ffffff1a;padding:10px 0"><b>'+E(a.name)+'</b>'+(a.id?'<small style="display:block;opacity:.6">ID '+E(a.id)+'</small>':'')+
+   '<div style="font-size:13px;margin:4px 0">'+a.chats+' chats · '+a.orders+' orders · '+a.done+' delivered · ৳'+a.money.toLocaleString()+'</div>'+(a.id?'<select data-src="'+E(a.id)+'">'+opts(a.pid)+'</select>':'')+'</div>'}).join('');
+  box.innerHTML=(rows||'<p>No ad chats yet.</p>')+'<div style="border-top:1px solid #ffffff1a;padding-top:10px"><small>Link an ad before its first message</small><input data-id placeholder="Ad ID"><select data-new>'+opts('')+'</select><button class="pri" data-ad="add" style="margin-top:8px">Link</button><small data-msg style="display:block;margin-top:6px"></small></div>';
+ }catch(e){box.innerHTML='<p style="color:#fb7185">Could not load: '+E((e&&e.message)||e)+'</p>'}}
+async function save(id,pid){
+ if(!id){say('Enter the ad ID.',true);return}
+ try{
+  var q=pid?sb.from('umb_source_map').upsert({business_id:BIZ,source_id:id,source_type:TY[id]||'ad',product_id:pid},{onConflict:'business_id,source_id'}):sb.from('umb_source_map').delete().eq('business_id',BIZ).eq('source_id',id);
+  var r=await q.select('id');if(r.error)throw r.error;
+  if(pid&&!r.data.length)throw new Error('nothing was saved');
+  await load();say(pid?'Saved.':'Link removed.')
+ }catch(e){say('Could not save: '+((e&&e.message)||e),true)}}
+function mk(){
+ if(C&&document.body.contains(C))return C;
+ var f=document.getElementById('crmf');if(!f||!f.parentNode)return null;
+ C=document.createElement('div');C.id='adcard';C.className='rs-card p';C.style.cssText='margin:0 0 12px;transform:none';
+ C.innerHTML='<b data-ad="open" style="display:block;cursor:pointer">ADS ▸</b><div style="display:none"></div>';
+ f.parentNode.insertBefore(C,f);
+ C.addEventListener('click',function(e){var a=e.target.getAttribute('data-ad');
+  if(a==='open'){open=!open;e.target.textContent=open?'ADS ▾':'ADS ▸';C.lastChild.style.display=open?'':'none';if(open)load()}
+  if(a==='add')save(C.querySelector('[data-id]').value.trim(),C.querySelector('[data-new]').value)});
+ C.addEventListener('change',function(e){var id=e.target.getAttribute('data-src');if(id)save(id,e.target.value)});
+ return C}
+var _t=tab;
+tab=function(t){var x=_t.apply(this,arguments);
+ if(String(t)==='crm:automation'){var c=mk();if(c){c.style.display='';if(open)load()}}else if(C)C.style.display='none';
+ return x};
+})();
 })();
 </script>
 </body>
