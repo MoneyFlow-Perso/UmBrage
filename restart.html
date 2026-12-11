@@ -83,7 +83,7 @@ return b}
 /*FRESH v1: counts data changes so screens can skip needless reloads*/
 (function(){try{
 window.__dataVer=0;var F=window.fetch;if(!F)return;
-var RD=/\/rest\/v1\/rpc\/(is_business_admin|umb_dashboard_|umb_money_summary|umb_finance_report|umb_refund_summary|umb_phone_risk)/;
+var RD=/\/rest\/v1\/rpc\/(is_business_admin|umb_dashboard_|umb_money_summary|umb_finance_report|umb_refund_summary|umb_phone_risk|umb_customer_summary)/;
 window.fetch=function(u,i){try{var m=String((i&&i.method)||(u&&u.method)||'GET').toUpperCase(),s=String((u&&u.url)||u);
 if(m!=='GET'&&m!=='HEAD'&&m!=='OPTIONS'&&(s.indexOf('/rest/v1/')>-1||s.indexOf('/functions/v1/')>-1)&&!RD.test(s))window.__dataVer++}catch(e){}
 return F.apply(this,arguments)}
@@ -5186,6 +5186,93 @@ var _t=tab;
 tab=function(t){var x=_t.apply(this,arguments);
  if(String(t)==='crm:automation'){var c=mk();if(c){c.style.display='';if(open)load()}}else if(C)C.style.display='none';
  return x};
+})();
+  /* ===== W12 Customers page (admin only): list, filters, search, tap for details ===== */
+(function(){
+var css=document.createElement('style');
+css.textContent='#t-cust .cud{font-size:11px;font-weight:800;color:var(--muted);margin:12px 2px 4px}#t-cust .cur{border:1px solid var(--line);border-radius:10px;padding:8px 10px;margin:0 0 6px;background:var(--card,#0f1712)}#t-cust .cul{display:flex;align-items:center;gap:8px;width:100%;background:none;border:0;color:inherit;padding:0;text-align:left;cursor:pointer;font:inherit}#t-cust .cum{flex:1;min-width:0;line-height:1.35}#t-cust .cum b,#t-cust .cum small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#t-cust .cum b{font-size:13px}#t-cust .cum small{color:var(--muted)}#t-cust .cut{display:inline-block;font-size:10px;font-weight:800;border-radius:6px;padding:2px 6px;background:#1d2b22;color:#9fb2a6}#t-cust .cut.g{background:#0f3d2a;color:#19f39b}#t-cust .cut.a{background:#3d330f;color:#fbbf24}#t-cust .cut.r{background:#3d1515;color:#ff9b9b}#t-cust .cux{margin-top:8px;padding-top:8px;border-top:1px solid var(--line);font-size:12px;line-height:1.7}#t-cust .cux a{display:inline-block;margin:6px 8px 0 0;padding:6px 12px;border:1px solid var(--line);border-radius:8px;color:inherit;text-decoration:none}#t-cust .cuf{display:flex;gap:6px;margin:8px 0}#t-cust .cuf input{flex:1;min-width:0}#t-cust .cuf select{width:auto}';
+document.head.appendChild(css);
+var CU={rows:[],fl:'all',q:'',sort:'new',show:15,open:{},busy:false,ready:false,bad:''};
+var GRP=[['all','All'],['New','New'],['Repeat','Repeat'],['Inactive','Inactive'],['Often returns','Often returns'],['No order yet','No order yet']];
+var TAG={'New':'g','Repeat':'g','Inactive':'a','Often returns':'r'};
+function adm(){return !!(window.isAdmin&&window.isAdmin())}
+function cuTk(n){return '\u09f3'+Math.round(Number(n)||0).toLocaleString('en-IN')}
+var sec=h('section',{id:'t-cust',hidden:''},
+ h('small',{id:'cuSum',style:'display:block;margin:6px 0;color:var(--muted)'}),
+ h('div',{class:'ovr',id:'cuChips'}),
+ h('div',{class:'cuf'},
+  h('input',{type:'search',placeholder:'Name, phone or district','aria-label':'Search customers',oninput:function(e){CU.q=e.target.value;CU.show=15;list()}}),
+  h('select',{'aria-label':'Sort',onchange:function(e){CU.sort=e.target.value;CU.show=15;list()}},h('option',{value:'new'},'Newest order'),h('option',{value:'top'},'Top buyers')),
+  h('button',{class:'gh',onclick:function(){load()}},'Refresh')),
+ h('div',{id:'cuList'}));
+$('#t-deliv').after(sec);
+function $c(s){return sec.querySelector(s)}
+function note(t){return h('div',{class:'notice'},t)}
+function day(s){return new Date(s).toLocaleDateString('en-GB',{weekday:'short',day:'numeric',month:'short',year:'numeric',timeZone:'Asia/Dhaka'})}
+
+function row(r){
+ var k=r.cust_key,det=h('div',{class:'cux'}),ph=r.phone||'';
+ det.append(h('div',{},'Phone: '+(ph||'not saved')),h('div',{},'District: '+(r.district||'not saved')),
+  h('div',{},'Orders: '+r.orders+' \u00B7 Ordered: '+cuTk(r.order_value)+' \u00B7 Paid: '+cuTk(r.paid_value)),
+  h('div',{},'Returned or failed: '+r.returned),
+  h('div',{},'Last order: '+(r.last_order_at?day(r.last_order_at):'none')));
+ if(/^01\d{9}$/.test(ph))det.append(h('a',{href:'tel:'+ph},'Call'),h('a',{href:'https://wa.me/88'+ph,target:'_blank',rel:'noopener'},'WhatsApp'));
+ det.hidden=!CU.open[k];
+ var line=h('button',{type:'button',class:'cul','aria-expanded':String(!det.hidden),onclick:function(){det.hidden=!det.hidden;CU.open[k]=!det.hidden;line.setAttribute('aria-expanded',String(!det.hidden))}},
+  h('span',{class:'cum'},h('b',{},r.name),h('small',{},[ph,r.district].filter(Boolean).join(' \u00B7 ')||'No phone saved')),
+  h('span',{style:'text-align:right;flex:0 0 auto'},h('b',{style:'display:block;font-size:13px'},cuTk(r.order_value)),h('span',{class:'cut '+(TAG[r.grp]||'')},r.grp)));
+ return h('div',{class:'cur'},line,det)}
+
+function found(){var q=CU.q.trim().toLowerCase();
+ return CU.rows.filter(function(r){return !q||((r.name||'')+' '+(r.phone||'')+' '+(r.district||'')).toLowerCase().indexOf(q)>-1})}
+function list(){
+ var box=$c('#cuList'),sum=$c('#cuSum'),chips=$c('#cuChips');
+ if(CU.bad||!CU.ready){sum.textContent='';chips.replaceChildren();box.replaceChildren(note(CU.bad?'Could not load customers: '+CU.bad+'. Tap Refresh.':'Loading...'));return}
+ var base=found(),n={all:base.length},o=0,v=0,p=0;
+ base.forEach(function(r){n[r.grp]=(n[r.grp]||0)+1;o+=Number(r.orders)||0;v+=Number(r.order_value)||0;p+=Number(r.paid_value)||0});
+ chips.replaceChildren.apply(chips,GRP.map(function(g){return h('button',{class:g[0]===CU.fl?'on':'',onclick:function(){CU.fl=g[0];CU.show=15;list()}},g[1]+' '+(n[g[0]]||0))}));
+ var L=base.filter(function(r){return CU.fl==='all'||r.grp===CU.fl});
+ L.sort(CU.sort==='top'?function(a,b){return b.order_value-a.order_value}:function(a,b){return String(b.last_order_at||'').localeCompare(String(a.last_order_at||''))});
+ sum.textContent=base.length+' customers \u00B7 '+o+' orders \u00B7 '+cuTk(v)+' ordered \u00B7 '+cuTk(p)+' paid';
+ if(!L.length){box.replaceChildren(note(CU.rows.length?'Nobody in this view.':'No customers yet.'));return}
+ var kids=[],last='';
+ L.slice(0,CU.show).forEach(function(r){
+  if(CU.sort==='new'){var d=r.last_order_at?day(r.last_order_at):'No order yet';if(d!==last){last=d;kids.push(h('div',{class:'cud'},d))}}
+  kids.push(row(r))});
+ if(L.length>CU.show)kids.push(h('button',{class:'gh',style:'width:100%;margin-top:6px',onclick:function(){CU.show+=15;list()}},'Show more ('+(L.length-CU.show)+' left)'));
+ box.replaceChildren.apply(box,kids)}
+
+async function load(){
+ if(CU.busy)return;
+ if(!sb||!BIZ||!adm()){CU.bad='sign in as the admin first';list();return}
+ CU.busy=true;CU.bad='';list();
+ try{var all=[],i=0,r;
+  do{r=await sb.rpc('umb_customer_summary',{p_business:BIZ}).order('cust_key').range(i,i+999);if(r.error)throw r.error;all=all.concat(r.data||[]);i+=1000}while((r.data||[]).length===1000);
+  CU.rows=all;CU.ready=true}
+ catch(e){CU.bad=(e&&e.message)||String(e)}
+ CU.busy=false;list()}
+
+var btns=[];
+function addBtn(sel,html){var at=document.querySelector(sel);if(!at)return;var b=document.createElement('button');b.dataset.t='cust';b.innerHTML=html;b.style.display='none';
+ b.addEventListener('click',function(){tab('cust')});at.after(b);btns.push(b)}
+addBtn('.sidebar [data-t="crm:leads"]','<span class="ico">\u263A</span> Customers');
+addBtn('.mobilebar [data-t="crm:leads"]','<span>\u263A</span>Customers');
+
+var _tc=(window.__tp||function(f){return f})(tab,"Lcust");
+tab=function(t){
+ if(t==='cust'){if(!adm())return tab('dash');
+  document.querySelectorAll('main section[id^="t-"]').forEach(function(x){x.hidden=true});sec.hidden=false;
+  var M=$('#m');if(M)M.hidden=true;var g=$('#ngs');if(g)g.style.display='none';
+  document.querySelectorAll('[data-t]').forEach(function(b){b.classList.toggle('active',b.dataset.t==='cust')});
+  $('#pt').textContent='Customers';load();return}
+ sec.hidden=true;return _tc.apply(this,arguments)};
+
+var was=false,who='';
+setInterval(function(){
+ var a=adm(),now=a?String(BIZ):'';
+ if(a!==was){was=a;btns.forEach(function(b){b.style.display=a?'':'none'})}
+ if(now!==who){who=now;CU.rows=[];CU.ready=false;CU.open={};$c('#cuList').replaceChildren();$c('#cuSum').textContent='';if(!sec.hidden)tab('dash')}
+},1500);
 })();
 })();
 </script>
