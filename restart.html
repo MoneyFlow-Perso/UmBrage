@@ -5274,6 +5274,46 @@ setInterval(function(){
  if(now!==who){who=now;CU.rows=[];CU.ready=false;CU.open={};$c('#cuList').replaceChildren();$c('#cuSum').textContent='';if(!sec.hidden)tab('dash')}
 },1500);
 })();
+  /* ===== Menu cleanup: 10 buttons; Deliveries and Restock become tabs. Old pages stay in the code, only hidden ===== */
+(function(){
+var OFF=['crm:leads','crm:orders','crm:followups','crm:products','camp','soon:Social Hub','deliv','restock'];
+var css=document.createElement('style');
+css.textContent=OFF.map(function(k){return '.sidebar [data-t="'+k+'"],.mobilebar [data-t="'+k+'"]'}).join(',')+'{display:none!important}'
+ +'#utabs{display:none;gap:8px;flex-wrap:wrap;margin:14px 0 4px}#utabs button{display:inline-flex;align-items:center;gap:6px}'
+ +'.nbx{background:#f59e0b;color:#111;font-size:10px;font-weight:800;font-style:normal;line-height:1;min-width:17px;height:17px;padding:0 5px;border-radius:9px;display:inline-flex;align-items:center;justify-content:center;margin-left:6px}.mobilebar button .nbx{position:absolute;top:0;left:2px;margin:0}';
+document.head.appendChild(css);
+var GRP=[[['ord','Orders'],['deliv','Deliveries']],[['prod','Products'],['restock','Restock']]];
+var box=document.createElement('div');box.id='utabs';document.querySelector('.topbar').after(box);
+var sig='';
+function count(k){var e=document.querySelector('[data-t="'+k+'"] .nbdg');return e?e.textContent:''}
+function extra(parent,child){var n=count(child);
+ document.querySelectorAll('.sidebar [data-t="'+parent+'"],.mobilebar [data-t="'+parent+'"]').forEach(function(b){
+  var e=b.querySelector('.nbx');
+  if(!n){if(e)e.remove();return}
+  if(!e){e=document.createElement('i');e.className='nbx';b.appendChild(e)}
+  if(e.textContent!==n)e.textContent=n})}
+function paint(){
+ extra('ord','deliv');extra('prod','restock');
+ var g=null,cur='';
+ GRP.forEach(function(x){x.forEach(function(m){var s=document.getElementById('t-'+m[0]);if(s&&!s.hidden){g=x;cur=m[0]}})});
+ if(!g){box.style.display='none';sig='';return}
+ var ng=document.getElementById('ngs');if(ng)ng.style.display='none';
+ box.style.display='flex';
+ document.querySelectorAll('.sidebar [data-t="'+g[0][0]+'"],.mobilebar [data-t="'+g[0][0]+'"]').forEach(function(b){b.classList.add('active')});
+ var now=cur+'|'+g.map(function(m){return count(m[0])}).join('|');
+ if(now===sig)return;sig=now;
+ box.replaceChildren.apply(box,g.map(function(m){var b=document.createElement('button');b.type='button';b.className='rs-btn small'+(m[0]===cur?' primary':'');b.textContent=m[1];
+  var n=count(m[0]);if(n){var i=document.createElement('i');i.className='nbx';i.style.cssText='position:static;margin:0';i.textContent=n;b.appendChild(i)}
+  b.addEventListener('click',function(){tab(m[0])});return b}))}
+/* anything that still points to a removed page goes to the real one */
+function real(t){var a=!!(window.isAdmin&&window.isAdmin());
+ var M={'crm:leads':a?'cust':'dash','crm:orders':'ord','crm:followups':'inbox','crm:products':'prod','crm:marketing':'dash','camp':'dash','soon:Social Hub':'dash'};
+ return M[t]||t}
+var _tm=(window.__tp||function(f){return f})(tab,"Lmenu");
+tab=function(t){var x=_tm.call(this,real(String(t)));paint();return x};
+try{var last=store.get('lasttab','dash');if(real(last)!==last)tab(last)}catch(e){}
+setInterval(paint,1000);paint();
+})();
 })();
 </script>
 </body>
