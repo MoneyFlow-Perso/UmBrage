@@ -301,7 +301,7 @@ input[type=checkbox]{accent-color:#19f39b}
 <body>
 <div class="app">
 <aside class="sidebar">
-  <div class="brand"><div class="logo">U</div><div><strong>UmBrage</strong><small>BRAND SALES AGENT · AI</small></div></div>
+  <div class="brand"><div class="logo">U</div><div><strong>UmBrage</strong><small></small></div></div>
     <div class="navlabel">OVERVIEW</div>
   <nav class="nav"><button data-t="dash" class="active"><span class="ico">⌂</span> Overview</button></nav>
   <div class="navlabel">SALES &amp; ANALYTICS</div>
@@ -327,7 +327,7 @@ input[type=checkbox]{accent-color:#19f39b}
   <div class="sidefoot" id="sf">LOCAL DEMO STORAGE<br><span style="color:var(--green)">●</span> This device</div>
 </aside>
 <main class="main">
-<header class="topbar"><div><div class="eyebrow">AI SALES AGENT</div><h1 id="pt">Inbox</h1></div><div class="top-actions"><span class="pill">● Demo mode</span><button class="pri" id="sim">+ Simulate message</button></div></header>
+<header class="topbar"><div><h1 id="pt">Inbox</h1></div><div class="top-actions"><span class="pill">● Demo mode</span><button class="pri" id="sim">+ Simulate message</button></div></header>
 <div class="notice" id="st"></div>
 <section class="ms" id="m" aria-label="Summary"></section>
 
@@ -354,7 +354,7 @@ input[type=checkbox]{accent-color:#19f39b}
 <section id="t-dash" hidden>
  <div class="rs-eyebrow" style="margin-top:20px">COMMAND CENTER / OVERVIEW</div>
  <h1 class="rs-h1">Good day. Here's your overview.</h1>
- <div class="rs-sub">Live from your Brand Sales Agent. Tap a card to open it.</div>
+ <div class="rs-sub">Tap a card to open it.</div>
  <div class="rs-grid rs-stagger tiles">
   <div class="rs-card p" data-go="inbox" style="cursor:pointer"><div class="rs-sub">OPEN CHATS</div><div class="kv" id="k1">–</div></div>
   <div class="rs-card p" data-go="inbox" style="cursor:pointer"><div class="rs-sub">DRAFTS WAITING</div><div class="kv" id="k2">–</div></div>
@@ -486,7 +486,7 @@ function err(e,quiet){var m=errPlain(e),n=$('#st'),ds=document.querySelectorAll(
  if(m.raw)bx.append(h('details',{style:'margin-top:6px;font-size:11px;opacity:.85'},h('summary',{style:'cursor:pointer'},'Show details'),h('div',{style:'word-break:break-word;margin-top:4px'},m.raw)));
  if(d){var ac=d.querySelectorAll('.ac');ac=ac.length?ac[ac.length-1]:null;if(ac&&ac.parentNode)ac.parentNode.insertBefore(bx,ac);else d.append(bx);try{bx.scrollIntoView({block:'nearest'})}catch(x){}return}
  var tp=h('div',{id:'umbErrTop',style:'position:fixed;left:10px;right:10px;top:calc(env(safe-area-inset-top,0px) + 10px);z-index:99999;box-shadow:0 8px 30px #000a;border-radius:12px'},bx,h('button',{type:'button',style:'position:absolute;right:8px;top:6px;background:none;border:0;color:#ffd2d6;font-size:18px;line-height:1;padding:4px 8px',onclick:function(){tp.remove()}},'\u2715'));
- bx.style.margin='0';bx.style.paddingRight='38px';document.body.append(tp);setTimeout(function(){tp.remove()},20000)}
+ bx.style.margin='0';bx.style.paddingRight='38px';document.body.append(tp);setTimeout(function(){if(!tp.querySelector('details[open]'))tp.remove()},7000)}
 document.addEventListener('click',function(ev){var t=ev.target,d=t&&t.closest&&t.closest('dialog');if(d&&t.closest('button')&&!t.closest('.umb-err')){var x=d.querySelector('.umb-err');if(x)x.remove()}},true);
 function realProds(){return PR.filter(function(p){return p.id&&p.active}).map(function(p){var z=[];p.v.forEach(function(x){if(x.z&&z.indexOf(x.z)<0)z.push(x.z)});return{n:p.name,p:'৳'+p.price,s:p.v.reduce(function(a,x){return a+x.q},0),z:z.join(', ')}})}
 async function pickBiz(uid){UID=uid;var m=await sb.from('business_members').select('business_id,role').eq('user_id',uid).limit(1);if(m.error)throw m.error;if(!m.data.length)throw new Error('This user is not a member of any business');BIZ=m.data[0].business_id;ROLE=m.data[0].role}
@@ -1342,7 +1342,7 @@ function applyBrand(){
  if(CO.logo){lg.style.background='none';lg.style.boxShadow='none';lg.style.overflow='hidden';lg.replaceChildren(h('img',{src:CO.logo,alt:'',style:'width:100%;height:100%;object-fit:contain'}))}
  else{lg.replaceChildren();lg.style.background='';lg.style.boxShadow='';lg.textContent=(nm[0]||'U').toUpperCase()}
  b.querySelector('strong').textContent=nm;
- b.querySelector('small').textContent=CO.motto||'BRAND SALES AGENT · AI';paintBanner()}
+ b.querySelector('small').textContent=CO.motto||'';paintBanner()}
 var coName=h('input',{placeholder:'Your company name'}),coPh=h('input',{placeholder:'+8801XXXXXXXXX'}),coMo=h('input',{placeholder:'Optional, a short motto'}),
  coMode=h('select',{},[['letter','Letter (first letter of the name)'],['upload','Upload an image or PSD'],['link','Image link']].map(function(x){return h('option',{value:x[0]},x[1])})),
  coFile=h('input',{type:'file',accept:'image/*,.psd'}),coLink=h('input',{placeholder:'https://.../logo.png'}),coPrev=h('div',{style:'margin:8px 0'}),
@@ -1872,7 +1872,7 @@ var EMB='.sidebar,.mobilebar{display:none!important}.app{display:block!important
   EMB+=`.page.active{animation:rs-rise .35s ease both}.stats>.card{position:relative;overflow:hidden;animation:rs-rise .45s ease both;transition:transform .2s,border-color .2s}.stats>.card:nth-child(2){animation-delay:.05s}.stats>.card:nth-child(3){animation-delay:.1s}.stats>.card:nth-child(4){animation-delay:.15s}.stats>.card:hover{transform:translateY(-2px);border-color:#19f39b66}.stats>.card:after{content:"";position:absolute;right:-34px;top:-34px;width:100px;height:100px;border-radius:50%;background:radial-gradient(#19f39b30,transparent 70%);pointer-events:none}.stat-top{font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}.stat-icon{color:var(--green);filter:drop-shadow(0 0 6px #19f39b88)}.stat-num{text-shadow:0 0 18px #19f39b33}.stat-sub{color:var(--muted)}.section-head h2{letter-spacing:.02em}.badge{background:#19f39b1f;color:var(--green);border:1px solid #19f39b33}.badge.amber{background:#ffc66d1f;color:var(--amber);border-color:#ffc66d33}.badge.red{background:#ff54741f;color:var(--red);border-color:#ff547433}.badge.blue{background:#55dce01f;color:var(--cyan);border-color:#55dce033}.item{border-bottom:1px solid #1b443466;transition:background .2s}.item:hover{background:#19f39b0a}.tablewrap{background:#07150fcc;border-color:var(--line)}th{background:#0b2018;color:var(--muted);font-size:11px;letter-spacing:.06em;text-transform:uppercase}th,td{border-bottom:1px solid #1b443466}tbody tr{transition:background .2s}tbody tr:hover{background:#19f39b0d}.prospect-list>*{animation:rs-rise .4s ease both}.prospect-card{background:linear-gradient(145deg,#0d2018,#08140f);border-color:var(--line);transition:transform .2s,border-color .2s}.prospect-card:hover{transform:translateY(-2px);border-color:#19f39b66}.score{color:var(--green);text-shadow:0 0 14px #19f39b66}.score-legend span{background:#08170f;border-color:var(--line)}.reason{border-color:#1b4434;color:var(--mint);background:#19f39b0d}.ai-box{border-color:#19f39b55;background:linear-gradient(140deg,#0d2a1e,#08170f);box-shadow:0 0 40px #19f39b14}.ai-title{color:var(--green)}.reply{background:#04100a;border-color:#1b4434}.modalback{backdrop-filter:blur(6px);background:#000a}.modal{background:linear-gradient(145deg,#0f261c,#08140f);border-color:#1b4434;box-shadow:0 24px 90px #000c,0 0 40px #19f39b12}.notice{border-color:#ffc66d44;background:#2a220f;color:#f3dfae}.greenline{background:#0f2a1f}.greenline span{background:linear-gradient(90deg,var(--green2),var(--green));box-shadow:0 0 12px #19f39b88;animation:rs-fill .8s ease both}.pill,.cloud-status{background:#0a1f17;border-color:var(--line);color:var(--muted)}.cloud-dot.ok{background:#19f39b;box-shadow:0 0 8px #19f39b}.field{background:#03130d;border-color:var(--line)}.field:focus{border-color:#19f39b99;box-shadow:0 0 0 3px #19f39b22}.automation-options label{background:#08170f;border-color:var(--line);transition:border-color .2s}.automation-options label:hover{border-color:#19f39b55}`;
 function crmOpen(sub){var f=$('#crmf');f.dataset.sub=sub;
 function ap(){try{f.contentWindow.navigate(f.dataset.sub)}catch(e){}}
-if(!f.dataset.on){f.dataset.on='1';f.addEventListener('load',function(){try{var d=f.contentDocument,s=d.createElement('style');s.textContent=EMB;d.head.appendChild(s);
+if(!f.dataset.on){f.dataset.on='1';f.addEventListener('load',function(){try{if(window.umbScrub)umbScrub(f.contentDocument)}catch(e){}try{var d=f.contentDocument,s=d.createElement('style');s.textContent=EMB;d.head.appendChild(s);
 if(!d.querySelector('link[href*="restart-theme"]')){var l=d.createElement('link');l.rel='stylesheet';l.href='restart-theme.css?v=1';d.head.insertBefore(l,s)}}catch(e){}ap()});
 f.src='Brand_Sales_Agent_V2_1.html?v='+Date.now()}else ap()}
 var _tab3=(window.__tp||function(f){return f})(tab,"L1657");
@@ -5276,13 +5276,13 @@ setInterval(function(){
 })();
   /* ===== Menu cleanup: 10 buttons; Deliveries and Restock become tabs. Old pages stay in the code, only hidden ===== */
 (function(){
-var OFF=['crm:leads','crm:orders','crm:followups','crm:products','camp','soon:Social Hub','deliv','restock'];
+var OFF=['crm:leads','crm:orders','crm:followups','crm:products','camp','soon:Social Hub','restock'];
 var css=document.createElement('style');
 css.textContent=OFF.map(function(k){return '.sidebar [data-t="'+k+'"],.mobilebar [data-t="'+k+'"]'}).join(',')+'{display:none!important}'
  +'#utabs{display:none;gap:8px;flex-wrap:wrap;margin:14px 0 4px}#utabs button{display:inline-flex;align-items:center;gap:6px}'
  +'.nbx{background:#f59e0b;color:#111;font-size:10px;font-weight:800;font-style:normal;line-height:1;min-width:17px;height:17px;padding:0 5px;border-radius:9px;display:inline-flex;align-items:center;justify-content:center;margin-left:6px}.mobilebar button .nbx{position:absolute;top:0;left:2px;margin:0}';
 document.head.appendChild(css);
-var GRP=[[['ord','Orders'],['deliv','Deliveries']],[['prod','Products'],['restock','Restock']]];
+var GRP=[[['prod','Products'],['restock','Restock']]];
 var box=document.createElement('div');box.id='utabs';document.querySelector('.topbar').after(box);
 var sig='';
 function count(k){var e=document.querySelector('[data-t="'+k+'"] .nbdg');return e?e.textContent:''}
@@ -5293,7 +5293,7 @@ function extra(parent,child){var n=count(child);
   if(!e){e=document.createElement('i');e.className='nbx';b.appendChild(e)}
   if(e.textContent!==n)e.textContent=n})}
 function paint(){
- extra('ord','deliv');extra('prod','restock');
+ extra('prod','restock');
  var g=null,cur='';
  GRP.forEach(function(x){x.forEach(function(m){var s=document.getElementById('t-'+m[0]);if(s&&!s.hidden){g=x;cur=m[0]}})});
  if(!g){box.style.display='none';sig='';return}
@@ -5313,6 +5313,37 @@ var _tm=(window.__tp||function(f){return f})(tab,"Lmenu");
 tab=function(t){var x=_tm.call(this,real(String(t)));paint();return x};
 try{var last=store.get('lasttab','dash');if(real(last)!==last)tab(last)}catch(e){}
 setInterval(paint,1000);paint();
+})();
+  /* ===== Settings & Data: tap a card to open or close it; small error note; no "agent" wording in the old embedded pages ===== */
+window.umbScrub=function(d){
+ var re=/\b(ai|brand)\s+sales\s+agent(\s*·\s*ai)?/gi;
+ function run(){var w=d.createTreeWalker(d.body,4),n;while((n=w.nextNode())){var t=n.nodeValue.replace(re,'UmBrage');if(t!==n.nodeValue)n.nodeValue=t}
+  if(d.title)d.title=d.title.replace(re,'UmBrage')}
+ run();new d.defaultView.MutationObserver(run).observe(d.body,{childList:true,subtree:true,characterData:true})};
+(function(){
+var css=document.createElement('style');
+css.textContent='#t-set .card.fold>.fh{display:flex;width:100%;justify-content:space-between;align-items:center;gap:10px;background:none;border:0;color:inherit;padding:0;margin:0;font:inherit;text-align:left;cursor:pointer}'
+ +'#t-set .card.fold>.fh span{color:var(--muted);font-size:12px;flex:none}#t-set .card.fold>.fh+b,#t-set .card.fold>.fh+b+br{display:none}'
+ +'#t-set .card.fold:not(.open)>:not(.fh){display:none!important}#t-set .card.fold.open>.fh{margin-bottom:8px}'
+ +'#umbErrTop{top:auto!important;left:auto!important;right:10px!important;bottom:calc(env(safe-area-inset-bottom,0px) + 76px);max-width:min(340px,calc(100vw - 20px))}'
+ +'#umbErrTop .umb-err{font-size:12px!important;padding:8px 36px 8px 12px!important;border-color:#ff747466!important}#umbErrTop .umb-err>b{display:none}';
+document.head.appendChild(css);
+var OPEN={};
+function label(c,k){var h=c.querySelector(':scope>.fh'),o=c.classList.contains('open');h.lastChild.textContent=o?'Close \u25B2':'Open \u25BC';h.setAttribute('aria-expanded',String(o))}
+function set(c,k,o){OPEN[k]=o;c.classList.toggle('open',o);label(c,k)}
+function fold(){
+ [].forEach.call(document.querySelectorAll('#t-set>.card'),function(c){
+  if(c.querySelector(':scope>.fh'))return;
+  var b=c.querySelector(':scope>b');if(!b)return;
+  var k=b.textContent.trim(),h=document.createElement('button'),t=document.createElement('b');
+  h.type='button';h.className='fh';t.textContent=k;h.append(t,document.createElement('span'));
+  h.addEventListener('click',function(){set(c,k,!c.classList.contains('open'))});
+  c.prepend(h);c.classList.add('fold');
+  set(c,k,k in OPEN?OPEN[k]:(k==='Connection'&&!(sb&&BIZ)))})}
+/* "Edit profile" still lands on an open Company profile card */
+document.addEventListener('click',function(e){var b=e.target.closest&&e.target.closest('button');
+ if(b&&b.textContent==='Edit profile'){var c=document.getElementById('cocard');if(c&&c.classList.contains('fold'))set(c,'Company profile',true)}});
+fold();setInterval(fold,1000);
 })();
 })();
 </script>
