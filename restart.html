@@ -5361,6 +5361,238 @@ document.addEventListener('click',function(e){var b=e.target.closest&&e.target.c
  if(b&&b.textContent==='Edit profile'){var c=document.getElementById('cocard');if(c&&c.classList.contains('fold'))set(c,'Company profile',true)}});
 fold();setInterval(fold,1000);
 })();
+/* ===== Sales Analytics (live): the Sales Analytics tab now reads your real orders ===== */
+(function(){
+var host=$('#t-crm'),fr=$('#crmf');if(!host||!fr||document.getElementById('sax'))return;
+var box=document.createElement('div');box.id='sax';box.style.display='none';fr.before(box);
+var css=document.createElement('style');
+css.textContent=['#sax{display:grid;gap:12px;padding-bottom:28px}',
+'.sac{display:flex;flex-wrap:wrap;gap:6px}',
+'.sac button{border:1px solid var(--line);background:none;color:inherit;border-radius:999px;padding:7px 13px;font-size:12px;cursor:pointer}',
+'.sac button.on{border-color:var(--green);background:#19f39b1a;color:var(--green)}',
+'.sag{display:grid;grid-template-columns:1fr 1fr;gap:10px}',
+'.sak{cursor:pointer}.sak .kv{font-size:22px;font-weight:800;margin:4px 0}',
+'.sat{font-size:11px;color:var(--muted);letter-spacing:.04em;text-transform:uppercase}',
+'.sad{display:block;font-size:11px;color:var(--muted)}.sad.u{color:#19f39b}.sad.d{color:#fb7185}',
+'.saw{color:#fbbf24;font-size:11px}.sar2{color:#fb7185}',
+'.sah2{font-size:15px;font-weight:700;margin:0 0 8px}',
+'.sar{display:flex;justify-content:space-between;gap:10px;padding:8px 0;border-bottom:1px solid #ffffff12;font-size:13px;position:relative}',
+'.sar[data-dw]{cursor:pointer}.sar span{color:var(--muted);text-align:right}',
+'.sab{position:absolute;left:0;bottom:0;height:2px;background:#19f39b66;border-radius:2px}',
+'.sas{display:flex;align-items:flex-end;gap:2px;height:84px;margin-top:6px}',
+'.sas i{flex:1;min-width:2px;background:#19f39b55;border-radius:3px 3px 0 0;cursor:pointer}',
+'.sas i.z{background:#ffffff14;cursor:default}',
+'.sas i.t{background:#19f39b}',
+'.sal{display:flex;justify-content:space-between;font-size:10px;color:var(--muted);margin-top:4px}',
+'.san{font-size:11px;color:var(--muted);margin-top:8px;line-height:1.5}',
+'@media(min-width:900px){#sax{grid-template-columns:1fr 1fr}#sax>.sx{grid-column:1/-1}}'].join('');
+document.head.appendChild(css);
+var SA={tok:0,ok:null,g:'30'};
+function T(n){return '\u09f3'+Math.round(Number(n)||0).toLocaleString('en-IN')}
+function N(n){return (Number(n)||0).toLocaleString('en-IN')}
+function E(s){return String(s==null?'':s).replace(/[&<>"]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]})}
+function pc(a,b){return b>0?Math.round(a/b*1000)/10:0}
+function ymd(d){return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')}
+function dshort(s){return new Date(s+'T00:00:00').toLocaleDateString('en-GB',{day:'numeric',month:'short'})}
+function rng(){var b=document.querySelector('#ovr button.on');return b?b.dataset.g:SA.g}
+function span(){var g=rng(),t=new Date();t.setHours(0,0,0,0);var to=new Date(t);to.setDate(to.getDate()+1);var f=new Date(t);
+if(g==='month')f.setDate(1);else if(g!=='today')f.setDate(f.getDate()-(Number(g)-1));return{f:f,t:to}}
+function delta(cur,prev,lowGood){cur=Number(cur)||0;prev=Number(prev)||0;
+if(!prev)return '<span class="sad">no earlier data to compare</span>';
+var p=(cur-prev)/prev*100,up=p>=0,good=lowGood?!up:up;
+return '<span class="sad '+(good?'u':'d')+'">'+(up?'\u25B2 ':'\u25BC ')+Math.abs(p).toFixed(1)+'% vs previous period</span>'}
+function card(l,v,x,dw){return '<div class="rs-card p sak"'+(dw?' data-dw="all" data-mode="'+dw[0]+'" data-title="'+E(dw[1])+'"':'')+'><div class="sat">'+l+'</div><div class="kv">'+v+'</div>'+x+'</div>'}
+function row(l,r,dw,w,key){return '<div class="sar"'+(dw?' data-dw="'+dw+'" data-key="'+E(key==null?l:key)+'" data-title="'+E(l)+'"':'')+'><div>'+E(l)+'</div><span>'+r+'</span>'+(w?'<i class="sab" style="width:'+w+'%"></i>':'')+'</div>'}
+function sect(t,inner,cls){return '<div class="rs-card p'+(cls?' '+cls:'')+'"><h3 class="sah2">'+t+'</h3>'+inner+'</div>'}
+function hbars(a,lab,hi){var m=Math.max.apply(null,a.concat([1]));
+return '<div class="sas">'+a.map(function(v,i){return '<i class="'+(v===0?'z':(v===m?'t':''))+'" style="height:'+Math.max(v?8:3,Math.round(v/m*100))+'%" title="'+E(lab[i])+': '+v+'"></i>'}).join('')+'</div>'}
+function hl(h){return h===0?'12 AM':h<12?h+' AM':h===12?'12 PM':(h-12)+' PM'}
+function render(d,pr,sp){
+var c=d.cur||{},p=d.prev||{},o=Number(c.orders)||0,rv=Number(c.revenue)||0,rt=Number(c.returned)||0,rtv=Number(c.returned_value)||0;
+var po=Number(p.orders)||0,prv=Number(p.revenue)||0,prt=Number(p.returned)||0;
+var h='<div class="sx"><div class="sac" id="sac">'+[['today','Today'],['7','7 days'],['30','30 days'],['month','This month'],['90','90 days']].map(function(x){return '<button data-sg="'+x[0]+'"'+(x[0]===rng()?' class="on"':'')+'>'+x[1]+'</button>'}).join('')+'</div>'+
+'<div class="san">'+dshort(ymd(sp.f))+' to '+dshort(ymd(new Date(sp.t.getTime()-864e5)))+' \u00B7 confirmed orders only, drafts and cancelled left out</div></div>';
+if(!o){return h+'<div class="rs-card p sx">No confirmed orders in this period. Try a longer range.</div>'+aiBtn()}
+h+='<div class="sag sx">'+card('Orders',N(o),delta(o,po),['orders','Orders'])+
+card('Sales',T(rv),delta(rv,prv)+(rt?'<span class="sad">'+T(rtv)+' of it returned</span>':''),['sales','Total sales'])+
+card('Avg order',T(rv/o),delta(rv/o,po?prv/po:0),['aov','Average order value'])+
+card('Return rate',pc(rt,o)+'%','<span class="sad '+(rt?'d':'u')+'">'+rt+' of '+o+' orders returned</span>'+(po?'<span class="sad">'+pc(prt,po)+'% in previous period</span>':''))+'</div>';
+if(pr){var k=pr.kpi||{},pp=k.prev||{},w='';
+if(pr.no_cost_items>0)w+='<span class="saw">\u26A0 '+pr.no_cost_items+' sold item'+(pr.no_cost_items===1?' has':'s have')+' no cost price, so profit looks too high</span>';
+if(pr.no_courier_cost>0)w+='<span class="saw">\u26A0 '+pr.no_courier_cost+' order'+(pr.no_courier_cost===1?' has':'s have')+' no courier cost recorded</span>';
+h+='<div class="sx">'+card('Profit (admin)',T(k.profit),delta(k.profit,pp.profit)+w,['profit','Profit'])+'</div>'}
+var days=d.daily||[],map={};days.forEach(function(x){map[x.d]=x});
+var bars=[],best=null,t=new Date(sp.f),n=0;
+while(t<sp.t&&n<100){var key=ymd(t),x=map[key],v=x?Number(x.revenue)||0:0;if(x&&(!best||v>best.v))best={k:key,v:v,o:x.orders};
+bars.push({k:key,v:v});t.setDate(t.getDate()+1);n++}
+var mx=Math.max.apply(null,bars.map(function(b){return b.v}).concat([1]));
+h+='<div class="sx">'+sect('Sales by day','<div class="sas">'+bars.map(function(b){return '<i class="'+(b.v?'':'z')+'"'+(b.v?' data-dw="day" data-key="'+b.k+'" data-title="'+dshort(b.k)+'"':'')+' style="height:'+Math.max(b.v?8:3,Math.round(b.v/mx*100))+'%" title="'+dshort(b.k)+': '+T(b.v)+'"></i>'}).join('')+'</div>'+
+'<div class="sal"><span>'+dshort(bars[0].k)+'</span><span>'+dshort(bars[bars.length-1].k)+'</span></div>'+
+(best?'<div class="san">Best day: '+dshort(best.k)+', '+T(best.v)+' from '+best.o+' order'+(best.o===1?'':'s')+'. Tap a bar to see that day\u2019s orders.</div>':''))+'</div>';
+var pj=d.products||[],pm=Math.max.apply(null,pj.map(function(x){return Number(x.revenue)||0}).concat([1]));
+h+=sect('What sells',pj.map(function(x){return row(x.name,N(x.qty)+' sold \u00B7 '+T(x.revenue)+(x.returned_qty>0?' <em class="saw">'+x.returned_qty+' returned</em>':''),'product',Math.round((Number(x.revenue)||0)/pm*100),x.name)}).join('')||'<div class="san">Nothing sold.</div>');
+var vj=d.variants||[],vm=Math.max.apply(null,vj.map(function(x){return Number(x.qty)||0}).concat([1]));
+h+=sect('Best colours and sizes',vj.map(function(x){return row([x.name,x.color,x.size].filter(Boolean).join(' \u00B7 '),N(x.qty)+' sold',null,Math.round((Number(x.qty)||0)/vm*100))}).join('')||'<div class="san">No colour or size data.</div>');
+var rs=(d.restock||[]).filter(function(x){return Number(x.days_left)<=14||Number(x.stock)<=0});
+h+=sect('Restock soon',(rs.length?rs.map(function(x){var z=Number(x.stock)<=0;return row([x.product,x.color,x.size].filter(Boolean).join(' \u00B7 '),z?'<b class="sar2">sold out</b> \u00B7 sold '+N(x.sold):N(x.stock)+' left \u00B7 about '+Math.max(1,Math.round(Number(x.days_left)))+' day'+(Math.round(Number(x.days_left))<=1?'':'s'),null,0)}).join(''):'<div class="san">No fast-selling item is running low.</div>')+
+'<div class="san">Worked out from how fast each item sold in this period.</div><div style="margin-top:8px"><button class="rs-btn small" data-stock="1">Open Stock &amp; Reorder</button></div>');
+var sj=d.sources||[],sn={chat:'Chat orders',walkin:'Walk-in'};
+var rowsR=function(a,nm,dw){return a.map(function(x){var r=pc(Number(x.returned)||0,Number(x.orders)||0),nmv=nm(x);return row(nmv,N(x.orders)+' orders \u00B7 '+T(x.revenue)+' \u00B7 <b class="'+(r>=20&&x.orders>=3?'sar2':'')+'">'+r+'% returned</b>',dw&&nmv!=='Unknown'?dw:null,0,nmv)}).join('')};
+h+=sect('Where orders come from',rowsR(sj,function(x){return sn[x.src]||x.src})+((sj.length&&sj.every(function(x){return x.src==='chat'||x.src==='walkin'}))?'<div class="san">Chat orders do not show an ad or post source yet.</div>':''));
+var dj=d.districts||[],unk=dj.filter(function(x){return x.district==='Unknown'})[0],bad=dj.filter(function(x){return x.district!=='Unknown'&&x.orders>=3&&pc(x.returned,x.orders)>=20}).sort(function(a,b){return pc(b.returned,b.orders)-pc(a.returned,a.orders)})[0];
+h+=sect('Where orders go',rowsR(dj,function(x){return x.district},'district')+
+(bad?'<div class="san sar2">Watch: '+E(bad.district)+' has '+bad.returned+' of '+bad.orders+' orders returned ('+pc(bad.returned,bad.orders)+'%).</div>':'')+
+(unk?'<div class="san">'+unk.orders+' order'+(unk.orders===1?' has':'s have')+' no district written, so returns there cannot be traced to a place.</div>':''));
+var pj2=d.payments||[];
+h+=sect('Payment type',pj2.map(function(x){return row(String(x.method).toUpperCase(),N(x.orders)+' orders \u00B7 '+T(x.revenue),null,0)}).join(''));
+var hr=d.hours||[],wd=d.weekdays||[],hs=hr.map(function(v,i){return[v,i]}).sort(function(a,b){return b[0]-a[0]}).filter(function(x){return x[0]>0}).slice(0,3),
+dn=['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'],wi=wd.indexOf(Math.max.apply(null,wd.concat([0])));
+h+='<div class="sx">'+sect('Busy times','<div class="sat">By hour of day</div>'+hbars(hr,hr.map(function(_,i){return hl(i)}))+
+'<div class="sal"><span>12 AM</span><span>6 AM</span><span>12 PM</span><span>6 PM</span><span>11 PM</span></div>'+
+'<div class="sat" style="margin-top:12px">By weekday</div>'+hbars(wd,dn)+'<div class="sal">'+['Sun','Mon','Tue','Wed','Thu','Fri','Sat'].map(function(x){return '<span>'+x+'</span>'}).join('')+'</div>'+
+'<div class="san">'+(hs.length?'Most orders come at '+hs.map(function(x){return hl(x[1])}).join(', ')+'. ':'')+(Math.max.apply(null,wd.concat([0]))>0?'Busiest day: '+dn[wi]+'.':'')+' Good times to have someone on chat.</div>')+'</div>';
+return h+aiBtn()}
+function aiBtn(){return '<div class="sx"><button class="rs-btn" data-go="soon:Reports & Insights" style="width:100%">\u2733 AI Insights - analyse my sales</button></div>'}
+function msg(t,retry){box.innerHTML='<div class="rs-card p sx">'+E(t)+(retry?'<div style="margin-top:10px"><button class="rs-btn small" data-retry="1">Try again</button></div>':'')+'</div>'}
+async function biz(){if(BIZ)return BIZ;var s=await sb.auth.getSession(),u=s.data.session&&s.data.session.user;if(!u)return null;
+var m=await sb.from('business_members').select('business_id').eq('user_id',u.id).limit(1);return m.data&&m.data.length?m.data[0].business_id:null}
+async function load(force){
+if(!sb){msg('Not signed in yet. Open Settings & Data to sign in.');return}
+var my=++SA.tok,sp=span(),key=rng()+'|'+sp.f.getTime(),ver=window.__dataVer||0;
+if(!force&&SA.ok&&SA.ok.k===key&&SA.ok.v===ver&&Date.now()-SA.ok.t<60000){box.innerHTML=SA.ok.h;return}
+if(!SA.ok||SA.ok.k!==key)msg('Loading\u2026');
+try{var b=await biz();if(!b)throw new Error('No business found for this sign-in');
+var a={p_business:b,p_from:sp.f.toISOString(),p_to:sp.t.toISOString()},adm=!!(window.isAdmin&&window.isAdmin()),
+pp=adm?Promise.resolve(sb.rpc('umb_dashboard_overview',Object.assign({p_category:null,p_district:null},a))).then(function(x){return x.error?null:x.data},function(){return null}):Promise.resolve(null);
+var r=await sb.rpc('umb_sales_analytics',a);if(my!==SA.tok)return;if(r.error)throw r.error;
+var pr=await pp;if(my!==SA.tok)return;
+var hh=render(r.data||{},pr,sp);box.innerHTML=hh;SA.ok={k:key,v:ver,t:Date.now(),h:hh}}
+catch(e){if(my===SA.tok)msg('Could not load Sales Analytics: '+((e&&e.message)||e),true)}}
+box.addEventListener('click',function(e){var t=e.target,c=t.closest('[data-sg]');
+if(c){var g=c.dataset.sg,ob=document.querySelector('#ovr button[data-g="'+g+'"]');SA.g=g;if(ob)ob.click();load(true);return}
+var r=t.closest('[data-dw]');if(r&&window.openDw){var o={kind:r.dataset.dw,key:r.dataset.key||null,title:r.dataset.title||''};if(r.dataset.mode)o.mode=r.dataset.mode;window.openDw(o);return}
+if(t.closest('[data-stock]')){tab('dash');setTimeout(function(){var x=$('#xs');if(x)x.scrollIntoView({behavior:'smooth',block:'start'})},350);return}
+if(t.closest('[data-retry]'))load(true)});
+var _co=crmOpen;crmOpen=function(s){if(s==='analytics')return;_co(s)};
+var _ts=tab;tab=function(t){_ts(t);var on=String(t)==='crm:analytics';box.style.display=on?'':'none';fr.style.display=on?'none':'';
+if(on){var pt=$('#pt');if(pt)pt.textContent='Sales Analytics';load(false)}};
+})();
+ /* ===== Sales Analytics (live): the Sales Analytics tab now reads your real orders ===== */
+(function(){
+var host=$('#t-crm'),fr=$('#crmf');if(!host||!fr||document.getElementById('sax'))return;
+var box=document.createElement('div');box.id='sax';box.style.display='none';fr.before(box);
+var css=document.createElement('style');
+css.textContent=['#sax{display:grid;gap:12px;padding-bottom:28px}',
+'.sac{display:flex;flex-wrap:wrap;gap:6px}',
+'.sac button{border:1px solid var(--line);background:none;color:inherit;border-radius:999px;padding:7px 13px;font-size:12px;cursor:pointer}',
+'.sac button.on{border-color:var(--green);background:#19f39b1a;color:var(--green)}',
+'.sag{display:grid;grid-template-columns:1fr 1fr;gap:10px}',
+'.sak{cursor:pointer}.sak .kv{font-size:22px;font-weight:800;margin:4px 0}',
+'.sat{font-size:11px;color:var(--muted);letter-spacing:.04em;text-transform:uppercase}',
+'.sad{display:block;font-size:11px;color:var(--muted)}.sad.u{color:#19f39b}.sad.d{color:#fb7185}',
+'.saw{color:#fbbf24;font-size:11px}.sar2{color:#fb7185}',
+'.sah2{font-size:15px;font-weight:700;margin:0 0 8px}',
+'.sar{display:flex;justify-content:space-between;gap:10px;padding:8px 0;border-bottom:1px solid #ffffff12;font-size:13px;position:relative}',
+'.sar[data-dw]{cursor:pointer}.sar span{color:var(--muted);text-align:right}',
+'.sab{position:absolute;left:0;bottom:0;height:2px;background:#19f39b66;border-radius:2px}',
+'.sas{display:flex;align-items:flex-end;gap:2px;height:84px;margin-top:6px}',
+'.sas i{flex:1;min-width:2px;background:#19f39b55;border-radius:3px 3px 0 0;cursor:pointer}',
+'.sas i.z{background:#ffffff14;cursor:default}',
+'.sas i.t{background:#19f39b}',
+'.sal{display:flex;justify-content:space-between;font-size:10px;color:var(--muted);margin-top:4px}',
+'.san{font-size:11px;color:var(--muted);margin-top:8px;line-height:1.5}',
+'@media(min-width:900px){#sax{grid-template-columns:1fr 1fr}#sax>.sx{grid-column:1/-1}}'].join('');
+document.head.appendChild(css);
+var SA={tok:0,ok:null,g:'30'};
+function T(n){return '\u09f3'+Math.round(Number(n)||0).toLocaleString('en-IN')}
+function N(n){return (Number(n)||0).toLocaleString('en-IN')}
+function E(s){return String(s==null?'':s).replace(/[&<>"]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]})}
+function pc(a,b){return b>0?Math.round(a/b*1000)/10:0}
+function ymd(d){return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')}
+function dshort(s){return new Date(s+'T00:00:00').toLocaleDateString('en-GB',{day:'numeric',month:'short'})}
+function rng(){var b=document.querySelector('#ovr button.on');return b?b.dataset.g:SA.g}
+function span(){var g=rng(),t=new Date();t.setHours(0,0,0,0);var to=new Date(t);to.setDate(to.getDate()+1);var f=new Date(t);
+if(g==='month')f.setDate(1);else if(g!=='today')f.setDate(f.getDate()-(Number(g)-1));return{f:f,t:to}}
+function delta(cur,prev,lowGood){cur=Number(cur)||0;prev=Number(prev)||0;
+if(!prev)return '<span class="sad">no earlier data to compare</span>';
+var p=(cur-prev)/prev*100,up=p>=0,good=lowGood?!up:up;
+return '<span class="sad '+(good?'u':'d')+'">'+(up?'\u25B2 ':'\u25BC ')+Math.abs(p).toFixed(1)+'% vs previous period</span>'}
+function card(l,v,x,dw){return '<div class="rs-card p sak"'+(dw?' data-dw="all" data-mode="'+dw[0]+'" data-title="'+E(dw[1])+'"':'')+'><div class="sat">'+l+'</div><div class="kv">'+v+'</div>'+x+'</div>'}
+function row(l,r,dw,w,key){return '<div class="sar"'+(dw?' data-dw="'+dw+'" data-key="'+E(key==null?l:key)+'" data-title="'+E(l)+'"':'')+'><div>'+E(l)+'</div><span>'+r+'</span>'+(w?'<i class="sab" style="width:'+w+'%"></i>':'')+'</div>'}
+function sect(t,inner,cls){return '<div class="rs-card p'+(cls?' '+cls:'')+'"><h3 class="sah2">'+t+'</h3>'+inner+'</div>'}
+function hbars(a,lab,hi){var m=Math.max.apply(null,a.concat([1]));
+return '<div class="sas">'+a.map(function(v,i){return '<i class="'+(v===0?'z':(v===m?'t':''))+'" style="height:'+Math.max(v?8:3,Math.round(v/m*100))+'%" title="'+E(lab[i])+': '+v+'"></i>'}).join('')+'</div>'}
+function hl(h){return h===0?'12 AM':h<12?h+' AM':h===12?'12 PM':(h-12)+' PM'}
+function render(d,pr,sp){
+var c=d.cur||{},p=d.prev||{},o=Number(c.orders)||0,rv=Number(c.revenue)||0,rt=Number(c.returned)||0,rtv=Number(c.returned_value)||0;
+var po=Number(p.orders)||0,prv=Number(p.revenue)||0,prt=Number(p.returned)||0;
+var h='<div class="sx"><div class="sac" id="sac">'+[['today','Today'],['7','7 days'],['30','30 days'],['month','This month'],['90','90 days']].map(function(x){return '<button data-sg="'+x[0]+'"'+(x[0]===rng()?' class="on"':'')+'>'+x[1]+'</button>'}).join('')+'</div>'+
+'<div class="san">'+dshort(ymd(sp.f))+' to '+dshort(ymd(new Date(sp.t.getTime()-864e5)))+' \u00B7 confirmed orders only, drafts and cancelled left out</div></div>';
+if(!o){return h+'<div class="rs-card p sx">No confirmed orders in this period. Try a longer range.</div>'+aiBtn()}
+h+='<div class="sag sx">'+card('Orders',N(o),delta(o,po),['orders','Orders'])+
+card('Sales',T(rv),delta(rv,prv)+(rt?'<span class="sad">'+T(rtv)+' of it returned</span>':''),['sales','Total sales'])+
+card('Avg order',T(rv/o),delta(rv/o,po?prv/po:0),['aov','Average order value'])+
+card('Return rate',pc(rt,o)+'%','<span class="sad '+(rt?'d':'u')+'">'+rt+' of '+o+' orders returned</span>'+(po?'<span class="sad">'+pc(prt,po)+'% in previous period</span>':''))+'</div>';
+if(pr){var k=pr.kpi||{},pp=k.prev||{},w='';
+if(pr.no_cost_items>0)w+='<span class="saw">\u26A0 '+pr.no_cost_items+' sold item'+(pr.no_cost_items===1?' has':'s have')+' no cost price, so profit looks too high</span>';
+if(pr.no_courier_cost>0)w+='<span class="saw">\u26A0 '+pr.no_courier_cost+' order'+(pr.no_courier_cost===1?' has':'s have')+' no courier cost recorded</span>';
+h+='<div class="sx">'+card('Profit (admin)',T(k.profit),delta(k.profit,pp.profit)+w,['profit','Profit'])+'</div>'}
+var days=d.daily||[],map={};days.forEach(function(x){map[x.d]=x});
+var bars=[],best=null,t=new Date(sp.f),n=0;
+while(t<sp.t&&n<100){var key=ymd(t),x=map[key],v=x?Number(x.revenue)||0:0;if(x&&(!best||v>best.v))best={k:key,v:v,o:x.orders};
+bars.push({k:key,v:v});t.setDate(t.getDate()+1);n++}
+var mx=Math.max.apply(null,bars.map(function(b){return b.v}).concat([1]));
+h+='<div class="sx">'+sect('Sales by day','<div class="sas">'+bars.map(function(b){return '<i class="'+(b.v?'':'z')+'"'+(b.v?' data-dw="day" data-key="'+b.k+'" data-title="'+dshort(b.k)+'"':'')+' style="height:'+Math.max(b.v?8:3,Math.round(b.v/mx*100))+'%" title="'+dshort(b.k)+': '+T(b.v)+'"></i>'}).join('')+'</div>'+
+'<div class="sal"><span>'+dshort(bars[0].k)+'</span><span>'+dshort(bars[bars.length-1].k)+'</span></div>'+
+(best?'<div class="san">Best day: '+dshort(best.k)+', '+T(best.v)+' from '+best.o+' order'+(best.o===1?'':'s')+'. Tap a bar to see that day\u2019s orders.</div>':''))+'</div>';
+var pj=d.products||[],pm=Math.max.apply(null,pj.map(function(x){return Number(x.revenue)||0}).concat([1]));
+h+=sect('What sells',pj.map(function(x){return row(x.name,N(x.qty)+' sold \u00B7 '+T(x.revenue)+(x.returned_qty>0?' <em class="saw">'+x.returned_qty+' returned</em>':''),'product',Math.round((Number(x.revenue)||0)/pm*100),x.name)}).join('')||'<div class="san">Nothing sold.</div>');
+var vj=d.variants||[],vm=Math.max.apply(null,vj.map(function(x){return Number(x.qty)||0}).concat([1]));
+h+=sect('Best colours and sizes',vj.map(function(x){return row([x.name,x.color,x.size].filter(Boolean).join(' \u00B7 '),N(x.qty)+' sold',null,Math.round((Number(x.qty)||0)/vm*100))}).join('')||'<div class="san">No colour or size data.</div>');
+var rs=(d.restock||[]).filter(function(x){return Number(x.days_left)<=14||Number(x.stock)<=0});
+h+=sect('Restock soon',(rs.length?rs.map(function(x){var z=Number(x.stock)<=0;return row([x.product,x.color,x.size].filter(Boolean).join(' \u00B7 '),z?'<b class="sar2">sold out</b> \u00B7 sold '+N(x.sold):N(x.stock)+' left \u00B7 about '+Math.max(1,Math.round(Number(x.days_left)))+' day'+(Math.round(Number(x.days_left))<=1?'':'s'),null,0)}).join(''):'<div class="san">No fast-selling item is running low.</div>')+
+'<div class="san">Worked out from how fast each item sold in this period.</div><div style="margin-top:8px"><button class="rs-btn small" data-stock="1">Open Stock &amp; Reorder</button></div>');
+var sj=d.sources||[],sn={chat:'Chat orders',walkin:'Walk-in'};
+var rowsR=function(a,nm,dw){return a.map(function(x){var r=pc(Number(x.returned)||0,Number(x.orders)||0),nmv=nm(x);return row(nmv,N(x.orders)+' orders \u00B7 '+T(x.revenue)+' \u00B7 <b class="'+(r>=20&&x.orders>=3?'sar2':'')+'">'+r+'% returned</b>',dw&&nmv!=='Unknown'?dw:null,0,nmv)}).join('')};
+h+=sect('Where orders come from',rowsR(sj,function(x){return sn[x.src]||x.src})+((sj.length&&sj.every(function(x){return x.src==='chat'||x.src==='walkin'}))?'<div class="san">Chat orders do not show an ad or post source yet.</div>':''));
+var dj=d.districts||[],unk=dj.filter(function(x){return x.district==='Unknown'})[0],bad=dj.filter(function(x){return x.district!=='Unknown'&&x.orders>=3&&pc(x.returned,x.orders)>=20}).sort(function(a,b){return pc(b.returned,b.orders)-pc(a.returned,a.orders)})[0];
+h+=sect('Where orders go',rowsR(dj,function(x){return x.district},'district')+
+(bad?'<div class="san sar2">Watch: '+E(bad.district)+' has '+bad.returned+' of '+bad.orders+' orders returned ('+pc(bad.returned,bad.orders)+'%).</div>':'')+
+(unk?'<div class="san">'+unk.orders+' order'+(unk.orders===1?' has':'s have')+' no district written, so returns there cannot be traced to a place.</div>':''));
+var pj2=d.payments||[];
+h+=sect('Payment type',pj2.map(function(x){return row(String(x.method).toUpperCase(),N(x.orders)+' orders \u00B7 '+T(x.revenue),null,0)}).join(''));
+var hr=d.hours||[],wd=d.weekdays||[],hs=hr.map(function(v,i){return[v,i]}).sort(function(a,b){return b[0]-a[0]}).filter(function(x){return x[0]>0}).slice(0,3),
+dn=['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'],wi=wd.indexOf(Math.max.apply(null,wd.concat([0])));
+h+='<div class="sx">'+sect('Busy times','<div class="sat">By hour of day</div>'+hbars(hr,hr.map(function(_,i){return hl(i)}))+
+'<div class="sal"><span>12 AM</span><span>6 AM</span><span>12 PM</span><span>6 PM</span><span>11 PM</span></div>'+
+'<div class="sat" style="margin-top:12px">By weekday</div>'+hbars(wd,dn)+'<div class="sal">'+['Sun','Mon','Tue','Wed','Thu','Fri','Sat'].map(function(x){return '<span>'+x+'</span>'}).join('')+'</div>'+
+'<div class="san">'+(hs.length?'Most orders come at '+hs.map(function(x){return hl(x[1])}).join(', ')+'. ':'')+(Math.max.apply(null,wd.concat([0]))>0?'Busiest day: '+dn[wi]+'.':'')+' Good times to have someone on chat.</div>')+'</div>';
+return h+aiBtn()}
+function aiBtn(){return '<div class="sx"><button class="rs-btn" data-go="soon:Reports & Insights" style="width:100%">\u2733 AI Insights - analyse my sales</button></div>'}
+function msg(t,retry){box.innerHTML='<div class="rs-card p sx">'+E(t)+(retry?'<div style="margin-top:10px"><button class="rs-btn small" data-retry="1">Try again</button></div>':'')+'</div>'}
+async function biz(){if(BIZ)return BIZ;var s=await sb.auth.getSession(),u=s.data.session&&s.data.session.user;if(!u)return null;
+var m=await sb.from('business_members').select('business_id').eq('user_id',u.id).limit(1);return m.data&&m.data.length?m.data[0].business_id:null}
+async function load(force){
+if(!sb){msg('Not signed in yet. Open Settings & Data to sign in.');return}
+var my=++SA.tok,sp=span(),key=rng()+'|'+sp.f.getTime(),ver=window.__dataVer||0;
+if(!force&&SA.ok&&SA.ok.k===key&&SA.ok.v===ver&&Date.now()-SA.ok.t<60000){box.innerHTML=SA.ok.h;return}
+if(!SA.ok||SA.ok.k!==key)msg('Loading\u2026');
+try{var b=await biz();if(!b)throw new Error('No business found for this sign-in');
+var a={p_business:b,p_from:sp.f.toISOString(),p_to:sp.t.toISOString()},adm=!!(window.isAdmin&&window.isAdmin()),
+pp=adm?Promise.resolve(sb.rpc('umb_dashboard_overview',Object.assign({p_category:null,p_district:null},a))).then(function(x){return x.error?null:x.data},function(){return null}):Promise.resolve(null);
+var r=await sb.rpc('umb_sales_analytics',a);if(my!==SA.tok)return;if(r.error)throw r.error;
+var pr=await pp;if(my!==SA.tok)return;
+var hh=render(r.data||{},pr,sp);box.innerHTML=hh;SA.ok={k:key,v:ver,t:Date.now(),h:hh}}
+catch(e){if(my===SA.tok)msg('Could not load Sales Analytics: '+((e&&e.message)||e),true)}}
+box.addEventListener('click',function(e){var t=e.target,c=t.closest('[data-sg]');
+if(c){var g=c.dataset.sg,ob=document.querySelector('#ovr button[data-g="'+g+'"]');SA.g=g;if(ob)ob.click();load(true);return}
+var r=t.closest('[data-dw]');if(r&&window.openDw){var o={kind:r.dataset.dw,key:r.dataset.key||null,title:r.dataset.title||''};if(r.dataset.mode)o.mode=r.dataset.mode;window.openDw(o);return}
+if(t.closest('[data-stock]')){tab('dash');setTimeout(function(){var x=$('#xs');if(x)x.scrollIntoView({behavior:'smooth',block:'start'})},350);return}
+if(t.closest('[data-retry]'))load(true)});
+var _co=crmOpen;crmOpen=function(s){if(s==='analytics')return;_co(s)};
+var _ts=tab;tab=function(t){_ts(t);var on=String(t)==='crm:analytics';box.style.display=on?'':'none';fr.style.display=on?'none':'';
+if(on){var pt=$('#pt');if(pt)pt.textContent='Sales Analytics';load(false)}};
+})(); 
 })();
 </script>
 </body>
