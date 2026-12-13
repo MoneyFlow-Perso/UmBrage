@@ -1639,6 +1639,9 @@ css.textContent=[
 '.dwc{display:inline-block;font-size:10px;padding:3px 8px;border-radius:999px;border:1px solid var(--line);color:var(--muted)}',
 '.dwc.ok{color:#19f39b;border-color:#19f39b66}.dwc.wn{color:#fbbf24;border-color:#fbbf2466}',
 '.dwn{font-size:13px;color:var(--muted);line-height:1.5;padding:6px 2px}',
+'.dwo .a a{border:1px solid var(--green);color:var(--green);padding:8px 14px;border-radius:10px;font-size:12px;text-decoration:none}',
+'.dwchip{border:1px solid var(--line);background:none;color:var(--muted);border-radius:999px;padding:7px 12px;font-size:12px;cursor:pointer}',
+'.dwchip.on{color:var(--green);border-color:var(--green);background:#19f39b1a}',
 '#ovk .rs-card,.ovl div,.ovb>div,.ova div,#ovs1,#ovs2,#ovs3{cursor:pointer}',
 '#ovk .rs-card{transition:transform .2s,border-color .2s}',
 '#ovk .rs-card:hover{transform:translateY(-2px);border-color:#19f39b66}'
@@ -1791,33 +1794,109 @@ h+='<div class="dwg">'+tile('Without receipt',s.count)+tile('Value',tk(s.sales))
 h+=note('Open the order in the Orders tab and tap Receipt to create and share it.')}
 else{
 h+='<div class="dwg">'+tile('Orders',s.count)+tile('Sales',tk(s.sales))+tile('Profit',tk(s.profit))+tile('Delivery charges',tk(s.delivery))+'</div>'}
-DW.rest=lst.slice(10).map(function(x){return row(x,lmode)});
-h+=sec('ORDERS')+(lst.length?lst.slice(0,10).map(function(x){return row(x,lmode)}).join(''):'<div class="dwn">No orders match this.</div>');
-if(DW.rest.length)h+='<button class="rs-btn" data-more="1" style="width:100%;flex:none">See more ('+DW.rest.length+')</button>';
+var own_=['sales','orders','collected','tocollect','aov','profit','realprofit','ai'].indexOf(k)>-1;
+if(!own_){DW.rest=[];h+=sec('ORDERS')+dwPage(lst.map(function(x){return row(x,lmode)}),'No orders match this.')}
 if(s.count>list.length)h+='<div class="dwn">Charts and lists use the latest '+list.length+' of '+s.count+' orders; the tiles at the top cover all '+s.count+'.</div>';
 $('#dwb').innerHTML=h}
+/* ===== Pop-ups: each sales card has its own list (10 rows, then See more) ===== */
+function dwRow(title,right,sub,acts){return '<div class="dwo"><div class="r"><b>'+title+'</b><b>'+right+'</b></div>'+(sub?'<div class="m">'+sub+'</div>':'')+(acts?'<div class="a">'+acts+'</div>':'')+'</div>'}
+function dwActs(x){var a='';if(window.isAdmin&&window.isAdmin()&&x.phone)a+='<a href="tel:'+esc(String(x.phone).replace(/[^0-9+]/g,''))+'">Call</a>';
+if(x.conversation_id)a+='<button data-chat="'+esc(x.conversation_id)+'">Open chat</button>';return a}
+function dwPage(rows,empty){DW.rest=rows.slice(10);return (rows.length?rows.slice(0,10).join(''):'<div class="dwn">'+empty+'</div>')+(DW.rest.length?'<button class="rs-btn" data-more="1" style="width:100%;flex:none">See more ('+DW.rest.length+')</button>':'')}
+/* views: [[chip name, rows]] ; the first one opens */
+function dwViews(views){DW.views=views;
+return (views.length>1?'<div style="display:flex;gap:6px;flex-wrap:wrap">'+views.map(function(v,i){return '<button class="dwchip'+(i?'':' on')+'" data-chip="'+i+'">'+esc(v[0])+' \u00B7 '+v[1].length+'</button>'}).join('')+'</div>':'')+
+'<div id="dwl" style="display:grid;gap:12px">'+dwPage(views[0][1],'Nothing here.')+'</div>'}
+function dwName(x){return esc(x.customer||'Customer')}
+function dwSub(x){return esc(x.order_no||'Order')+' \u00B7 '+when(x.at)}
+/* phone and courier cost are not in the pop-up data, so read them from the orders */
+async function dwExtra(list){var nos=list.map(function(x){return x.order_no}).filter(Boolean).slice(0,300);if(!nos.length)return false;
+var r=await sb.from('umb_orders').select('order_no,phone,courier_cost,conversation_id').eq('business_id',await biz()).in('order_no',nos);if(r.error)return false;
+var m={};(r.data||[]).forEach(function(q){m[q.order_no]=q});
+list.forEach(function(x){var q=m[x.order_no];if(q){x.phone=q.phone;x.cc=q.courier_cost;x.known=true;if(!x.conversation_id)x.conversation_id=q.conversation_id}});return true}
+async function dwCard(k,list,s,o,my){
+var tot=function(x){return Number(x.total)||0},sorted=function(f){return list.slice().sort(f)};
+var oldest=sorted(function(a,b){return new Date(a.at)-new Date(b.at)}),t='',html='';
+if(k==='tocollect'||k==='profit'){await dwExtra(list);if(my!==DW.tok)return null}
+if(k==='sales'){var m={};list.forEach(function(x){var seen={};(x.items||[]).forEach(function(i){var p=m[i.name]=m[i.name]||{n:i.name,q:0,o:0};p.q+=Number(i.qty)||0;if(!seen[i.name]){seen[i.name]=1;p.o++}})});
+t='WHAT MADE THESE SALES';html=dwViews([['Products',Object.keys(m).map(function(a){return m[a]}).sort(function(a,b){return b.q-a.q}).map(function(p){return dwRow(esc(p.n),p.q+' pcs','In '+p.o+' order'+(p.o===1?'':'s'))})]])}
+else if(k==='orders'){t='ORDERS';var f=function(n,fn){return[n,list.filter(fn).map(function(x){return row(x,'')})]};
+html=dwViews([f('All',function(){return true}),f('Draft',function(x){return x.status==='draft'}),f('Confirmed',function(x){return x.status==='confirmed'}),f('Unpaid',function(x){return x.paid!=='paid'})])}
+else if(k==='collected'){t='MONEY RECEIVED';var got=function(x){return x.paid==='paid'?tot(x):Math.min(Number(x.advance)||0,tot(x))};
+var cr=function(x){return dwRow(dwName(x),tk(got(x)),esc(String(x.payment||'Not recorded').toUpperCase())+' \u00B7 '+(x.paid==='paid'?'paid in full':'advance only')+' \u00B7 '+dwSub(x))};
+var ms={};list.forEach(function(x){ms[x.payment||'Not recorded']=1});
+html=dwViews([['All',list.map(cr)]].concat(Object.keys(ms).map(function(p){return[p.toUpperCase(),list.filter(function(x){return(x.payment||'Not recorded')===p}).map(cr)]})))}
+else if(k==='tocollect'){var own=function(x){return Math.max(tot(x)-(Number(x.advance)||0),0)};t='WHO OWES \u00B7 OLDEST FIRST';
+var or=function(x){var d=days(x);return dwRow(dwName(x),tk(own(x)),'Waiting '+d+' day'+(d===1?'':'s')+' \u00B7 '+(x.dstat==='delivered'?'delivered':x.dstat==='shipped'?'on the way':'not shipped')+' \u00B7 '+esc(x.order_no||''),dwActs(x))};
+html=dwViews([['All',oldest.map(or)],['Delivered',oldest.filter(function(x){return x.dstat==='delivered'}).map(or)]])}
+else if(k==='aov'){t='ORDER SIZE \u00B7 LARGEST FIRST';var big=sorted(function(a,b){return tot(b)-tot(a)}),avg=s.count>0?s.sales/s.count:0;
+var ar=function(x){var n=units(x.items||[]);return dwRow(dwName(x),tk(x.total),n+' piece'+(n===1?'':'s')+' \u00B7 '+dwSub(x))};
+html=dwViews([['All',big.map(ar)],['Above average',big.filter(function(x){return tot(x)>=avg}).map(ar)],['Below average',big.filter(function(x){return tot(x)<avg}).map(ar)]])}
+else if(k==='profit'){var miss=list.filter(function(x){return x.known&&x.cc==null&&x.status==='confirmed'});
+if(miss.length)html+=sec('ADD COURIER COST ('+miss.length+')')+miss.slice(0,10).map(function(x){return dwRow(dwName(x),tk(x.total),dwSub(x),'<input type="number" min="0" inputmode="decimal" placeholder="Courier \u09F3" style="width:120px;padding:7px;border-radius:10px;border:1px solid var(--line);background:none;color:inherit"><button data-cc="'+esc(x.order_no)+'">Save</button>')}).join('')+(miss.length>10?note('Save these, then reopen for the rest.'):'');
+var pct=function(x){return tot(x)>0?(Number(x.profit)||0)/tot(x):0};
+html+=sec('LOWEST MARGIN FIRST')+dwViews([['All',sorted(function(a,b){return pct(a)-pct(b)}).map(function(x){return dwRow(dwName(x),tk(x.profit),'Margin '+Math.round(pct(x)*100)+'% on '+tk(x.total)+' \u00B7 '+esc(x.order_no||''))})]])}
+else if(k==='realprofit'){var all=((window.OVD||{}).kpi||{}).profit,got2=(((window.OVD||{}).money||{}).profit||{}).realized;
+if(all!=null&&got2!=null&&Number(all)>Number(got2))html+=note('Profit card shows '+tk(all)+', collected profit is '+tk(got2)+'. Difference: <b>'+tk(all-got2)+'</b>.','#fbbf24');
+var c={};list.forEach(function(x){var q=c[x.customer||'Customer']=c[x.customer||'Customer']||{n:x.customer||'Customer',p:0,o:0};q.p+=Number(x.profit)||0;q.o++});
+t='PROFIT COLLECTED BY CUSTOMER';html+=dwViews([['Customers',Object.keys(c).map(function(a){return c[a]}).sort(function(a,b){return b.p-a.p}).map(function(q){return dwRow(esc(q.n),tk(q.p),q.o+' paid order'+(q.o===1?'':'s'))})]])}
+else if(k==='ai'){var b=await biz(),p=sp(),m1=await sb.from('umb_messages').select('conversation_id').eq('business_id',b).eq('direction','out').eq('ai_generated',true).in('status',['sent','delivered','read']).gte('created_at',p.from.toISOString()).lt('created_at',p.to.toISOString()).limit(1000);
+if(my!==DW.tok)return null;var ids={};((m1&&m1.data)||[]).forEach(function(x){ids[x.conversation_id]=1});var all2=Object.keys(ids);
+if(m1&&m1.error)html+=note('Could not load the chats: '+esc(m1.error.message),'#fb7185');
+else{if(all2.length){var od=await sb.from('umb_orders').select('conversation_id').eq('business_id',b).neq('status','cancelled').in('conversation_id',all2.slice(0,300));if(my!==DW.tok)return null;
+if(od.error){return sec('AI CHATS')+note('Could not check orders: '+esc(od.error.message),'#fb7185')}(od.data||[]).forEach(function(x){delete ids[x.conversation_id]})}
+var ch=convs.filter(function(c2){return ids[c2.id]}).map(function(c2){var last=c2.msgs.filter(function(q){return q.r==='c'}).pop();return dwRow(esc(c2.name),esc(c2.stage||''),last?esc(String(last.t).slice(0,70)):'','<button data-chat="'+esc(c2.id)+'">Open chat</button>')});
+html+=sec('AI REPLIED, NO ORDER YET')+dwViews([['Chats',ch]])}
+return html}
+else return undefined;
+return sec(t||'')+html}
+async function dwRefunds(o,my){var b=await biz(),p=sp(),cols='id,order_no,customer_name,phone,conversation_id,refund_amount,refunded_at,returned_at,return_reason,created_at';
+var R=await Promise.all([sb.from('umb_orders').select(cols).eq('business_id',b).eq('refund_status','due').order('created_at').limit(500),
+sb.from('umb_orders').select(cols).eq('business_id',b).eq('refund_status','done').gte('refunded_at',p.from.toISOString()).lt('refunded_at',p.to.toISOString()).order('refunded_at',{ascending:false}).limit(500)]);
+if(my!==DW.tok)return;var bad=R[0].error||R[1].error;if(bad)throw bad;
+var due=R[0].data||[],done=R[1].data||[],add=function(a){return a.reduce(function(n,x){return n+(Number(x.refund_amount)||0)},0)};
+var since=function(x){return Math.max(0,Math.floor((Date.now()-new Date(x.returned_at||x.created_at).getTime())/864e5))};
+var wait=due.reduce(function(n,x){return Math.max(n,since(x))},0);
+$('#dwsub').textContent='Due: any date \u00B7 Refunded: '+ptxt();
+var dr=function(x){var d=since(x);return dwRow(esc(x.customer_name||'Customer'),tk(x.refund_amount),esc(x.order_no)+' \u00B7 '+(x.return_reason?esc(x.return_reason)+' \u00B7 ':'')+d+' day'+(d===1?'':'s')+' waiting','<button data-refund="'+esc(x.id)+'" data-no="'+esc(x.order_no)+'" data-amt="'+esc(x.refund_amount)+'">Mark refunded</button>'+dwActs(x))};
+var dn=function(x){return dwRow(esc(x.customer_name||'Customer'),tk(x.refund_amount),esc(x.order_no)+' \u00B7 refunded '+(x.refunded_at?when(x.refunded_at):''))};
+$('#dwb').innerHTML='<div class="dwg">'+tile('Due now',tk(add(due)))+tile('Orders waiting',due.length)+tile('Refunded',tk(add(done)))+tile('Longest wait',wait+' day'+(wait===1?'':'s'))+'</div>'+dwViews([['Due',due.map(dr)],['Refunded',done.map(dn)]])}
+async function dwClick(e){var t=e.target,m=t.closest('[data-more]');
+if(m){m.insertAdjacentHTML('beforebegin',DW.rest.splice(0,10).join(''));if(DW.rest.length)m.textContent='See more ('+DW.rest.length+')';else m.remove();return}
+var c=t.closest('[data-chip]');if(c){[].forEach.call($('#dwb').querySelectorAll('[data-chip]'),function(x){x.classList.toggle('on',x===c)});$('#dwl').innerHTML=dwPage(DW.views[Number(c.dataset.chip)][1],'Nothing here.');return}
+var cc=t.closest('[data-cc]');if(cc){var inp=cc.parentNode.querySelector('input'),v=inp.value;if(v===''||!(Number(v)>=0)){alert('Please type the courier cost');return}
+cc.disabled=true;var u=await sb.from('umb_orders').update({courier_cost:Number(v)}).eq('business_id',await biz()).eq('order_no',cc.dataset.cc).select('id');
+if(u.error||!u.data||!u.data.length){cc.disabled=false;err(u.error||new Error('Courier cost not saved (no permission?)'));return}
+cc.textContent='Saved';inp.disabled=true;var on=document.querySelector('#ovr button.on');if(on)on.click();return}
+var rf=t.closest('[data-refund]');if(rf){var val=prompt('Refund amount for '+rf.dataset.no+' (\u09F3):',rf.dataset.amt);if(val===null)return;
+var a=Number(val);if(val===''||!(a>=0)){alert('Please type a number');return}
+rf.disabled=true;var r=await sb.from('umb_orders').update({refund_status:'done',refund_amount:a,refunded_at:new Date().toISOString()}).eq('id',rf.dataset.refund).eq('refund_status','due').select('id');
+if(r.error||!r.data||!r.data.length){rf.disabled=false;err(r.error||new Error('Refund not saved (no permission, or nothing is due now).'));return}
+var on2=document.querySelector('#ovr button.on');if(on2)on2.click();openDw({kind:'refunds',title:'Refunds'});return}
+var ch=t.closest('[data-chat]');if(ch)openChat(ch.dataset.chat)}
 async function openDw(o){var my=++DW.tok;
 $('#dwt').textContent=o.title;$('#dwsub').textContent=ptxt();show(true);
 if(o.note){$('#dwb').innerHTML='<div class="dwn">'+esc(o.note)+'</div>';return}
 $('#dwb').innerHTML='<div class="dwn">Loading\u2026</div>';
-try{var b=await biz();if(!b)throw new Error('No business found for this sign-in');
+try{if(o.kind==='refunds'){await dwRefunds(o,my);return}
+var b=await biz();if(!b)throw new Error('No business found for this sign-in');
 var s=sp(),r=await sb.rpc('umb_dashboard_orders',{p_business:b,p_from:s.from.toISOString(),p_to:s.to.toISOString(),
 p_kind:o.kind,p_key:o.key||null,p_category:$('#ovc').value||null,p_district:$('#ovd').value||null});
-if(my!==DW.tok)return;if(r.error)throw r.error;body(r.data,o)}
+if(my!==DW.tok)return;if(r.error)throw r.error;body(r.data,o);
+var own=await dwCard(o.mode||o.kind,(r.data.orders||[]),r.data.summary||{},o,my);if(my!==DW.tok||own==null)return;
+var g=$('#dwb').querySelector('.dwg');if(g)g.insertAdjacentHTML('afterend',own);else $('#dwb').insertAdjacentHTML('afterbegin',own)}
 catch(e){if(my===DW.tok)$('#dwb').innerHTML='<div class="dwn" style="color:#fb7185">Could not load the details: '+
 esc((e&&e.message)||e)+'</div>'}}
   window.openDw=openDw;
 $('#dwx').addEventListener('click',function(){show(false)});
 $('#dws').addEventListener('click',function(){show(false)});
 document.addEventListener('keydown',function(e){if(e.key==='Escape')show(false)});
-$('#dwb').addEventListener('click',function(e){var m=e.target.closest('[data-more]');
-if(m){m.insertAdjacentHTML('beforebegin',DW.rest.splice(0,10).join(''));if(DW.rest.length)m.textContent='See more ('+DW.rest.length+')';else m.remove();return}
-var b=e.target.closest('[data-chat]');if(b)openChat(b.dataset.chat)});
+$('#dwb').addEventListener('click',function(e){dwClick(e).catch(function(x){err(x)})});
 function idx(box,e){var c=e.target;while(c&&c.parentNode!==box)c=c.parentNode;
 return c?Array.prototype.indexOf.call(box.children,c):-1}
 $('#ovk').addEventListener('click',function(e){var i=idx(this,e);if(i<0)return;
 var c=this.children[i],l=((c.querySelector('.rs-sub')||{}).textContent||'').trim();
-var m={'TOTAL SALES':{kind:'all',mode:'sales',title:'Total sales'},'ORDERS':{kind:'all',mode:'orders',title:'Orders'},
+var m={'REFUNDS':{kind:'refunds',title:'Refunds'},'TOTAL SALES':{kind:'all',mode:'sales',title:'Total sales'},'ORDERS':{kind:'all',mode:'orders',title:'Orders'},
 'AVG ORDER VALUE':{kind:'all',title:'Average order value',mode:'aov'},'PROFIT':{kind:'all',title:'Profit',mode:'profit'},
 'AI DRAFT CONVERSION':{kind:'ai',title:'AI-assisted orders'},'COLLECTED':{kind:'collected',mode:'collected',title:'Collected'},
 'STILL TO COLLECT':{kind:'tocollect',mode:'tocollect',title:'Still to collect'},'REAL PROFIT':{kind:'realprofit',mode:'realprofit',title:'Real profit'}}[l];
