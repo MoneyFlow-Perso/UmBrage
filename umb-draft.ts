@@ -613,7 +613,7 @@ function qtyIn(text: string): number | null {
         const nx = toks[i + 1] ?? '';
         if (/^\d{1,3}$/.test(tk) && UNIT_RE.test(nx)) q = Number(tk);
         else if (/^\d{1,3}(ta|ti|pcs|pc|pis)$/.test(tk)) q = Number(tk.replace(/\D+$/, ''));
-        else if (NUMWORDS[tk] !== undefined && (UNIT_RE.test(nx) || /^(ekta|duita|tinta|charta|pachta)$/.test(tk))) q = NUMWORDS[tk];
+        else if (NUMWORDS[tk] !== undefined && (UNIT_RE.test(nx) || /^(ekta|duita|tinta|charta|pachta|একটা|একটি|দুইটা|দুটি|দুটো|তিনটা|তিনটি|চারটা|চারটি|পাঁচটা|পাঁচটি)$/.test(tk))) q = NUMWORDS[tk];
         else if (/^(\d{1,3})টা$|^(\d{1,3})টি$/.test(tk)) q = Number(tk.replace(/\D+/g, ''));
     });
     const m = /(\d{1,3})\s*(?:টা|টি|পিস)/.exec(toEn(String(text)));
@@ -636,6 +636,17 @@ function orderState(relevant: string[], fresh: string, colours: string[], sizes:
                                     const qByCol = new Map<string, number>();
                                         const inCols = colours.filter((c) => c && V.some((v) => v.color === c && v.ok !== false));
                                             relevant.forEach((m) => {
+    // "na, Grey ta den": a correction of the only line so far replaces it
+    if (/^\s*(na+h?|no|না)(?=[\s,।.!])/i.test(m) && map.size === 1 && !/\baro\b|আরো|আরও|sathe|সাথে|also|\badd\b|\bar\b|আর\s/i.test(m)) {
+      const nc = coloursNamed(m, colours), nz = showSizes ? sizesNamed(m, sizes, priceSet, colours) : [];
+      if (nc.length === 1 || nz.length === 1) {
+        const old = Array.from(map.values())[0];
+        map.clear();
+        add(nc.length === 1 ? nc[0] : old.c, nz.length === 1 ? nz[0] : old.z, qtyIn(m) ?? old.q);
+        return;
+      }
+    }
+    let prevC: string | null = null; // "Grey 30,32": the second size belongs to the same colour
                                                     const qm = qtyIn(m);
                                                             if (qm !== null) qtyTotal = qm;
                                                                     // v4.2: "all colours" / "3 colours er 3 ta" (the number of colours we have): one line per colour, the pieces shared equally
@@ -659,7 +670,11 @@ function orderState(relevant: string[], fresh: string, colours: string[], sizes:
                                                                                                                                                     segs.forEach((seg) => {
                                                                                                                                                                 const cs = colourNeeded || colours.length === 1 ? coloursNamed(seg, colours) : [];
                                                                                                                                                                             const zs = showSizes ? sizesNamed(seg, sizes, priceSet, colours) : [];
-                                                                                                                                                                                        const q = shareEach !== null && coloursNamed(seg, colours).length === 1 ? shareEach : (splitAsk && coloursNamed(seg, colours).length === 1 ? 1 : qtyIn(seg));
+                                                                                                                                                                                        let q = shareEach !== null && coloursNamed(seg, colours).length === 1 ? shareEach : (splitAsk && coloursNamed(seg, colours).length === 1 ? 1 : qtyIn(seg));
+                                                                                                                                                                                        const lead = /^\s*([1-9])\s+(?=[A-Za-z\u0980-\u09FF])/.exec(toEn(seg)); // "3 white T-shirts"
+                                                                                                                                                                                        if (q === null && lead && cs.length === 1 && !zs.includes(lead[1])) q = Number(lead[1]);
+                                                                                                                                                                                        if (!cs.length && zs.length === 1 && !lastC && prevC && /^(\d{1,2}|x{0,3}[sl]|m)$/i.test(toEn(seg))) { add(prevC, zs[0], q ?? 1); return; }
+                                                                                                                                                                                        if (cs.length === 1 && zs.length === 1) prevC = cs[0];
                                                                                                                                                                                                     if (cs.length === 1 && zs.length === 1) { add(cs[0], zs[0], q ?? 1); lastC = null; }
                                                                                                                                                                                                                 else if (cs.length === 1 && !zs.length) { if (lastC && sizeNeeded && lastC !== cs[0]) partialCols.push(lastC); /* v10: a colour named earlier in the same message and still waiting for its size is not forgotten when the next colour comes */ lastC = cs[0]; lastQ = q; qByCol.set(cs[0], q ?? 1); if (!sizeNeeded) add(cs[0], '', q ?? 1); }
                                                                                                                                                                                                                             else if (!cs.length && zs.length === 1 && lastC) { add(lastC, zs[0], q ?? lastQ ?? 1); lastC = null; }
@@ -1109,7 +1124,17 @@ const holdStock = () => J({ text: '', language: cBn ? 'bn' : 'en', intent: 'stoc
                                                                                                                                                return payFx(addGreeting(L('ধন্যবাদ! অনুগ্রহ করে ট্রানজেকশন আইডি, অথবা যে নম্বর থেকে পাঠিয়েছেন তার শেষ ৩-৪ সংখ্যা, বা পেমেন্টের স্ক্রিনশট পাঠিয়ে দিন।', 'Thank you! Please send the transaction ID, or the last 3-4 digits of the number you paid from, or a screenshot of the payment.')), 'payask');
                                                                                                                                                }
                                                                                                                                                } 
-                                                                                                                                                            if (BRAIN && !mediaOnly) {
+                                                                                                                                                            // cancel / "where is my order": never "which product?", and never claim anything was cancelled
+  const exK = mediaOnly ? 'none' : unExisting(fresh);
+  if ((exK === 'cancel' && /cancel|cancle|cencel|batil|বাতিল|order|oder|অর্ডার/i.test(fresh)) || (exK === 'status' && /order|oder|অর্ডার|parcel|পার্সেল/i.test(fresh))) {
+    return J({ text: addGreeting(L('ধন্যবাদ! আপনার অর্ডারের বিষয়টি আমাদের টিম দেখে আপনাকে জানাবে।', 'Thank you! Our team will check your order and get back to you.')), language: cBn ? 'bn' : 'en', intent: 'order', needs_human: true, reason: 'other', model: 'rules', left: t.data, script_ok: true, fixes: ['existing_order'], session: sess });
+  }
+  // a phone number that cannot be a mobile number (e.g. 028...): ask, do not stay silent
+  const nums = mediaOnly ? [] : (toEn(fresh).match(/(?<![\w+])\+?(?:88)?0[\d-]{8,13}(?!\w)/g) ?? []);
+  if (nums.length && !PHONE_RE.test(toEn(fresh)) && !PAY_RE.test(fresh) && !/trx|txn|transaction|account|একাউন্ট/i.test(fresh)) {
+    return J({ text: addGreeting(L('ফোন নম্বরটি আরেকবার দেখে দিবেন? মোবাইল নম্বর 01 দিয়ে শুরু হয় এবং ১১ সংখ্যার হয়।', 'Could you check the phone number? A mobile number starts with 01 and has 11 digits.')), language: cBn ? 'bn' : 'en', intent: 'order', needs_human: false, reason: null, model: 'rules', left: t.data, script_ok: true, fixes: ['bad_phone'], session: sess });
+  }
+  if (BRAIN && !mediaOnly) {
                                                                                                                                                                             const stay = (fx: string, reason: string) => J({ text: 'x', language: cBn ? 'bn' : 'en', intent: 'general', needs_human: true, reason, model: 'rules', left: t.data, script_ok: true, fixes: [fx], session: sess });
 const ADV = /advance|অ্যাডভান্স|এডভান্স|অগ্রিম|আগাম|\bagam\b/i;
 const isPay = PAY_RE.test(fresh) || ADV.test(fresh);
@@ -1637,7 +1662,7 @@ if (what4) { const stkL = Object.entries(byCol).filter(([c, a]) => a.length && (
                         let ph = pmx ? toEn(pmx[0]).replace(/\D/g, '') : '';
                         if (ph.startsWith('88')) ph = ph.slice(2);
                         if (/^1[3-9]\d{8}$/.test(ph)) ph = '0' + ph;
-                        const addrMsg = usersT.slice().reverse().find((u) => !/[?？]|\bkoto\b|কত|deliver|ডেলিভারি|charge|চার্জ/i.test(u) && (ADDR_RE.test(u) || (PHONE_RE.test(toEn(u)) && (tokensOf(u).length >= 7 || u.split(/\n|,/).filter((x) => /[A-Za-z\u0980-\u09FF]/.test(x)).length >= 2)))) ?? '';
+                        const addrMsg = usersT.slice().reverse().find((u) => !/[?？]|\bkoto\b|কত|deliver|ডেলিভারি|charge|চার্জ/i.test(u) && (ADDR_RE.test(u) || (PHONE_RE.test(toEn(u)) && (tokensOf(u).length >= 7 || (tokensOf(u).length >= 4 && /dhaka|ঢাকা|mirpur|মিরপুর|uttara|উত্তরা|dhanmondi|savar|সাভার|dhamrai|ধামরাই|gazipur|chattogram|chittagong|sylhet|khulna|rajshahi|barisal|barishal|rangpur|mymensingh|comilla|cumilla/i.test(u)) || u.split(/\n|,/).filter((x) => /[A-Za-z\u0980-\u09FF]/.test(x)).length >= 2)))) ?? '';
                         const addrTxt = stripPhone(addrMsg).replace(/\s*[,;\n]\s*/g, ', ').replace(/(,\s*){2,}/g, ', ').replace(/\s+/g, ' ').replace(/^[,\s]+|[,\s]+$/g, '').trim();
                                                    // v8.4: the customer's own name, typed in the same message as the phone (name / phone / address on separate lines, "Name: ...", or "Name, phone, address"). Only when it clearly looks like a name; otherwise empty and the profile name stays.
                         let custName = '';

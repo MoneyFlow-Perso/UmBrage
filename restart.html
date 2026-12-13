@@ -781,6 +781,7 @@ function chatFill(c,P){
  var cm=(c.msgs||[]).filter(function(m){return m.r==='c'&&m.t}).slice(-15),SZ={},CL={},i,j;
  P.forEach(function(p){p.v.forEach(function(v){if(v.z)SZ[v.z.toLowerCase()]=1;if(v.c)CL[v.c.toLowerCase()]=1})});
  var pi=-1,pl=-1,L=null;
+var nw=cm;for(i=cm.length-1;i>0;i--){var tx=cm[i].t.toLowerCase();if(P.some(function(p){return p.name&&tx.indexOf(p.name.toLowerCase())>=0})&&/hobe|nibo|nebo|nite|lagbe|chai|\bache\b|\base\b|available|want|need|আছে|নিব|নেব|লাগবে|চাই|হবে/.test(tx)){nw=cm.slice(i);break}}
  for(i=cm.length-1;i>=0&&pi<0;i--){var ls=nd(cm[i].t).split(/\r?\n/);
   for(j=0;j<ls.length;j++){var s=ls[j].replace(/[\s-]/g,''),m=s.match(/(?:\+?88)?(01[3-9]\d{8})/);
    if(m&&/\d{10}/.test(s)){pi=i;pl=j;out.phone=m[1];L=ls;break}}}
@@ -798,7 +799,7 @@ function chatFill(c,P){
    ad.push(t)});
   if(ad.length){out.address=ad.join(', ');out.district=distIn(out.address)||distFz(out.address)}
   if(nm)out.name=nm}
- for(i=cm.length-1;i>=0&&!out.pay;i--){var lo=cm[i].t.toLowerCase();
+ for(i=nw.length-1;i>=0&&!out.pay;i--){var lo=nw[i].t.toLowerCase();
   if(/bkash|বিকাশ/.test(lo))out.pay='bkash';else if(/nagad|নগদ/.test(lo))out.pay='nagad';else if(/rocket|রকেট/.test(lo))out.pay='rocket';
   else if(/cash on delivery|\bcod\b|ক্যাশ অন/.test(lo))out.pay='cod'}
  var all=(c.msgs||[]).filter(function(m){return m.t}).slice(-30),found=[];
@@ -806,7 +807,7 @@ function chatFill(c,P){
   P.forEach(function(p,k){var n=p.name.toLowerCase();if((n&&low.indexOf(n)>=0)||(p.code&&low.indexOf(String(p.code).toLowerCase())>=0))hit.push(k)});
   if(!hit.length){P.forEach(function(p,k){if(p.name.toLowerCase().split(/\s+/).some(function(w){return w.length>=4&&low.indexOf(w)>=0}))hit.push(k)});if(hit.length!==1)hit=[]}
   if(hit.length&&(all[i].r==='c'||hit.length===1))found=hit.slice(0,3)}
- var ord=[];if(pi>=0)ord.push(cm[pi]);for(i=cm.length-1;i>=0;i--)if(i!==pi)ord.push(cm[i]);
+ var ord=[];if(pi>=0&&nw.indexOf(cm[pi])>=0)ord.push(cm[pi]);for(i=nw.length-1;i>=0;i--)if(nw[i]!==cm[pi])ord.push(nw[i]);
  var qty=1;
  for(i=0;i<ord.length;i++){var q=nd(ord[i].t).match(/(\d{1,2})\s*(pcs?|pieces?|ta\b|টা|টি)/i);if(q){qty=parseInt(q[1],10);break}}
  found.forEach(function(k){var p=P[k];
