@@ -4870,14 +4870,14 @@ function mk(){
  var f=$i('crmf');if(!f||!f.parentNode)return null;
  C=document.createElement('div');C.id='cmcard';C.className='rs-card p';C.style.cssText='display:none;margin:0 0 12px';
  f.parentNode.insertBefore(C,f);
- C.addEventListener('click',function(e){var t=e.target.closest&&e.target.closest('[data-cm]');if(t&&t.getAttribute('data-cm')==='save')save()});
+ C.addEventListener('click',function(e){var t=e.target.closest&&e.target.closest('[data-cm]');if(!t)return;var a=t.getAttribute('data-cm');if(a==='tog'){C.cmOpen=!C.cmOpen;draw()}else if(a==='save')save()});
  return C}
 function draw(){
  if(!adm()){if(C){C.remove();C=null}return}
  var c=mk();if(!c)return;
- var h='<span class="rs-sub" style="display:block">ORDER CONFIRMED MESSAGE</span><b style="font-size:16px;color:'+(ON===false?'#fbbf24':'#19f39b')+'">'+(ERR?'Could not load':(!loaded?'Checking...':(ON?'ON':'OFF')))+'</b>';
- if(loaded&&!ERR)h+='<div class="sch">When staff tap Confirm order on an order that came from a WhatsApp chat, the customer gets the order summary (items, delivery, total, payment) by itself. No AI call.</div><div class="scr"><input type="checkbox" id="cm_on"'+(ON?' checked':'')+'><label for="cm_on"><b>Send it when an order is confirmed</b></label></div><div style="margin-top:12px"><button type="button" class="pri" data-cm="save">Save</button></div><div id="cmm" class="sch" style="margin-top:8px"></div>';
- else if(ERR)h+='<div class="sch" style="color:#fb7185;margin-top:8px">'+String(ERR).replace(/</g,'&lt;')+'</div>';
+ var op=!!c.cmOpen,h='<button type="button" data-cm="tog" style="all:unset;display:flex;width:100%;align-items:center;justify-content:space-between;gap:10px;cursor:pointer"><span><span class="rs-sub" style="display:block">ORDER CONFIRMED MESSAGE</span><b style="font-size:16px;color:'+(ON===false?'#fbbf24':'#19f39b')+'">'+(ERR?'Could not load':(!loaded?'Checking...':(ON?'ON':'OFF')))+'</b></span><span style="color:var(--muted);font-size:12px">'+(op?'Close \u25B2':'Open \u25BC')+'</span></button>';
+ if(op&&loaded&&!ERR)h+='<div class="sch">When staff tap Confirm order on an order that came from a WhatsApp chat, the customer gets the order summary (items, delivery, total, payment) by itself. No AI call.</div><div class="scr"><input type="checkbox" id="cm_on"'+(ON?' checked':'')+'><label for="cm_on"><b>Send it when an order is confirmed</b></label></div><div style="margin-top:12px"><button type="button" class="pri" data-cm="save">Save</button></div><div id="cmm" class="sch" style="margin-top:8px"></div>';
+ else if(op&&ERR)h+='<div class="sch" style="color:#fb7185;margin-top:8px">'+String(ERR).replace(/</g,'&lt;')+'</div>';
  c.innerHTML=h}
 async function look(){
  if(!ok()||!adm())return;
@@ -5230,10 +5230,10 @@ function mk(){
  if(C&&document.body.contains(C))return C;
  var f=document.getElementById('crmf');if(!f||!f.parentNode)return null;
  C=document.createElement('div');C.id='adcard';C.className='rs-card p';C.style.cssText='margin:0 0 12px;transform:none';
- C.innerHTML='<b data-ad="open" style="display:block;cursor:pointer">ADS ▸</b><div style="display:none"></div>';
+ C.innerHTML='<button type="button" data-ad="open" style="all:unset;display:flex;width:100%;align-items:center;justify-content:space-between;gap:10px;cursor:pointer"><span><span class="rs-sub" style="display:block">ADS</span><b style="font-size:16px;color:#19f39b">Chats and orders from ads</b></span><span data-arrow style="color:var(--muted);font-size:12px">Open \u25BC</span></button><div style="display:none"></div>';
  f.parentNode.insertBefore(C,f);
- C.addEventListener('click',function(e){var a=e.target.getAttribute('data-ad');
-  if(a==='open'){open=!open;e.target.textContent=open?'ADS ▾':'ADS ▸';C.lastChild.style.display=open?'':'none';if(open)load()}
+ C.addEventListener('click',function(e){var t=e.target.closest('[data-ad]'),a=t&&t.getAttribute('data-ad');
+  if(a==='open'){open=!open;C.querySelector('[data-arrow]').textContent=open?'Close \u25B2':'Open \u25BC';C.lastChild.style.display=open?'':'none';if(open)load()}
   if(a==='add')save(C.querySelector('[data-id]').value.trim(),C.querySelector('[data-new]').value)});
  C.addEventListener('change',function(e){var id=e.target.getAttribute('data-src');if(id)save(id,e.target.value)});
  return C}
@@ -5712,6 +5712,8 @@ var _co=crmOpen;crmOpen=function(s){if(s==='overview')return;_co(s)};
 var _ts=tab;tab=function(t){_ts(t);var on=String(t)==='crm:overview';box.style.display=on?'':'none';
 if(on){fr.style.display='none';var pt=$('#pt');if(pt)pt.textContent='CRM Overview';CR.n=10;load()}else if(String(t)!=='crm:analytics')fr.style.display=''};
 })();
+/* Automation Center: the old demo page under the cards is hidden */
+(function(){var _ts=tab;tab=function(t){var x=_ts.apply(this,arguments),f=$('#crmf');if(f&&String(t)==='crm:automation')f.style.display='none';return x}})();
 })();
 </script>
 </body>
