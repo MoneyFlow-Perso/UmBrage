@@ -790,6 +790,7 @@ var nw=cm;for(i=cm.length-1;i>0;i--){var tx=cm[i].t.toLowerCase();if(P.some(func
   if(s2===out.phone)cand.splice(pl,1);
   else{var r=pline.replace(/\+?\s*\d[\d\s-]{8,}\d/,'').replace(/(\b(amar|my)\s+)?(\b(phone|mobile|mob|number|nmbr|no|ph)\b\.?|ফোন|মোবাইল|নাম্বার)\s*[:,\-]?/ig,'').replace(/^[\s,:\-]+|[\s,:\-]+$/g,'');
    if(r.length>1)cand[pl]=r;else cand.splice(pl,1)}}
+if(cand&&!cand.length)for(i=pi-1;i>=0&&i>=pi-3;i--){if(/\d{10}/.test(nd(cm[i].t).replace(/[ -]/g,''))&&distIn(cm[i].t)){cand=nd(cm[i].t).split(/\r?\n/).filter(function(x){return!/\d{10}/.test(x.replace(/[\s-]/g,''))});pl=cand.length;break}}
  else{for(i=cm.length-1;i>=0;i--){var t0=nd(cm[i].t);if(addrRe.test(t0)||distIn(t0)){cand=t0.split(/\r?\n/);break}}}
  if(cand){var ad=[],nm=null;
   cand.forEach(function(x,k){var t=x.trim();if(!t)return;var lw=t.toLowerCase().replace(/^size\s*[:\-]?\s*/,''),ws=lw.split(/[\s,\/]+/).filter(Boolean);
@@ -813,7 +814,8 @@ var nw=cm;for(i=cm.length-1;i>0;i--){var tx=cm[i].t.toLowerCase();if(P.some(func
  found.forEach(function(k){var p=P[k];
   function pick(f){for(var a=0;a<ord.length;a++){var got=[];nd(ord[a].t).toLowerCase().split(/[\s,\/]+/).forEach(function(w){if(w&&got.indexOf(w)<0&&p.v.some(function(v){return(v[f]||'').toLowerCase()===w}))got.push(w)});if(got.length)return got}return[]}
   var szs=pick('z'),cls=pick('c'),cb=[];
-  if(found.length===1&&cls.length>1)cls.forEach(function(cl,n){cb.push([szs.length>1?(szs[n]||szs[0]):(szs[0]||''),cl])});
+var pr=[];for(var b=0;b<ord.length;b++){var cl='',got=[],odd=false,has=false;nd(ord[b].t).toLowerCase().split(/[\s,\/]+/).forEach(function(w){if(!w)return;if(p.v.some(function(v){return(v.c||'').toLowerCase()===w})){cl=w;has=true}else if(p.v.some(function(v){return(v.z||'').toLowerCase()===w})){if(cl)got.push([w,cl]);else odd=true}});if(has){if(!odd&&got.length>cls.length)pr=got;break}}
+  if(found.length===1&&pr.length)cb=pr;else if(found.length===1&&cls.length>1)cls.forEach(function(cl,n){cb.push([szs.length>1?(szs[n]||szs[0]):(szs[0]||''),cl])});
   else if(found.length===1&&szs.length>1)szs.forEach(function(sz){cb.push([sz,cls[0]||''])});
   else cb.push([szs[0]||'',cls[0]||'']);
   cb.forEach(function(x){var vi=-1;p.v.forEach(function(v,n){if(vi<0&&(!x[0]||(v.z||'').toLowerCase()===x[0])&&(!x[1]||(v.c||'').toLowerCase()===x[1]))vi=n});

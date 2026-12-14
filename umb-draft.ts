@@ -111,12 +111,14 @@ if (fx.includes('stock_hold')) return mk('HANDOVER', '', null, 'the customer kee
                                                                                                                                                                                                                                                             if (fx.includes('handover')) // third price push: polite exit, silent flag
                                                                                                                                                                                                                                                                     return mk('OK', B.greet(bn ? EXIT_T.bn : EXIT_T.en), null, 'third price push - polite exit, check the chat', true, 'discount');
 if (fx.some((x) => x === 'leaving' || x === 'oos_template' || x === 'order_check' || x === 'payinfo' || x === 'payask' || x === 'payproof')) return mk('OK', o.text, null, fx.includes('oos_template') ? 'wanted colour/size is sold out' : fx.includes('payask') ? 'customer says he paid - asked for transaction ID / screenshot' : fx.includes('payproof') ? 'payment proof received - check it, then press Confirm order' : null, !!o.needs_human, o.reason ?? null);
-                                                                                                                                                                                                                                                                            if (fx.includes('empty') || !String(o.text).trim()) return handover('the AI gave no answer', 'other');
+                                                                                                                                                                                                                                                                            if (fx.includes('existing_order')) return mk('OK', o.text, null, 'asks about or wants to cancel an existing order - please check', true, 'other');
+if (fx.includes('empty') || !String(o.text).trim()) return handover('the AI gave no answer', 'other');
                                                                                                                                                                                                                                                                                 const reason = String(o.reason ?? '');
                                                                                                                                                                                                                                                                                     if (reason === 'complaint') return handover('complaint or refund', 'complaint');
                                                                                                                                                                                                                                                                                         if (reason === 'language_unclear') return handover('language not clear', 'language_unclear');
                                                                                                                                                                                                                                                                                             // fact guard: a reply that fails is never given out
                                                                                                                                                                                                                                                                                                 const text = String(o.text);
+if (claimsDone(text)) return handover('reply claimed an order was confirmed or cancelled - please check', 'unknown_detail');
                                                                                                                                                                                                                                                                                                     const fail: string[] = [];
                                                                                                                                                                                                                                                                                                         if (fx.includes('price_flagged')) fail.push('price');
                                                                                                                                                                                                                                                                                                             if (fx.includes('size_flagged')) fail.push('size');
@@ -721,6 +723,28 @@ function orderState(relevant: string[], fresh: string, colours: string[], sizes:
                                                                                                                                                                                                                                                                                                                                                                                                                                                 const allOk = lines.every(inStock);
                                                                                                                                                                                                                                                                                                                                                                                                                                                     return { lines, qty: qtyTotal, total: Math.max(sumQ, 0), need, allOk };
                                                                                                                                                                                                                                                                                                                                                                                                                                                     }
+// Districts outside Dhaka (used to work out the delivery charge).
+const DISTS = 'bagerhat bandarban barguna barishal barisal bhola bogura bogra brahmanbaria chandpur chapainawabganj chattogram chittagong chuadanga comilla cumilla coxsbazar cox gaibandha gazipur gopalganj habiganj jamalpur jashore jessore jhalokathi jhenaidah joypurhat khagrachari khulna kishoreganj kurigram kushtia lakshmipur lalmonirhat madaripur magura manikganj meherpur moulvibazar munshiganj mymensingh naogaon narail narayanganj narsingdi natore netrokona nilphamari noakhali pabna panchagarh patuakhali pirojpur rajbari rajshahi rangamati rangpur satkhira shariatpur sherpur sirajganj sunamganj sylhet tangail thakurgaon dinajpur faridpur feni';
+// Where the customer is, from his latest message that names a place: 'Dhaka', 'Outside' or '' (not said). Questions are skipped.
+function areaOf(msgs: { role: string; content: string }[]): string {
+  const us = msgs.filter((x) => x.role === 'user').map((x) => String(x.content)).reverse();
+  for (const u of us) {
+    if (/[?？]|\bkoto\b|কত/i.test(u)) continue;
+    if (/outside\s+(of\s+)?dhaka|dhaka\s*r?\s*(er\s+)?bah?ire|ঢাকার\s*বাইরে/i.test(u)) return 'Outside';
+    if (/dhaka|ঢাকা|dhanmondi|mirpur|uttara|gulshan|banani|mohammadpur|motijheel|badda|rampura|khilgaon|jatrabari|savar|dhamrai|keraniganj|ধানমন্ডি|মিরপুর|উত্তরা|গুলশান|বনানী|মোহাম্মদপুর|মতিঝিল|বাড্ডা|রামপুরা|সাভার|ধামরাই/i.test(u)) return 'Dhaka';
+    if (DISTS.split(' ').some((d) => new RegExp('\\b' + d + '\\b', 'i').test(u))) return 'Outside';
+  }
+  return '';
+}
+// A reply must never say an order IS confirmed or cancelled: only staff can do that.
+function claimsDone(t: string): boolean {
+  return String(t).split(/[।.!?\n]+/).some((x) => {
+    if (/\b(once|after|when|until|before|if)\b|হলে|পরে|আগে/i.test(x)) return false;
+    return /(কনফার্ম|বাতিল|ক্যান্সেল|ক্যানসেল)\s*(করা\s*)?(হ(\u09DF|\u09AF\u09BC)েছে|হলো|করে\s*(দিয়েছি|দিয়েছি|দিলাম|দেওয়া|দেওয়া)|করেছি|করলাম)/.test(x)
+      || /\border\b[^,]{0,40}\b(has been|is|was)\s+(now\s+)?(confirmed|cancell?ed|placed)\b/i.test(x)
+      || /\b(i|we)(['’]ve| have)?\s+(confirmed|cancell?ed|placed)\b/i.test(x);
+  });
+}
 // Delivery text from Settings. "Bangla --- English" works like the holding reply; a plain English line is turned into Bangla when it can be done safely.
 function deliveryLine(raw: string, bn: boolean): string {
     const parts = String(raw ?? '').split(/\n-{3,}\n|\s-{3,}\s/);
@@ -1608,13 +1632,15 @@ if (what4) { const stkL = Object.entries(byCol).filter(([c, a]) => a.length && (
                         const freeNow = !!(ofr && ((ofr.fd > 0 && total >= ofr.fd) || (ofr.fdMin > 0 && gross >= ofr.fdMin)));
                         const discNow = ofr && ofr.bp > 0 && ofr.bd > 0 && total >= ofr.bp ? ofr.bd : 0;
                         const won = freeNow || discNow > 0;
-                        const dl = !freeNow && st.data?.delivery ? deliveryLine(String(st.data.delivery), cBn) : '';
+                        const area = areaOf(msgs);
+                        const dc = area === 'Dhaka' ? 60 : 120;
+                        const dl = !freeNow && !area && st.data?.delivery ? deliveryLine(String(st.data.delivery), cBn) : '';
                         let ol = ofr && !won ? offerText(ofr, !cBn) : '';
                         if (ol && !ASKED_OFFER.test(fresh) && msgs.some((x) => x.role === 'assistant' && x.content.includes(ol))) ol = '';
                         const net = Math.max(0, gross - discNow);
                         const wonBits = [freeNow ? L('ডেলিভারি চার্জ ফ্রি', 'free delivery') : '', discNow ? L('মোট দামে ' + toBn(discNow) + ' টাকা ছাড়', discNow + ' taka off the total') : ''].filter(Boolean);
                         const wl = won ? L('আপনার অর্ডারে আমাদের অফার প্রযোজ্য: ' + wonBits.join(' এবং ') + '।', 'Your order gets our offer: ' + wonBits.join(' and ') + '.') : '';
-                        const tl = won && price ? L('সব মিলিয়ে ' + toBn(net) + ' টাকা' + (freeNow ? '' : ' (ডেলিভারি চার্জ আলাদা)') + '।', 'Total to pay: ' + net + ' taka' + (freeNow ? '' : ' plus delivery') + '.') : '';
+                        const tl = !price ? '' : area && !freeNow ? L('সব মিলিয়ে ' + toBn(net + dc) + ' টাকা (ডেলিভারি চার্জ ' + toBn(dc) + ' টাকা সহ)।', 'Total to pay: ' + (net + dc) + ' taka (including ' + dc + ' taka delivery).') : won ? L('সব মিলিয়ে ' + toBn(net) + ' টাকা' + (freeNow ? '' : ' (ডেলিভারি চার্জ আলাদা)') + '।', 'Total to pay: ' + net + ' taka' + (freeNow ? '' : ' plus delivery') + '.') : '';
                         // v8.0: payment line from Payment accounts (COD / advance / accounts), no AI
                         let pl = '';
                         try {
@@ -1629,8 +1655,8 @@ if (what4) { const stkL = Object.entries(byCol).filter(([c, a]) => a.length && (
                         if (!freeNow) {
                         const dh = Number(pi.advance_dhaka) || 0, out = Number(pi.advance_outside) || 0;
                         const bits: string[] = [];
-                        if (dh > 0) bits.push(L(`ঢাকার ভেতরে ${toBn(dh)} টাকা`, `${dh} taka inside Dhaka`));
-                        if (out > 0) bits.push(L(`ঢাকার বাইরে ${toBn(out)} টাকা`, `${out} taka outside Dhaka`));
+                        if (dh > 0 && area !== 'Outside') bits.push(L(`ঢাকার ভেতরে ${toBn(dh)} টাকা`, `${dh} taka inside Dhaka`));
+                        if (out > 0 && area !== 'Dhaka') bits.push(L(`ঢাকার বাইরে ${toBn(out)} টাকা`, `${out} taka outside Dhaka`));
                         if (bits.length) adv = L('অর্ডার কনফার্ম করতে আগে শুধু ডেলিভারি চার্জ পেমেন্ট করতে হবে: ', 'To confirm the order, only the delivery charge is paid first: ') + bits.join(', ');
                         }
                         } else if ((Number(pi.advance_amount) || 0) > 0) {
@@ -1674,7 +1700,6 @@ if (what4) { const stkL = Object.entries(byCol).filter(([c, a]) => a.length && (
                         const nOk = nCand.length >= 2 && nCand.length <= 40 && !/[\d@:?？]/.test(nCand) && !ADDR_RE.test(nCand) && nCand.split(/\s+/).length <= 4 && /[A-Za-z\u0980-\u09FF]/.test(nCand);
                         if (nOk) custName = nCand.replace(/\s+/g, ' ');
                         } 
-                        const DISTS = 'bagerhat bandarban barguna barishal barisal bhola bogura bogra brahmanbaria chandpur chapainawabganj chattogram chittagong chuadanga comilla cumilla coxsbazar cox gaibandha gazipur gopalganj habiganj jamalpur jashore jessore jhalokathi jhenaidah joypurhat khagrachari khulna kishoreganj kurigram kushtia lakshmipur lalmonirhat madaripur magura manikganj meherpur moulvibazar munshiganj mymensingh naogaon narail narayanganj narsingdi natore netrokona nilphamari noakhali pabna panchagarh patuakhali pirojpur rajbari rajshahi rangamati rangpur satkhira shariatpur sherpur sirajganj sunamganj sylhet tangail thakurgaon dinajpur faridpur feni';
                         const oth = DISTS.split(' ').find((d) => new RegExp('\\b' + d + '\\b', 'i').test(addrTxt)) ?? '';
                         const dist = /dhaka|ঢাকা|dhanmondi|mirpur|uttara|gulshan|banani|mohammadpur|motijheel|badda|rampura|khilgaon|jatrabari|savar|dhamrai|keraniganj|ধানমন্ডি|মিরপুর|উত্তরা|গুলশান|বনানী|মোহাম্মদপুর|মতিঝিল|বাড্ডা|রামপুরা|সাভার|ধামরাই/i.test(addrTxt) ? 'Dhaka' : oth ? oth.charAt(0).toUpperCase() + oth.slice(1) : '';
                         const pidD = String(sprod?.product_id ?? '');
@@ -1991,7 +2016,8 @@ if (retryable.includes(r.status) && backupModel !== mainModel && (await takeMore
                 const keep = String(o.text).split(/(?<=[।.!?])\s+|\n+/).filter((x: string) => !/ডেলিভারি চার্জ|ডেলিভারি সময়|delivery charge|delivery time/i.test(x));
                 if (keep.length) o.text = keep.join(' ').trim();
             }
-            const dl = !freeDel && st.data?.delivery ? deliveryLine(String(st.data.delivery), cBn) : '';
+            const area = areaOf(msgs);
+            const dl = !freeDel && st.data?.delivery ? (area ? L('ডেলিভারি চার্জ ' + toBn(area === 'Dhaka' ? 60 : 120) + ' টাকা।', 'Delivery charge: ' + (area === 'Dhaka' ? 60 : 120) + ' taka.') : deliveryLine(String(st.data.delivery), cBn)) : '';
             const hasDel = /ডেলিভারি|delivery/i.test(String(o.text));
             if (dl && !hasDel && !assistantSaid(dl)) {
                 // at order time always; in the first reply only when Settings says so
