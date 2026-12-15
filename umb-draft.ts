@@ -1861,7 +1861,8 @@ if (what4) { const stkL = Object.entries(byCol).filter(([c, a]) => a.length && (
                         }
                     }
                 }
-                if (text4 && !prevA.some((pv) => similar(pv, text4))) {
+                // v10.1: a repeat only counts when the earlier reply is about the same product (an earlier Jacket order summary no longer blocks a Hoodie one)
+                if (text4 && !prevA.some((pv) => similar(pv, text4) && pv.includes(pn))) {
                     return J({ text: addGreeting(text4), language: cBn ? 'bn' : 'en', intent: 'order', needs_human: false, reason: null, model: 'rules', left: t.data, script_ok: true,fixes: orderDraft ? ['order_check', 'order_draft'] : ['order_check'], order_draft: orderDraft, session: sess });
                 }
 const miss9: string[] = (sess.missing_for_order ?? []).filter((x: string) => x === 'phone number' || x === 'address');
