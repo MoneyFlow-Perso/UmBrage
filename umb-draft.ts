@@ -111,7 +111,8 @@ if (fx.includes('stock_hold')) return mk('HANDOVER', '', null, 'the customer kee
                                                                                                                                                                                                                                                             if (fx.includes('handover')) // third price push: polite exit, silent flag
                                                                                                                                                                                                                                                                     return mk('OK', B.greet(bn ? EXIT_T.bn : EXIT_T.en), null, 'third price push - polite exit, check the chat', true, 'discount');
 if (fx.some((x) => x === 'leaving' || x === 'oos_template' || x === 'order_check' || x === 'payinfo' || x === 'payask' || x === 'payproof')) return mk('OK', o.text, null, fx.includes('oos_template') ? 'wanted colour/size is sold out' : fx.includes('payask') ? 'customer says he paid - asked for transaction ID / screenshot' : fx.includes('payproof') ? 'payment proof received - check it, then press Confirm order' : null, !!o.needs_human, o.reason ?? null);
-                                                                                                                                                                                                                                                                            if (fx.includes('existing_order')) return mk('OK', o.text, null, 'asks about or wants to cancel an existing order - please check', true, 'other');
+                                                                                                                                                                                                                                                                            if (fx.includes('code_more')) return mk('OK', o.text, null, o.staff_note ?? '', !!o.needs_human, 'other');
+if (fx.includes('existing_order')) return mk('OK', o.text, null, 'asks about or wants to cancel an existing order - please check', true, 'other');
 if (fx.includes('empty') || !String(o.text).trim()) return handover('the AI gave no answer', 'other');
                                                                                                                                                                                                                                                                                 const reason = String(o.reason ?? '');
                                                                                                                                                                                                                                                                                     if (reason === 'complaint') return handover('complaint or refund', 'complaint');
@@ -498,6 +499,12 @@ function buildSession(msgs: { role: string; content: string }[], prods: any[], v
     const relUsers: string[] = [];
     const VP = prod ? V.filter((v) => v.pid === prod.product_id) : [];
     const colours = uniq(VP.map((v) => v.color));
+// "Grey 34 ta den": 34 is one of the sizes, not 34 pieces
+users.forEach((u, i) => {
+  const e = toEn(u);
+  const n = e.replace(/\b(\d{2})\s*(?:ta|টা|টি)(?![a-z\u0980-\u09FF])/gi, (m: string, d: string) => (Number(d) >= 20 && VP.some((v) => sizeNorm(v.size) === sizeNorm(d)) ? d + ' size' : m));
+  if (n !== e) users[i] = n;
+});
     const sizes = uniq(VP.map((v) => v.size)).sort(sizeCmp);
     if (prod) {
         // colour and size: the newest customer message that names one. Messages from before the product was named count only until a message names ANOTHER product.
@@ -574,7 +581,15 @@ function buildSession(msgs: { role: string; content: string }[], prods: any[], v
     S.price_objections = users.filter((u) => OBJ_RE.test(u)).length;
     const allU = users.join('\n');
     const yesOrder = msgs.some((m, i) => i > 0 && m.role === 'user' && msgs[i - 1].role === 'assistant' && CONFIRM_Q.test(msgs[i - 1].content) && !CONFIRM_NOT.test(msgs[i - 1].content) && YES_RE.test(yesWords(m.content)));
-        const wants = (ORDER_RE.test(allU) || yesOrder || HOBE_ORD(users[users.length - 1] ?? '')) && !NO_ORDER_RE.test(users[users.length - 1] ?? '') && unExisting(users[users.length - 1] ?? '') === 'none';
+        const askedUs = msgs.some((m) => m.role === 'assistant' && /কোন\s*(কালার|সাইজ)|কালার ও সাইজ|কয়টি|which (colour|color|size)|how many/i.test(m.content));
+const picked = users.some((u) => {
+  if (/[?？]|\b(ache|ase|dam|daam|price|koto|available|stock|chobi|photo|picture|pic)\b|আছে|দাম|কত|ছবি|lagbe\s*na|nibo\s*na|লাগবে না/i.test(u)) return false;
+  const nc = coloursNamed(u, colours).length, nz = sizesNamed(u, sizes, priceSet, colours).length;
+  if (!nc && !nz) return false;
+  if (/\b(den|dien|din|dao|lagbe|chai|pathan|pathaben|diben)\b|দেন|দিন|দিবেন|লাগবে|চাই|পাঠান/i.test(u)) return true;
+  return askedUs && (nc > 1 || nz > 1 || (nc > 0 && nz > 0 && (qtyIn(u) !== null || /please|pls/i.test(u))));
+});
+const wants = (ORDER_RE.test(allU) || yesOrder || picked || HOBE_ORD(users[users.length - 1] ?? '')) && !NO_ORDER_RE.test(users[users.length - 1] ?? '') && unExisting(users[users.length - 1] ?? '') === 'none';
     S.wants_to_order = wants;
     if (wants) {
         const miss: string[] = [];
@@ -595,7 +610,7 @@ function buildSession(msgs: { role: string; content: string }[], prods: any[], v
         if (!users.some((u) => PHONE_RE.test(toEn(u))))
             miss.push('phone number');
         // an address is a statement (not a question about delivery) with a place word, or a message with a phone number and several words
-        const addr = users.some((u) => !/[?？]|\bkoto\b|কত|deliver|ডেলিভারি|charge|চার্জ/i.test(u) && (ADDR_RE.test(u) || (PHONE_RE.test(toEn(u)) && (tokensOf(u).length >= 7 || u.split(/\n|,/).filter((x) => /[A-Za-z\u0980-\u09FF]/.test(x)).length >= 2))));
+        const addr = users.some((u) => !/[?？]|\bkoto\b|কত|deliver|ডেলিভারি|charge|চার্জ/i.test(u) && (ADDR_RE.test(u) || (PHONE_RE.test(toEn(u)) && (tokensOf(u).length >= 7 || u.split(/\n|,/).filter((x) => /[A-Za-z\u0980-\u09FF]/.test(x)).length >= 2)) || (PHONE_RE.test(toEn(u)) && tokensOf(u).length >= 4 && !!areaOf([{ role: 'user', content: u }]))));
         if (!addr)
             miss.push('address');
         S.missing_for_order = miss;
@@ -706,7 +721,14 @@ function orderState(relevant: string[], fresh: string, colours: string[], sizes:
                                                                                                                                                                                                                                                                                                                                                         // colour named earlier without a size, and now covered by a line: not partial any more
                                                                                                                                                                                                                                                                                                                                                             const open = uniq(partialCols.concat(colsMentioned)).filter((c) => !lines.some((l) => l.c === c));
                                                                                                                                                                                                                                                                                                                                                                 if (lines.length === 1 && qtyTotal && qtyTotal > lines[0].q && SAME_RE.test(fresh)) lines[0].q = qtyTotal;
-                                                                                                                                                                                                                                                                                                                                                                    const sumQ = lines.reduce((a, l) => a + l.q, 0);
+                                                                                                                                                                                                                                                                                                                                                                    if (lines.length === 1) {
+  const t9 = toEn(String(fresh));
+  const chg = /(\d{1,2})\s*(?:ta|ti|টা|টি|pcs?|pieces?)?\s*(?:nibo|nebo|den|dien|নিবো|নেব|দিন)(?![a-z])[^0-9]*\d{1,2}\s*(?:ta|টা|টি)?\s*(?:na\b|না)/i.exec(t9)
+    || /^\s*(\d{1,2})\s*(?:ta|টা|টি)\s*(?:koren|korben|korun|করেন|করবেন|করুন)/i.exec(t9);
+  if (chg) { lines[0].q = Number(chg[1]); qtyTotal = Number(chg[1]); }
+  else if (qtyTotal && qtyTotal > lines[0].q && relevant.some((m) => /,\s*\d{1,2}\s*(?:pieces?|pcs|pis|ta|ti|টা|টি|পিস)\s*(?:please|pls)?\s*[.!]?\s*$/i.test(toEn(m)))) lines[0].q = qtyTotal;
+}
+const sumQ = lines.reduce((a, l) => a + l.q, 0);
                                                                                                                                                                                                                                                                                                                                                                         const need: string[] = [];
                                                                                                                                                                                                                                                                                                                                                                             if (!lines.length) {
                                                                                                                                                                                                                                                                                                                                                                                     if (open.length) need.push('size_for:' + open.join('|'));
@@ -1282,7 +1304,92 @@ if (isPay) return stay('pre:payment', 'other');
                 return J({ text: ho, language: cBn ? 'bn' : 'en', intent: 'discount', needs_human: true, reason: 'discount', model: 'rules', left: t.data, script_ok: true, fixes: ['handover'] });
             }
                 // 2a) v5.1: a plain delivery question (charge / days): the answer is built here from Settings > Delivery (the text the team wrote), never by the AI.
-                    if (sess && st.data?.delivery && !sess.wants_to_order && !OBJ.test(fresh) && !counter && tokensOf(fresh).length <= 8
+                    // ---- questions answered in code (no AI) ----
+if (BRAIN && !/^\s*(\[[^\]]+\]\s*)+$/.test(fresh)) {
+  const say = (text: string, intent: string, flag = false, note = '') => (prevA.some((pv) => pv.includes(text)) ? null
+    : J({ text: addGreeting(text), language: cBn ? 'bn' : 'en', intent, needs_human: flag, reason: flag ? 'other' : null, staff_note: note, model: 'rules', left: t.data, script_ok: true, fixes: ['code_more'], session: sess }));
+  const custAll = msgs.filter((x) => x.role === 'user').map((x) => x.content).join('\n').toLowerCase();
+  const dlTxt = st.data?.delivery ? deliveryLine(String(st.data.delivery), cBn) : '';
+  const asksHave = /\b(ache|ase|achhe|available|stock|hobe|hbe)\b|do\s+you\s+(have|sell)|have\s+you|আছে|হবে|স্টকে/i.test(fresh);
+  let r9: any = null;
+  if (/^\s*(?:(?:vai|bhai|apu|sir|ভাই|আপু)\s+)?(?:achen|acen|আছেন)(?:\s+(?:vai|bhai|apu|sir|ভাই|আপু))?\s*[?？]*\s*$/i.test(fresh))
+    r9 = say(L('জি, আছি। বলুন, কীভাবে সাহায্য করতে পারি?', 'Yes, we are here. How can we help?'), 'general');
+  // free delivery
+  if (!r9 && offerSet && /free|ফ্রি/i.test(fresh) && /deliver|ডেলিভারি|charge|চার্জ/i.test(fresh)) {
+    const list = (sprod ? [sprod] : prods).map((p: any) => { const o = offerSet.of(p); return o && (o.fd || o.fdMin) ? offerText(o, !cBn) : ''; });
+    if (list.length && list.every((x: string) => x === list[0])) {
+      const txt = list[0] ? L('জি। ', 'Yes. ') + list[0] : L('দুঃখিত, ডেলিভারি ফ্রি নয়। ', 'Sorry, delivery is not free. ') + dlTxt;
+      r9 = say(txt.trim(), 'delivery');
+    }
+  }
+  // how long does delivery take
+  if (!r9 && dlTxt && sess?.choice_status !== 'out_of_stock' && !/restock|abar|আবার|stock|স্টক/i.test(fresh)
+    && /koto\s*din|din\s*lag|(kobe|kokhon)\s*(pabo|pawa|paoa|asbe)|how\s+(long|many days)|when\s+(will|can)\s+i\s+(get|receive)|কত\s*দিন|কবে\s*(পাব|আসবে)|কখন\s*(পাব|আসবে)/i.test(fresh))
+    r9 = say(L('জি, ', 'Sure. ') + dlTxt, 'delivery');
+  // total
+  if (!r9 && sprod && /\btotal\b|মোট\s*(কত|দাম|টাকা)|sob\s*mili|সব\s*মিলি/i.test(fresh)) {
+    const price = Number(sprod.price) || 0;
+    const lines: any[] = (sess as any)?._os?.lines ?? [];
+    const pcs = lines.reduce((a: number, l: any) => a + l.q, 0);
+    const area = areaOf(msgs);
+    if (price > 0 && pcs > 0) {
+      const gross = price * pcs;
+      const o = offerSet ? offerSet.of(sprod) : null;
+      if (!(o && o.bd > 0)) {
+        const fr = !!o && o.fd > 0 && pcs >= (o.fdMin || o.fd);
+        const dc = area === 'Dhaka' ? 60 : 120;
+        const head = L(`${sprod.name} ${toBn(pcs)}টি ${toBn(gross)} টাকা`, `${pcs} ${sprod.name}: ${gross} taka`);
+        const txt = fr ? head + L(', ডেলিভারি ফ্রি।', ', delivery is free.')
+          : area ? head + L(`, ডেলিভারি চার্জ ${toBn(dc)} টাকা সহ মোট ${toBn(gross + dc)} টাকা।`, `, total ${gross + dc} taka including ${dc} taka delivery.`)
+          : head + L('। ', '. ') + dlTxt;
+        r9 = say(txt.trim(), 'price');
+      } else {
+        // a price discount applies: the team confirms the exact total
+        r9 = say(L(`${sprod.name} ${toBn(pcs)}টির দাম ${toBn(gross)} টাকা (ছাড় ও ডেলিভারি চার্জ বাদে)। ছাড়সহ মোট হিসাব আমাদের টিম জানিয়ে দিবে।`, `${pcs} ${sprod.name} cost ${gross} taka before the discount and delivery. Our team will confirm the final total.`), 'price', true, 'asked the total - discount applies');
+      }
+    } else if (price > 0)
+      r9 = say((L(`${sprod.name} এর দাম ${toBn(price)} টাকা (প্রতিটি)। কয়টি নিবেন জানালে মোট হিসাব জানিয়ে দিচ্ছি। `, `${sprod.name} costs ${price} taka each. Tell us how many and we will give the total. `) + dlTxt).trim(), 'price');
+  }
+  // a colour or product we do not have
+  if (!r9 && asksHave) {
+    const gm: [RegExp, string][] = [[/t[\s-]?shirts?\b|টি[\s-]?শার্ট/i, 't-shirt'], [/\bshirts?\b|শার্ট/i, 'shirt'], [/\b(panjabi|punjabi)s?\b|পাঞ্জাবি/i, 'panjabi'], [/\b(saree|sari)s?\b|শা(?:\u09DC|\u09A1\u09BC)ি/i, 'saree'],
+      [/\b(shoes?|juta)\b|জুতা/i, 'shoe'], [/\bwatch(es)?\b|ঘড়ি/i, 'watch'], [/\bbags?\b|ব্যাগ/i, 'bag'], [/\bjeans\b|জিন্স/i, 'jeans'], [/\bpolos?\b/i, 'polo'], [/\b(borka|burka)\b|বোরকা/i, 'borka'], [/\bkurt[ai]s?\b|কুর্তি/i, 'kurti'], [/\bsweaters?\b|সোয়েটার/i, 'sweater']];
+    const flat = prods.map((p: any) => String(p.name).toLowerCase().replace(/[\s-]+/g, '')).join('|');
+    const miss = gm.find(([re]) => re.test(fresh));
+    const known = prods.some((p: any) => fresh.toLowerCase().includes(String(p.name).toLowerCase()));
+    if (miss && !known && !flat.includes(miss[1].replace('-', ''))) {
+      const names = prods.slice(0, 6).map((p: any) => String(p.name));
+      r9 = say(L(`দুঃখিত, ${miss[1]} এখন আমাদের কাছে নেই। আমাদের পণ্য: ${joinL(names)}। কোনটি দেখতে চান?`, `Sorry, we do not have ${miss[1]} right now. We have ${joinL(names)}. Which one would you like to see?`), 'stock');
+    } else if (sprod) {
+      const all: string[] = uniq((va.data ?? []).filter((v: any) => v.product_id === sprod.product_id).map((v: any) => String(v.color ?? '')).filter(Boolean));
+      const cw = /\b(red|lal|blue|neel|green|sobuj|yellow|holud|pink|golapi|white|sada|black|kalo|brown|maroon|purple|orange|navy|gr[ae]y|olive|cream|beige)\b|লাল|নীল|সবুজ|হলুদ|গোলাপি|সাদা|কালো/i.exec(fresh);
+      const inC: string[] = sess?.colours_in_stock ?? [];
+      if (cw && all.length && inC.length && coloursNamed(fresh, all).length === 0)
+        r9 = say(L(`দুঃখিত, ${sprod.name} এ ${cw[0]} কালার নেই। কালার: ${joinL(inC)}। কোনটি নিতে চান?`, `Sorry, ${sprod.name} does not come in ${cw[0]}. Colours: ${joinL(inC)}. Which one would you like?`), 'stock');
+    }
+  }
+  // "34 size hobe?"
+  if (!r9 && sprod && sess && !sess.wants_to_order && asksHave && /\bsize\b|সাইজ/i.test(fresh)) {
+    const z = sizesNamed(fresh, sizesOfProd, priceSet, sess.colours_in_stock ?? []);
+    const byC: Record<string, string[]> = sess.sizes_in_stock_by_colour ?? {};
+    const cs = z.length === 1 && coloursNamed(fresh, sess.colours_in_stock ?? []).length === 0 ? Object.keys(byC).filter((c) => c !== '-' && byC[c].some((x) => sizeNorm(x) === sizeNorm(z[0]))) : [];
+    if (cs.length) r9 = say(L(`জি, ${sprod.name} এর ${z[0]} সাইজ ${joinL(cs)} কালারে আছে। ${cs.length > 1 ? 'কোন কালারটি নিতে চান?' : 'অর্ডারটি কনফার্ম করবো?'}`, `Yes, ${sprod.name} size ${z[0]} is available in ${joinL(cs)}. ${cs.length > 1 ? 'Which colour would you like?' : 'Shall I confirm your order?'}`), 'stock');
+  }
+  // both products at once
+  if (!r9 && /\b(dui\s*tai|duitai|dutoi|duto\s*i|both)\b|দুটোই|দুইটাই/i.test(fresh) && /nibo|nebo|নিব|নেব|order|অর্ডার|chai|চাই|lagbe|লাগবে/i.test(fresh)) {
+    const named = prods.filter((p: any) => custAll.includes(String(p.name).toLowerCase())).map((p: any) => String(p.name));
+    if (named.length > 1) r9 = say(L(`জি, ${joinL(named)} - প্রতিটির কোন কালার, সাইজ ও কয়টি নিবেন জানাবেন।`, `Sure. Please tell us the colour, size and quantity for each of ${joinL(named)}.`), 'order', true, 'ordering more than one product');
+  }
+  // how to order
+  if (!r9 && /(kivabe|kibhabe|kemne|kemon\s*kore|কিভাবে|কীভাবে|how).*(order|অর্ডার)|(order|অর্ডার).*(kivabe|kibhabe|kemne|কিভাবে|কীভাবে)/i.test(fresh) && !/status|track|cancel/i.test(fresh))
+    r9 = say(L('অর্ডার করতে পণ্যের নাম, কালার, সাইজ, কয়টি, আপনার নাম, ফোন নম্বর ও সম্পূর্ণ ঠিকানা লিখে পাঠান।', 'To order, please send the product, colour, size, quantity, your name, phone number and full address.'), 'order');
+  // "ji confirm" after the order summary
+  if (!r9 && /^\s*((ji|jee|yes|ha|haa|ok|okay|জি|হ্যাঁ)\s*)?(confirm|কনফার্ম)(\s*(koren|korun|করেন|করুন))?\s*[.!।]*\s*$/i.test(fresh)
+    && prevA.length && /(যাচাই|টিম|verify|team)[^।.]*(কনফার্ম|confirm)/i.test(prevA[prevA.length - 1]))
+    r9 = say(L('ধন্যবাদ! আমাদের টিম অর্ডারটি যাচাই করে আপনাকে জানাবে।', 'Thank you! Our team will check your order and let you know.'), 'order', true, 'customer says confirm - check the order');
+  if (r9) return r9;
+}
+if (sess && st.data?.delivery && !sess.wants_to_order && !OBJ.test(fresh) && !counter && tokensOf(fresh).length <= 8
                         && /deliver|ডেলিভারি|courier|কুরিয়ার|shipping|চার্জ|charge/i.test(fresh)
                             && !/\bdam\b|daam|price|দাম|মূল্য|\brate\b|size|সাইজ|colou?r|কালার|\border\b|অর্ডার|\bas[eh]e?\b|\bache\b|আছে|available|stock|\bcod\b|cash\s*on|payment|advance|free|ফ্রি|discount|ডিসকাউন্ট|ছাড়/i.test(fresh)) {
                                 const dl5 = deliveryLine(String(st.data.delivery), cBn);
@@ -1300,7 +1407,7 @@ if (isPay) return stay('pre:payment', 'other');
                         // 2b) v4.1: a plain price question ("dam koto") with the product known: the answer is built here (price, colours, sizes in stock, offer line), never by the AI.
                                     if (sess && sess.product && !sess.colour && !sess.size && !sess.wants_to_order && !OBJ.test(fresh) && !counter
                                                     && tokensOf(fresh).length <= 6
-                                                                    && /\b(dam|daam|price|rate|koto|kto|mullo)\b|দাম|কত|মূল্য/i.test(fresh)
+                                                                    && /\b(dam|daam|price|rate|koto|kto|mullo|how\s*much)\b|দাম|কত|মূল্য/i.test(fresh)
                                                                                     && !/size|সাইজ|colou?r|কালার|deliver|ডেলিভারি|charge|চার্জ|\border\b|অর্ডার|\bas[eh]e?\b|\bache\b|আছে|available|stock/i.test(fresh)) {
                                                                                                     const pName = String(sess.product.name), pPrice = Number(sess.product.price) || 0;
                                                                                                                     const cols: string[] = sess.colours_in_stock ?? [];
@@ -1326,9 +1433,9 @@ if (isPay) return stay('pre:payment', 'other');
                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     }
                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 }
                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 // 2c) v7.0: short messages answered in code, no AI call: (a) "Jacket ase?" = is it in stock; (b) "nite chai / nibo" when no product is known yet. A bare "ji / hobe / ok" after our confirm question is handled by the session (wants_to_order) and the order block below.
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                const AV_RE = /\b(as[eh]e?|ach?he|available|avail|stock)\b|আছে|স্টকে|\b(hobe|hbe|hoibo|hoy)\s*(naki|ki|kina)\b|হবে\s*(নাকি|কি|কী)|\b(pawa|paoa)\s*(jabe|jay)\b|পাওয়া\s*(যাবে|যায়)/i;
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                const AV_RE = /\bdo\s+you\s+(have|sell)\b|\b(as[eh]e?|ach?he|available|avail|stock)\b|আছে|স্টকে|\b(hobe|hbe|hoibo|hoy)\s*(naki|ki|kina)\b|হবে\s*(নাকি|কি|কী)|\b(pawa|paoa)\s*(jabe|jay)\b|পাওয়া\s*(যাবে|যায়)/i;
                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 const AV_NOT = /\bdam\b|daam|price|দাম|মূল্য|\brate\b|\bkoto\b|\bkto\b|কত|\bsizes?\b|সাইজ|colou?rs?|কালার|deliver|ডেলিভারি|charge|চার্জ|\border\b|অর্ডার|\bcod\b|payment|advance|free|ফ্রি|discount|ডিসকাউন্ট|ছাড়|fabric|quality|material|কাপড়|কোয়ালিটি|\bkobe\b|কবে|\bwhen\b|restock|\bki ki\b|কি কি|collection|কালেকশন|\bother\b|অন্য|আরো|\baro\b|\bkon\b|কোন/i;
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                const AV_FILL = new Set(['ase', 'asey', 'ashe', 'ache', 'achhe', 'achey', 'available', 'avail', 'stock', 'stoke', 'e', 'er', 'ta', 'ti', 'ki', 'kono', 'ei', 'eta', 'etai', 'ota', 'ji', 'vai', 'bhai', 'bro', 'apu', 'sir', 'vaiya', 'is', 'it', 'are', 'do', 'you', 'have', 'in', 'the', 'this', 'a', 'এটা', 'এটি', 'এই', 'টা', 'টি', 'কি', 'কী', 'ভাই', 'আপু', 'স্যার', 'আছে', 'স্টকে', 'এখনো', 'এখন']);
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                const AV_FILL = new Set(['any', 'sell', 'প্যান্ট', 'হুডি', 'জ্যাকেট', 'ট্রাউজার', 'শার্ট', 'পাঞ্জাবি', 'ase', 'asey', 'ashe', 'ache', 'achhe', 'achey', 'available', 'avail', 'stock', 'stoke', 'e', 'er', 'ta', 'ti', 'ki', 'kono', 'ei', 'eta', 'etai', 'ota', 'ji', 'vai', 'bhai', 'bro', 'apu', 'sir', 'vaiya', 'is', 'it', 'are', 'do', 'you', 'have', 'in', 'the', 'this', 'a', 'এটা', 'এটি', 'এই', 'টা', 'টি', 'কি', 'কী', 'ভাই', 'আপু', 'স্যার', 'আছে', 'স্টকে', 'এখনো', 'এখন']);
                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 const avWords = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}\p{M}\s]+/gu, ' ').replace(/\s+/g, ' ').trim().split(' ').filter(Boolean);
                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 // only the product name, its colours and filler words may be in the message: a size, a number or any other word sends it to the AI
                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 const szF = !!sess?.size && sizesNamed(fresh, [String(sess.size)], priceSet, sess?.colours_in_stock ?? []).length > 0;
@@ -1757,6 +1864,13 @@ if (what4) { const stkL = Object.entries(byCol).filter(([c, a]) => a.length && (
                 if (text4 && !prevA.some((pv) => similar(pv, text4))) {
                     return J({ text: addGreeting(text4), language: cBn ? 'bn' : 'en', intent: 'order', needs_human: false, reason: null, model: 'rules', left: t.data, script_ok: true,fixes: orderDraft ? ['order_check', 'order_draft'] : ['order_check'], order_draft: orderDraft, session: sess });
                 }
+const miss9: string[] = (sess.missing_for_order ?? []).filter((x: string) => x === 'phone number' || x === 'address');
+if (text4 && !os.need.length && miss9.length && os.lines.length) {
+  const what9 = miss9.map((x) => (x === 'address' ? L('সম্পূর্ণ ঠিকানা', 'full address') : L('ফোন নম্বর', 'phone number'))).join(L(' ও ', ' and '));
+  const t9 = L('ধন্যবাদ! আপনার অর্ডার: ', 'Thank you! Your order: ') + os.lines.map(lineTxt).join(', ') + L('। এবার আপনার ' + what9 + ' পাঠিয়ে দিন।', '. Now please send your ' + what9 + '.');
+  if (!prevA.some((pv) => pv.includes(t9)))
+    return J({ text: addGreeting(t9), language: cBn ? 'bn' : 'en', intent: 'order', needs_human: false, reason: null, model: 'rules', left: t.data, script_ok: true, fixes: ['code_more'], session: sess });
+}
             }
         }
         // v6.0: product-info cache. A plain one-topic info question (fabric / quality / care / fit / origin / return) about the ONE known product is answered from a saved reply, with no AI call. The first clean AI answer is saved further below (staff-edited rows are never overwritten).
