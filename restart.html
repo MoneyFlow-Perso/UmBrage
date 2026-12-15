@@ -788,12 +788,15 @@ var nw=cm;for(i=cm.length-1;i>0;i--){var tx=cm[i].t.toLowerCase();if(P.some(func
  var cand=null;
  if(pi>=0){cand=L.slice();var pline=cand[pl],s2=pline.replace(/[\s-]/g,'').replace(/^\+?88/,'');
   if(s2===out.phone)cand.splice(pl,1);
-  else{var r=pline.replace(/\+?\s*\d[\d\s-]{8,}\d/,'').replace(/(\b(amar|my)\s+)?(\b(phone|mobile|mob|number|nmbr|no|ph)\b\.?|ফোন|মোবাইল|নাম্বার)\s*[:,\-]?/ig,'').replace(/^[\s,:\-]+|[\s,:\-]+$/g,'');
+    else{var pm0=pline.match(/\+?\s*\d[\d\s-]{8,}\d/),bf=pm0?pline.slice(0,pm0.index):'',af=pm0?pline.slice(pm0.index+pm0[0].length):pline,lab=/(\b(amar|my)\s+)?(\b(phone|mobile|mob|number|nmbr|no|ph)\b\.?|ফোন|মোবাইল|নাম্বার)\s*[:,\-]?/ig,trm=/^[\s,:\-]+|[\s,:\-]+$/g;
+   bf=bf.replace(lab,'').replace(/^(my name is|amar nam|name|nam|নাম)\s*[:\-]?\s+/i,'').replace(trm,'');af=af.replace(lab,'').replace(trm,'');
+   if(bf&&!out.name&&!addrRe.test(bf)&&!distIn(bf)&&bf.split(/\s+/).length<=4&&bf.indexOf(',')<0){out.name=bf;bf=''}
+   var r=[bf,af].filter(Boolean).join(', ');
    if(r.length>1)cand[pl]=r;else cand.splice(pl,1)}}
 if(cand&&!cand.length)for(i=pi-1;i>=0&&i>=pi-3;i--){if(/\d{10}/.test(nd(cm[i].t).replace(/[ -]/g,''))&&distIn(cm[i].t)){cand=nd(cm[i].t).split(/\r?\n/).filter(function(x){return!/\d{10}/.test(x.replace(/[\s-]/g,''))});pl=cand.length;break}}
- else{for(i=cm.length-1;i>=0;i--){var t0=nd(cm[i].t);if(addrRe.test(t0)||distIn(t0)){cand=t0.split(/\r?\n/);break}}}
+ else if(pi<0){for(i=cm.length-1;i>=0;i--){var t0=nd(cm[i].t);if(addrRe.test(t0)||distIn(t0)){cand=t0.split(/\r?\n/);break}}}
  if(cand){var ad=[],nm=null;
-  cand.forEach(function(x,k){var t=x.trim();if(!t)return;var lw=t.toLowerCase().replace(/^size\s*[:\-]?\s*/,''),ws=lw.split(/[\s,\/]+/).filter(Boolean);
+  cand.forEach(function(x,k){var t=x.trim().replace(/^(name|nam|নাম|address|addr|ঠিকানা)\s*[:\-]\s*/i,'');if(!t)return;var lw=t.toLowerCase().replace(/^size\s*[:\-]?\s*/,''),ws=lw.split(/[\s,\/]+/).filter(Boolean);
    if(/bkash|nagad|rocket|বিকাশ|নগদ|রকেট|cash on delivery|\bcod\b/i.test(t)&&!distIn(t))return;
    if(ws.length&&ws.every(function(w){return SZ[w]||CL[w]}))return;
    if(!nm&&pi>=0&&k<pl&&!addrRe.test(t)&&!distIn(t)&&t.split(/\s+/).length<=4&&t.indexOf(',')<0){nm=t;return}
