@@ -589,7 +589,38 @@ const picked = users.some((u) => {
   if (/\b(den|dien|din|dao|lagbe|chai|pathan|pathaben|diben)\b|দেন|দিন|দিবেন|লাগবে|চাই|পাঠান/i.test(u)) return true;
   return askedUs && (nc > 1 || nz > 1 || (nc > 0 && nz > 0 && (qtyIn(u) !== null || /please|pls/i.test(u))));
 });
-const wants = (ORDER_RE.test(allU) || yesOrder || picked || HOBE_ORD(users[users.length - 1] ?? '')) && !NO_ORDER_RE.test(users[users.length - 1] ?? '') && unExisting(users[users.length - 1] ?? '') === 'none';
+// v10.2: a colour / size answer to OUR "which colour / size?" question that completes an in-stock choice is an order pick, like "Grey m den": one message ("Grey m"), two messages ("Grey", then "M") or a colour that has only one size left. It goes straight to the order reply (name, phone, address) and skips "shall I confirm?".
+const ASK_CS = /কোন\s*(কালার|সাইজ)|কালার ও সাইজ|which (colour|color|size)/i;
+const NOT_PICK = /[?？]|\b(ache|ase|dam|daam|price|koto|available|stock|chobi|photo|picture|pic)\b|আছে|দাম|কত|ছবি|lagbe\s*na|nibo\s*na|লাগবে না/i;
+const pickedAns = (() => {
+const uAt: string[] = [], uIx: number[] = [];
+let uj = 0;
+msgs.forEach((m) => { uIx.push(m.role === 'user' ? uj : -1); uAt.push(m.role === 'user' ? (users[uj++] ?? '') : ''); });
+const hasC = colours.some(Boolean), hasZ = sizes.some(Boolean);
+const inS = (c: string, z: string) => VP.some((v: any) => v.color === c && (!z || sizeNorm(v.size) === sizeNorm(z)) && v.ok === true);
+for (let k = 1; k < msgs.length; k++) {
+if (msgs[k].role !== 'user' || msgs[k - 1].role !== 'assistant' || !ASK_CS.test(msgs[k - 1].content)) continue;
+const u = uAt[k];
+if (uIx[k] < prodIdx || NOT_PICK.test(u)) continue;
+const nc0 = coloursNamed(u, colours).length, nz0 = sizesNamed(u, sizes, priceSet, colours).length;
+if ((!nc0 && !nz0) || nc0 > 1 || nz0 > 1) continue;
+const cSet = new Set<string>(), zSet = new Set<string>();
+let kk = k;
+for (;;) {
+coloursNamed(uAt[kk], colours).forEach((c) => cSet.add(c));
+sizesNamed(uAt[kk], sizes, priceSet, colours).forEach((z) => zSet.add(z));
+if (kk < 2 || msgs[kk - 1].role !== 'assistant' || !ASK_CS.test(msgs[kk - 1].content) || msgs[kk - 2].role !== 'user' || uIx[kk - 2] < prodIdx) break;
+kk -= 2;
+}
+if (cSet.size > 1 || zSet.size > 1) continue;
+let cc = [...cSet][0] ?? '', zz = [...zSet][0] ?? '';
+if (hasZ && !zz && cc) { const zs = sizes.filter((z) => z && inS(cc, z)); if (zs.length === 1) zz = zs[0]; }
+if ((hasC && !cc) || (hasZ && !zz)) continue;
+if (inS(hasC ? cc : '', hasZ ? zz : '')) return true;
+}
+return false;
+})();
+const wants = (ORDER_RE.test(allU) || yesOrder || picked || pickedAns || HOBE_ORD(users[users.length - 1] ?? '')) && !NO_ORDER_RE.test(users[users.length - 1] ?? '') && unExisting(users[users.length - 1] ?? '') === 'none';
     S.wants_to_order = wants;
     if (wants) {
         const miss: string[] = [];
@@ -1478,7 +1509,7 @@ if (sess && st.data?.delivery && !sess.wants_to_order && !OBJ.test(fresh) && !co
                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 }
                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 }
                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 if (t7) {
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    { const pr7 = Number(sess.product.price) || 0; if (pr7 > 0 && !msgs.some((x) => x.role === 'assistant' && x.content.includes(String(pr7)))) { const pl7 = L(`দাম ${toBn(pr7)} টাকা।`, `Price is ${pr7} taka.`); const m7 = /^([\s\S]*?[।.]\s)([^।.?]*\?)$/.exec(t7); t7 = m7 ? m7[1] + pl7 + ' ' + m7[2] : t7 + ' ' + pl7; } }
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    { const pr7 = Number(sess.product.price) || 0; if (pr7 > 0 && !msgs.some((x) => x.role === 'assistant' && (x.content.includes(String(pr7)) || x.content.includes(toBn(pr7))))) { const pl7 = L(`দাম ${toBn(pr7)} টাকা।`, `Price is ${pr7} taka.`); const m7 = /^([\s\S]*?[।.]\s)([^।.?]*\?)$/.exec(t7); t7 = m7 ? m7[1] + pl7 + ' ' + m7[2] : t7 + ' ' + pl7; } }
                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 const ofr7 = offerSet ? offerSet.of(sprod) : null;
                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 if (ofr7) {
                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 const ol7 = offerText(ofr7, !cBn);
