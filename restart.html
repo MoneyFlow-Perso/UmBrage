@@ -780,6 +780,13 @@ function chatFill(c,P){
   return res}
  var cm=(c.msgs||[]).filter(function(m){return m.r==='c'&&m.t}).slice(-15),SZ={},CL={},i,j;
  P.forEach(function(p){p.v.forEach(function(v){if(v.z)SZ[v.z.toLowerCase()]=1;if(v.c)CL[v.c.toLowerCase()]=1})});
+/* v50 helpers */
+ var STOPW=/^(ji|jee|jie|hae|haa|ha|hum|hmm|ok|okay|yes|yep|no|na|nai|thanks|thank|you|hi|hello|salam|slm|assalamu|alaikum|assalamualaikum|den|dao|dibo|nibo|nebo|nite|confirm|koren|korun|korben|order|price|dam|koto|ache|ase|lagbe|chai|delivery|charge|stock|size|color|colour|hobe|taka|tk|bkash|nagad|rocket|cod|cash|and|the|ar|please|plz|pls|dhonnobad|ধন্যবাদ|জি|হ্যাঁ|হ্যা|না|ঠিক|আছে)$/i;
+ var PW={};P.forEach(function(p){String(p.name||'').toLowerCase().split(/\s+/).forEach(function(w){if(w.length>=3)PW[w]=1})});
+ function nameOk(t){t=t.trim();if(!/^[A-Za-z\u0980-\u09FF][A-Za-z\u0980-\u09FF.'\s]{1,38}$/.test(t))return false;
+  var ws=t.split(/\s+/).filter(Boolean);if(!ws.length||ws.length>4)return false;
+  if(addrRe.test(t)||distIn(t))return false;
+  return !ws.some(function(w){var x=w.toLowerCase().replace(/\./g,'');return STOPW.test(x)||SZ[x]||CL[x]||PW[x]})}
  var pi=-1,pl=-1,L=null;
 var nw=cm;for(i=cm.length-1;i>0;i--){var tx=cm[i].t.toLowerCase();if(P.some(function(p){return p.name&&tx.indexOf(p.name.toLowerCase())>=0})&&/hobe|nibo|nebo|nite|lagbe|chai|\bache\b|\base\b|available|want|need|আছে|নিব|নেব|লাগবে|চাই|হবে/.test(tx)){nw=cm.slice(i);break}}
  for(i=cm.length-1;i>=0&&pi<0;i--){var ls=nd(cm[i].t).split(/\r?\n/);
@@ -787,10 +794,15 @@ var nw=cm;for(i=cm.length-1;i>0;i--){var tx=cm[i].t.toLowerCase();if(P.some(func
    if(m&&/\d{10}/.test(s)){pi=i;pl=j;out.phone=m[1];L=ls;break}}}
  var cand=null;
  if(pi>=0){cand=L.slice();var pline=cand[pl],s2=pline.replace(/[\s-]/g,'').replace(/^\+?88/,'');
-  if(s2===out.phone)cand.splice(pl,1);
+  var rmv=0;if(s2===out.phone){cand.splice(pl,1);rmv=1}
     else{var pm0=pline.match(/\+?\s*\d[\d\s-]{8,}\d/),bf=pm0?pline.slice(0,pm0.index):'',af=pm0?pline.slice(pm0.index+pm0[0].length):pline,lab=/(\b(amar|my)\s+)?(\b(phone|mobile|mob|number|nmbr|no|ph)\b\.?|ফোন|মোবাইল|নাম্বার)\s*[:,\-]?/ig,trm=/^[\s,:\-]+|[\s,:\-]+$/g;
    bf=bf.replace(lab,'').replace(/^(my name is|amar nam|name|nam|নাম)\s*[:\-]?\s+/i,'').replace(trm,'');af=af.replace(lab,'').replace(trm,'');
    if(bf&&!out.name&&!addrRe.test(bf)&&!distIn(bf)&&bf.split(/\s+/).length<=4&&bf.indexOf(',')<0){out.name=bf;bf=''}
+   if(!out.name&&af){var lm=af.match(/^(?:name|nam|নাম)\s*[:\-]?\s*(.+?)\s+(?:address|addr|ঠিকানা)\s*[:\-]?\s*(.+)$/i);if(lm&&nameOk(lm[1])){out.name=lm[1].trim();af=lm[2].trim()}}
+   if(!out.name&&bf&&addrRe.test(bf)){var sg=bf.split(/\s*,\s*/);
+    if(sg.length>2&&nameOk(sg[sg.length-1])&&distIn(sg[sg.length-2])){out.name=sg[sg.length-1];bf=sg.slice(0,-1).join(', ')}
+    else if(sg.length>1&&nameOk(sg[0])&&/\d/.test(sg.slice(1).join(','))){out.name=sg[0];bf=sg.slice(1).join(', ')}}
+   if(!out.name&&af&&bf&&addrRe.test(bf)&&nameOk(af)){out.name=af;af=''}
    var r=[bf,af].filter(Boolean).join(', ');
    if(r.length>1)cand[pl]=r;else cand.splice(pl,1)}}
 if(cand&&!cand.length)for(i=pi-1;i>=0&&i>=pi-3;i--){if(/\d{10}/.test(nd(cm[i].t).replace(/[ -]/g,''))&&distIn(cm[i].t)){cand=nd(cm[i].t).split(/\r?\n/).filter(function(x){return!/\d{10}/.test(x.replace(/[\s-]/g,''))});pl=cand.length;break}}
@@ -800,9 +812,34 @@ if(cand&&!cand.length)for(i=pi-1;i>=0&&i>=pi-3;i--){if(/\d{10}/.test(nd(cm[i].t)
    if(/bkash|nagad|rocket|বিকাশ|নগদ|রকেট|cash on delivery|\bcod\b/i.test(t)&&!distIn(t))return;
    if(ws.length&&ws.every(function(w){return SZ[w]||CL[w]}))return;
    if(!nm&&pi>=0&&k<pl&&!addrRe.test(t)&&!distIn(t)&&t.split(/\s+/).length<=4&&t.indexOf(',')<0){nm=t;return}
+   if(!nm&&pi>=0&&rmv&&k===pl&&k<cand.length-1&&nameOk(t)){nm=t;return}
    ad.push(t)});
   if(ad.length){out.address=ad.join(', ');out.district=distIn(out.address)||distFz(out.address)}
   if(nm)out.name=nm}
+ /* v50: name / address sent as their own messages around the phone: read the run of info messages next to the phone message, fill only what is still empty */
+ if(pi>=0&&(!out.name||!out.address)){try{(function(){
+  var lo=cm.indexOf(nw[0]);if(lo<0)lo=0;
+  function cls(t){t=t.trim();if(!t)return'';
+   if(/\d{10}/.test(t.replace(/[\s-]/g,'')))return'x';
+   if(/bkash|nagad|rocket|বিকাশ|নগদ|রকেট|cash on delivery|\bcod\b/i.test(t)&&!distIn(t))return'p';
+   var a=t.replace(/^(address|addr|ঠিকানা)\s*(?:[:\-]\s*|\s+)/i,'');if(a!==t&&a.trim())return'a|'+a.trim();
+   var n=t.replace(/^(my name is|amar nam|name|nam|নাম)\s*(?:[:\-]\s*|\s+)/i,'');if(n!==t&&nameOk(n))return'n|'+n.trim();
+   if(addrRe.test(t)||distIn(t))return'a|'+t;
+   if(nameOk(t))return'n|'+t;
+   return'x'}
+  function mcls(m){var ls=nd(m.t).split(/\r?\n/).map(function(x){return x.trim()}).filter(Boolean),r={n:[],a:[]};
+   if(!ls.length)return null;
+   for(var q=0;q<ls.length;q++){var k=cls(ls[q]);if(k==='p')continue;if(k==='x')return null;var s=k.split('|');(s[0]==='n'?r.n:r.a).push(s.slice(1).join('|'))}
+   return r}
+  var INFO=/name|\bnam\b|phone|number|address|ঠিকানা|ফোন|নাম|নম্বর|নাম্বার|mobile/i,MS=c.msgs||[];
+  function blocked(x,y){var u=MS.indexOf(x),v=MS.indexOf(y),t;if(u<0||v<0)return false;if(u>v){t=u;u=v;v=t}for(t=u+1;t<v;t++)if(MS[t].r!=='c'&&!INFO.test(MS[t].t||''))return true;return false}
+  var pre=[],post=[],a1=pi-1,a2=pi+1,rr;
+  while(a1>=lo&&pi-a1<=3&&!blocked(cm[a1],cm[a1+1])){rr=mcls(cm[a1]);if(!rr)break;pre.unshift(rr);a1--}
+  while(a2<cm.length&&a2-pi<=3&&!blocked(cm[a2-1],cm[a2])){rr=mcls(cm[a2]);if(!rr)break;post.push(rr);a2++}
+  if(!out.name){var nn=null,z;for(z=pre.length-1;z>=0&&!nn;z--)if(pre[z].n.length)nn=pre[z].n[pre[z].n.length-1];for(z=0;z<post.length&&!nn;z++)if(post[z].n.length)nn=post[z].n[0];if(nn)out.name=nn}
+  if(!out.address){var ap=[];pre.concat(post).forEach(function(x){x.a.forEach(function(s){ap.push(s)})});
+   if(ap.length){out.address=ap.join(', ');out.district=distIn(out.address)||distFz(out.address)}}
+ })()}catch(e){}}
  for(i=nw.length-1;i>=0&&!out.pay;i--){var lo=nw[i].t.toLowerCase();
   if(/bkash|বিকাশ/.test(lo))out.pay='bkash';else if(/nagad|নগদ/.test(lo))out.pay='nagad';else if(/rocket|রকেট/.test(lo))out.pay='rocket';
   else if(/cash on delivery|\bcod\b|ক্যাশ অন/.test(lo))out.pay='cod'}
