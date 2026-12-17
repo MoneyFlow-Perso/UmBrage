@@ -1396,6 +1396,138 @@ if (!follow && !template) {
     return J({ ...base, text: addGreeting(tx), needs_human: also, reason: null, staff_note: also ? 'also asked about price or delivery - please check' : null, fixes: ['code_more', 'size_chart'] });
   }
 }
+// v9.6 change of order. Once an order summary was given, that summary is the list of items. Only the customer's newest message can change it:
+// clear switch = replace, clear "also" = add, unclear = ask "instead, or both?". Other messages keep the list and go on as before.
+let keepItems: { c: string; z: string; q: number }[] | null = null;
+let keepPn = '', keepForce = false;
+if (!follow && !template) {
+  const saidAll = msgs.filter((x) => x.role === 'assistant').map((x) => String(x.content)).join('\n');
+  let at = -1;
+  for (const p of prods as any[]) { const k = saidAll.lastIndexOf(String(p.name) + ' — '); if (k > at) { at = k; keepPn = String(p.name); } }
+  const P: any = prods.find((p: any) => String(p.name) === keepPn);
+  const PENDING = /চেয়েছেন|এখন পর্যন্ত|কয়টি নিতে|কোন সাইজ নিতে|কোন কালারে নিতে|কোন কালার ও সাইজ|So far:|how many|Which size would you like for|Which colour would you like/;
+  if (at >= 0 && P && !PENDING.test(saidAll.slice(at))) {
+    const rows = (va.data ?? []).filter((v: any) => v.product_id === P.product_id);
+    const colours: string[] = uniq(rows.map((v: any) => (vck ? String(v[vck] ?? '').trim() : '')));
+    const sizes: string[] = uniq(rows.map((v: any) => (vsk ? String(v[vsk] ?? '').trim() : '')));
+    const realC = colours.filter(Boolean), realZ = sizes.filter(Boolean);
+    const split = (s: string) => {
+      const c = realC.find((k) => s === k || s.startsWith(k + ' ')) ?? '';
+      const z = s.slice(c.length).trim();
+      return (c || z) && (!z || realZ.includes(z)) ? { c, z } : null;
+    };
+    const seg = saidAll.slice(at + keepPn.length + 3).split(/।|\.(?=\s|$)/)[0].split(' — ')[0];
+    const items: { c: string; z: string; q: number }[] = [];
+    let readable = true;
+    for (const part of seg.split(', ')) {
+      const m1 = /^(.*?)\s*(?:×\s*)?(\d+)\s*(?:টি)?$/.exec(toEn(part).trim());
+      const it = m1 ? split(m1[1].trim()) : null;
+      if (it && m1) items.push({ ...it, q: Number(m1[2]) }); else readable = false;
+    }
+    if (readable && items.length) {
+      const txt = (i: { c: string; z: string }) => [i.c, i.z].filter(Boolean).join(' ');
+      const has = (s: string) => coloursNamed(s, realC).length > 0 || sizesNamed(s, sizes, priceSet, realC).length > 0 || namedProds(s, prods).length > 0;
+      const all = fresh.split('\n').map((s: string) => s.trim()).filter(Boolean);
+      const line: string = all.slice().reverse().find(has) ?? all[all.length - 1] ?? '';
+      const m = toEn(line).toLowerCase();
+      const lastA = String(msgs.filter((x) => x.role === 'assistant').slice(-1)[0]?.content ?? '');
+      const asked = /এর বদলে (.+?), নাকি দুটোই/.exec(lastA)?.[1] ? /এর বদলে (.+?), নাকি দুটোই/.exec(lastA) : /(?:^|[.?!] )([^.?!\n]+?) instead of [^\n]+?, or both\?/.exec(lastA);
+      const QUESTION = /[?？]|\b(koto|kto|ase|ache|achhe|dam|daam|price|chobi|photo|picture|pic|available|stock|kemon|kobe|kokhon)\b|কত|আছে|দাম|ছবি|কেমন|কবে|কখন/i;
+      const DROP = /\b(cancel|return|exchange|ferot)\b|(lagbe|nibo|nebo|chai)\s*na\b|বাতিল|ফেরত|(লাগবে|নিব|নেব|চাই)\s*না(?![\u0980-\u09FF])/i;
+      const BOTH = /\b(dutoi|duitoi|duitai|dutai|duita|both|2 ?tai?|dui ?ta)\b|দুটোই|দুটো|দুইটাই|দুইটা/i;
+      const SWAP = /\b(tahole|tahle|tahola|bodle|bodol|bodole|poriborte|instead|change|shudh?u|shudho|sudh?[uo]|only)\b|^\s*(na+h?|no)(?=[\s,.!])|\bna\s*,|\b(size|colour|color)\s*ta\b|বদলে|পরিবর্তে|তাহলে|শুধু|^\s*না[\s,।]|(সাইজ|কালার)\s*টা/i;
+      const ADD = /\b(o|aro|arekta|arek|sathe|saathe|also|add|ar)\b|আরো|আরও|সাথে|(^|\s)আর(?=\s)/i;
+      const CUE = /\b(den|dien|din|dao|diben|diyen|nibo|nebo|nibe|nebe|lagbe|chai|pathan|pathaben|koren|korun|korben|korden|kore|give|want|take|change|instead|add)\b|দেন|দিন|দিবেন|নিব|নেব|লাগবে|চাই|পাঠান|করুন|করেন|করে দ/i;
+      const skip = QUESTION.test(m) || DROP.test(m) || /01\d{9}/.test(m);
+      const received = /তথ্যগুলো যাচাই|check the details and confirm|অ্যাডভান্স লাগবে|taka is needed first/.test(saidAll);
+      const reply = (tx: string, note: string | null) => J({ text: addGreeting(tx), language: cBn ? 'bn' : 'en', intent: 'order', needs_human: !!note, reason: null, staff_note: note, model: 'rules', left: t.data, script_ok: true, fixes: ['code_more', 'order_change'], session: sess });
+      const team = () => reply(L('ঠিক আছে, আপনার বার্তা পেয়েছি। অর্ডারের পরিবর্তনটি আমাদের টিম দেখে কনফার্ম করবে।', 'Okay. Our team will check this change to your order and confirm it.'), 'Customer wants to change the order: "' + line.slice(0, 160) + '". Check the draft order.');
+      const lateCheck = async (): Promise<boolean> => {
+        if (!received) return false;
+        try {
+          const oq: any = await sb.from('umb_orders').select('status').eq('conversation_id', b.conversation_id).order('created_at', { ascending: false }).limit(1);
+          const s9 = String(oq.data?.[0]?.status ?? '');
+          return !!s9 && s9 !== 'draft' && s9 !== 'cancelled';
+        } catch (_e) { return false; }
+      };
+      const late = () => J({ text: 'x', language: cBn ? 'bn' : 'en', intent: 'order', needs_human: true, reason: 'unknown_detail', model: 'rules', left: t.data, script_ok: true, fixes: ['order_change_late'], session: sess });
+      const nc: string[] = coloursNamed(line, realC), nz: string[] = sizesNamed(line, sizes, priceSet, realC);
+      const other = namedProds(line, prods).filter((p: any) => String(p.name) !== keepPn);
+      const words = m.split(/\s+/).filter(Boolean).length;
+      let result: { c: string; z: string; q: number }[] | null = null;
+      // a size or colour the product does not have: say so, never swap in a different one
+      const badZ = realZ.some((z) => /^[2-4]?x*[sml]$/i.test(z)) ? (m.match(/(?<![a-z0-9'’])(xs|xxxl|xxl|xl|[234]xl|s|m|l)(?![a-z0-9'’])/g) ?? []).find((x: string) => !realZ.some((z) => sizeNorm(z) === sizeNorm(x))) : undefined;
+      const badC = nc.length ? undefined : (m.match(/\b(red|blue|green|yellow|pink|purple|orange|brown|maroon|olive|cream|beige|black|white|grey|gray|navy)\b|লাল|নীল|সবুজ|হলুদ|গোলাপি|বেগুনি|কমলা/) ?? [])[0];
+      if (!skip && !other.length && (badZ || (badC && realC.length)) && (CUE.test(m) || SWAP.test(m) || ADD.test(m) || words <= 3)) {
+        const what = badZ ? badZ.toUpperCase() : String(badC);
+        const have = (badZ ? realZ : realC).join(', ');
+        return reply(L(`দুঃখিত, ${keepPn} ${what} ${badZ ? 'সাইজে' : 'কালারে'} হয় না। আছে: ${have}। আগের অর্ডারটিই রাখা হলো।`, `Sorry, ${keepPn} does not come in ${what}. It comes in ${have}. Your order stays as it was.`), null);
+      }
+      if (!skip && !other.length && !nc.length && !nz.length && /^(ha+|hae|ji+|jee|yes|ok|hmm+|হ্যাঁ|জি)?[\s,]*(den|din|dao|nibo|nebo|confirm|দেন|দিন|নিব|নেব)?[\s.!।]*$/.test(m) && m && /কনফার্ম করবো|confirm (it|the order)\?/.test(lastA)) {
+        const before = String(msgs.filter((x) => x.role === 'user').slice(-2, -1)[0]?.content ?? '').split('\n').slice(-1)[0];
+        const bc = coloursNamed(before, realC), bz = sizesNamed(before, sizes, priceSet, realC);
+        const c = bc[0] ?? (items.length === 1 ? items[0].c : ''), z = bz[0] ?? (items.length === 1 ? items[0].z : '');
+        if ((bc.length || bz.length) && !items.some((i) => i.c === c && i.z === z) && (!realC.length || c) && (!realZ.length || z)) {
+          const oldT = items.map(txt).join(', '), newT = [c, z].filter(Boolean).join(' ');
+          return reply(L(`${oldT} এর বদলে ${newT}, নাকি দুটোই নেবেন? "শুধু ${newT}" অথবা "দুটোই" লিখুন।`, `${newT} instead of ${oldT}, or both? Please reply "only ${newT}" or "both".`), null);
+        }
+      }
+      // the answer to our "instead, or both?"
+      const offered = asked ? split(toEn(asked[1]).trim()) : null;
+      if (offered && !skip && !other.length && (BOTH.test(m) || SWAP.test(m) || ADD.test(m) || (nc.concat(nz).length > 0 && words <= 4))) {
+        const same = (i: { c: string; z: string }) => i.c === offered.c && i.z === offered.z;
+        if (BOTH.test(m) || (ADD.test(m) && !SWAP.test(m))) result = items.some(same) ? items : [...items, { ...offered, q: 1 }];
+        else if (SWAP.test(m) || (nc.concat(nz).every((x) => x === offered.c || x === offered.z))) result = [{ ...offered, q: items.length === 1 ? items[0].q : 1 }];
+      }
+      if (!result && !skip && other.length && (CUE.test(m) || SWAP.test(m) || ADD.test(m))) {
+        // another product after the order was received: staff edit the draft. Before that the usual order flow handles it.
+        if (received) return (await lateCheck()) ? late() : team();
+        keepPn = '';
+      } else if (!result && !skip && !other.length && (nc.length || nz.length) && (CUE.test(m) || SWAP.test(m) || ADD.test(m) || words <= 3)) {
+        const newC = nc.filter((c) => !items.some((i) => i.c === c)), newZ = nz.filter((z) => !items.some((i) => i.z === z));
+        const only = /\b(shudh?u|shudho|sudh?[uo]|only)\b|শুধু/i.test(m);
+        const swap = SWAP.test(m), add = ADD.test(m) && !/\b(instead|bodle|bodol|bodole|poriborte|shudh?u|shudho|only)\b|বদলে|পরিবর্তে|শুধু/i.test(m);
+        const wantC = newC[0] ?? (nc.length === 1 ? nc[0] : ''), wantZ = newZ[0] ?? (nz.length === 1 ? nz[0] : '');
+        const oldRef = items.find((i) => (nc.includes(i.c) && i.c !== wantC) || (!nc.length && nz.includes(i.z) && i.z !== wantZ));
+        const target = oldRef ?? (items.length === 1 ? items[0] : null);
+        const c = wantC || (!add && target ? target.c : realC.length === 1 ? realC[0] : '');
+        const z = wantZ || (!add && target ? target.z : realZ.length === 1 ? realZ[0] : '');
+        if (newC.length > 1 || newZ.length > 1) {
+          if (received) return (await lateCheck()) ? late() : team();
+          keepPn = '';
+        } else if ((realC.length && !c) || (realZ.length && !z)) {
+          return reply(L(`${c || z} এর ${c ? 'কোন সাইজ' : 'কোন কালার'} নেবেন? কালার ও সাইজ একসাথে লিখুন, যেমন "${realC[0] ?? ''} ${realZ[0] ?? ''} ${add ? 'o den' : 'den'}"।`, `Which ${c ? 'size' : 'colour'} for ${c || z}? Please write colour and size together, for example "${realC[0] ?? ''} ${realZ[0] ?? ''}".`), null);
+        } else {
+          const exists = items.some((i) => i.c === c && i.z === z);
+          const vr = rows.filter((v: any) => (!c || String(v[vck] ?? '').trim() === c) && (!z || sizeNorm(String(v[vsk] ?? '')) === sizeNorm(z)));
+          if (!exists && (!vr.length || vr.every((v: any) => v.in_stock === false))) {
+            return reply(L(`দুঃখিত, ${keepPn} ${[c, z].filter(Boolean).join(' ')} স্টকে নেই। আগের অর্ডারটিই রাখা হলো।`, `Sorry, ${keepPn} ${[c, z].filter(Boolean).join(' ')} is not in stock. Your order stays as it was.`), received ? 'Asked to change to ' + [c, z].join(' ') + ' which is not in stock.' : null);
+          }
+          const qn = qtyIn(line);
+          if (add) result = exists ? items.map((i) => (i.c === c && i.z === z ? { ...i, q: i.q + (qn ?? 1) } : i)) : [...items, { c, z, q: qn ?? 1 }];
+          else if (only) result = [{ c, z, q: qn ?? items.find((i) => i.c === c && i.z === z)?.q ?? (items.length === 1 ? items[0].q : 1) }];
+          else if (swap && target) result = items.map((i) => (i === target ? { c, z, q: qn ?? i.q } : i)).filter((i, k, a) => a.findIndex((x) => x.c === i.c && x.z === i.z) === k);
+          else if (swap) { if (received) return (await lateCheck()) ? late() : team(); keepPn = ''; }
+          else if (!exists) {
+            if (await lateCheck()) return late();
+            const oldT = items.map(txt).join(', '), newT = [c, z].filter(Boolean).join(' ');
+            return reply(L(`${oldT} এর বদলে ${newT}, নাকি দুটোই নেবেন? "শুধু ${newT}" অথবা "দুটোই" লিখুন।`, `${newT} instead of ${oldT}, or both? Please reply "only ${newT}" or "both".`), null);
+          } else result = items;
+        }
+      }
+      if (result) {
+        const changed = JSON.stringify(result) !== JSON.stringify(items);
+        if (changed && (await lateCheck())) return late();
+        keepItems = result;
+        keepForce = changed;
+      } else if (keepPn) {
+        // nothing asked for a change: the list stays as the last summary has it. Left to the usual flow: a quantity ("2 ta den"), or details sent together with a colour or size.
+        const phone = /01\d{9}/.test(toEn(fresh)), named = nc.length + nz.length > 0;
+        if (!(phone && named) && !(!phone && !named && qtyIn(line) !== null)) keepItems = items;
+      }
+    }
+  }
+}
         if (!follow && !template) {
                         // 0) v5.2: a message that is ONLY a greeting or ONLY thanks ("hi", "salam", "thanks") is answered here in code, never by the AI.
                                     const smTxt = fresh.toLowerCase().replace(/[^\p{L}\p{N}\p{M}\s]+/gu, ' ').replace(/\s+/g, ' ').trim();
@@ -1828,7 +1960,16 @@ return '';
                 }
             }
             // 4) v3.5: he wants to order: product, colours, sizes and pieces are checked in code; only what is still missing is asked, in one question.
-            const os: any = sess && sess.product && sess.wants_to_order ? (sess as any)._os : null;
+            let os: any = sess && sess.product && sess.wants_to_order ? (sess as any)._os : null;
+            // v9.6: the list from the last summary (changed by the newest message, if it asked for that) is what gets worked out
+            if (keepItems && sprod && String(sprod.name) === keepPn && sess?.product && (os || keepForce)) {
+              const q9 = keepItems.reduce((a, l) => a + l.q, 0);
+              os = { ...(os ?? {}), lines: keepItems, qty: q9, total: q9, need: [], allOk: true };
+              if (keepForce) {
+                sess.choice_status = 'in_stock';
+                if (!(sess.missing_for_order ?? []).length && !msgs.some((x) => x.role === 'user' && PHONE_RE.test(toEn(String(x.content))))) sess.missing_for_order = ['phone number', 'address'];
+              }
+            }
             // v9.1: a question written without a question mark ("delivery charge koto", "kapor ta kemon") is not an answer to our order question: the order check steps aside and the rest of the flow (or the AI) answers it. A message that also carries an order detail (colour, size, pieces, phone) stays with the order check.
             const QCUE = /\b(koto|kto|kemon|kemne|kivabe|kibhabe|kobe|kokhon|kothay|kothai|kon|konta|koyta|keno|naki|why|what|how|when|where|which|does)\b|কত|কেমন|কীভাবে|কিভাবে|কবে|কখন|কোথায়|কোন|কেন|নাকি/i;
             const pureQ = QCUE.test(fresh) && !!sess && !!sess.product && coloursNamed(fresh, sess.colours_in_stock ?? []).length === 0 && sizesNamed(fresh, sizesOfProd, priceSet, sess.colours_in_stock ?? []).length === 0 && qtyIn(fresh) === null && !PHONE_RE.test(toEn(fresh));
