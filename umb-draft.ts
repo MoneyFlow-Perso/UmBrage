@@ -105,6 +105,7 @@ return [
                                                                                                                                                                                                                                         // decided before the AI was asked (payment, complaint, no product named)
                                                                                                                                                                                                                                             if (fx.includes('pre:payment')) return handover('payment message - staff checks it', 'other');
                                                                                                                                                                                                                                                 if (fx.includes('pre:complaint')) return handover('complaint or refund', 'complaint');
+        if (fx.includes('size_chart_none')) return handover('asks for measurements - no numbers in the Size chart for this', 'unknown_detail');
                                                                                                                                                                                                                                                     if (fx.includes('pre:product')) return clarify('product', 'price or stock question without a product');
 if (fx.includes('stock_hold')) return mk('HANDOVER', '', null, 'the customer keeps asking which colours / sizes we have (already told twice) - please reply', true, 'unknown_detail');
                                                                                                                                                                                                                                                         // already decided by the rules before the AI was asked
@@ -1306,6 +1307,57 @@ return J({ text: addGreeting(tP), language: cBn ? 'bn' : 'en', intent: 'stock', 
 if (!sess?.product && !sess?.products_mentioned && !leavingLike && !general && ASKY_RE.test(fresh)) return stay('pre:product', 'other');
                                                                                                                                                                                                                                                                         }
                                                                                                                                                                                                                                                                                 }
+// v9.3 size chart: "chest / waist / length koto?" is answered in code from the product's Size chart box. No AI call. No numbers for the product = the team answers.
+if (!follow && !template) {
+  const mq = toEn(fresh).toLowerCase();
+  const mChest = /\b(chest|chast)\b|চেস্ট|বুকের?\s*(মাপ|কত)|\bbuk(er)?\s*(map|maap|koto)\b/.test(mq);
+  const mWaist = /\b(waist|komor)\b|কোমর|কোমড়|ওয়েস্ট/.test(mq);
+  const mLen = /\b(length|lenth|lenght|jhul)\b|\blomba(y)?\b(?!\s*hata)|লেন্থ|লেংথ|লম্বা(?!\s*হাতা)|ঝুল/.test(mq);
+  const mAny = mChest || mWaist || mLen || /size\s*(chart|guide)|me?a?surements?\b|\bmaap\b|\bmap\s*(koto|ta|den|din|bolen)\b|সাইজ\s*চার্ট|(^|[^\u0980-\u09FF])মাপ(?!\s*(কর|চা))/.test(mq);
+  // left to the old flow: order details, a fit complaint / exchange, the customer's own body, height or weight
+  const mSkip = /01\d{9}|return|exchange|change|ferot|ফেরত|বদল|(choto|boro)\s*(hoise|hoyeche|hoye\b|hoiche)|(ছোট|বড়)\s*হ(য়|ই)|height|weight|\bkg\b|কেজি|ওজন|উচ্চতা|\d\s*(ft|feet|foot|'|ফুট)/.test(mq)
+    || (/\b(amar|ami|my)\b|আমার|আমি/.test(mq) && /\d/.test(mq));
+  if (mAny && !mSkip) {
+    const named = namedProds(fresh, prods);
+    const P: any = named.length === 1 ? named[0] : named.length ? null : sprod;
+    const base = { language: cBn ? 'bn' : 'en', intent: 'stock', model: 'rules', left: t.data, script_ok: true, session: sess };
+    if (!P) return J({ ...base, text: 'x', needs_human: false, reason: null, fixes: ['pre:product'] });
+    const q: any = await sb.from('umb_products').select('size_chart').eq('id', P.product_id).maybeSingle();
+    const ch: any = q.data?.size_chart;
+    const measure = ch?.measure === 'waist' ? 'waist' : 'chest';
+    const keys: string[] = Object.keys(ch?.sizes ?? {}).sort(sizeCmp);
+    const noChart = () => J({ ...base, text: 'x', needs_human: true, reason: 'unknown_detail', fixes: ['size_chart_none'] });
+    // sizes the customer named in this message
+    const want: string[] = uniq(([] as string[]).concat(
+      (mq.match(/(?<![a-z0-9'’])(xs|xxxl|xxl|xl|[234]xl|s|m|l)(?![a-z0-9])/g) ?? []),
+      keys.filter((k) => /^\d+$/.test(k) && new RegExp('(^|[^0-9])' + k + '($|[^0-9])').test(mq)),
+      Array.from(mq.matchAll(/(?:size\s*(\d{2})(?!\d)|(?<!\d)(\d{2})\s*size)/g)).map((x: any) => x[1] ?? x[2]),
+    ).map((x) => sizeNorm(x)));
+    const have: string[] = uniq((va.data ?? []).filter((v: any) => v.product_id === P.product_id).map((v: any) => String(v[vsk] ?? '').trim())).sort(sizeCmp);
+    const missing = have.length ? want.filter((w) => !have.some((z) => sizeNorm(z) === w)) : [];
+    const picked = want.length ? keys.filter((k) => want.includes(sizeNorm(k))) : keys;
+    if (want.length && missing.length === want.length) {
+      const tx = L(`দুঃখিত, ${P.name} ${joinL(missing)} সাইজে হয় না। সাইজ আছে: ${joinL(have)}।`, `Sorry, ${P.name} does not come in size ${joinL(missing)}. It comes in ${joinL(have)}.`);
+      return J({ ...base, text: addGreeting(tx), needs_human: false, reason: null, fixes: ['code_more', 'size_chart'] });
+    }
+    // asked for a measure this chart does not hold: never answer with a different one
+    if (!picked.length || ((mChest && measure !== 'chest') || (mWaist && measure !== 'waist')) && !mLen) return noChart();
+    const label = measure === 'waist' ? L('ওয়েস্ট', 'waist') : L('চেস্ট', 'chest');
+    const num = (v: any) => (cBn ? toBn(String(v)) : String(v));
+    const rows: string[] = picked.map((k) => {
+      const r = ch.sizes[k] ?? {};
+      const parts: string[] = [];
+      if (r.value) parts.push(label + ' ' + num(r.value));
+      if (r.length) parts.push(L('লেন্থ', 'length') + ' ' + num(r.length));
+      return parts.length ? k + ': ' + parts.join(', ') : '';
+    }).filter(Boolean);
+    if (!rows.length || (mLen && !picked.some((k) => ch.sizes[k]?.length)) || ((mChest || mWaist) && !picked.some((k) => ch.sizes[k]?.value))) return noChart();
+    let tx = L(`জি, ${P.name} এর মাপ (ইঞ্চি):`, `${P.name} measurements (inches):`) + '\n' + rows.join('\n');
+    if (!want.length && rows.length > 1) tx += '\n' + L('কোন সাইজটি নিতে চান?', 'Which size would you like?');
+    const also = /delivery|ডেলিভারি|\b(dam|price)\b|দাম/.test(mq);
+    return J({ ...base, text: addGreeting(tx), needs_human: also, reason: null, staff_note: also ? 'also asked about price or delivery - please check' : null, fixes: ['code_more', 'size_chart'] });
+  }
+}
         if (!follow && !template) {
                         // 0) v5.2: a message that is ONLY a greeting or ONLY thanks ("hi", "salam", "thanks") is answered here in code, never by the AI.
                                     const smTxt = fresh.toLowerCase().replace(/[^\p{L}\p{N}\p{M}\s]+/gu, ' ').replace(/\s+/g, ' ').trim();
