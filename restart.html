@@ -4368,6 +4368,74 @@ prodCard=function(p){
  }catch(e){}
  return box}
 })();
+/* ===== Size chart (optional): chest or waist + length for each size, saved in umb_products.size_chart ===== */
+(function(){
+var _pc=prodCard;
+function nk(s){return String(s==null?'':s).trim().toLowerCase()}
+prodCard=function(p){
+ var box=_pc(p);
+ try{
+  var sv=[].slice.call(box.querySelectorAll('button')).filter(function(b){return b.textContent==='Save product'})[0];
+  if(!sv||box.querySelector('[data-szc]'))return box;
+  var muted='font-size:12px;color:var(--muted);line-height:1.5;margin:4px 0';
+  var wrap=h('div',{'data-szc':'1',style:'margin:12px 0'}),open=h('button',{type:'button'},'Size chart (optional)'),body=h('div',{style:'display:none'});
+  var st=h('div',{style:'font-size:13px;line-height:1.5;margin:6px 0'});
+  var loaded=false,busy=false,dirty=false,old={},rows=[],mea=null;
+  var say=function(t,c){st.textContent=t;st.style.color=c||'var(--muted)'};
+  var collect=function(){
+   var all={},k;for(k in old)all[k]=old[k];
+   rows.forEach(function(r){var v=r.v.value.trim(),l=r.l.value.trim();
+    Object.keys(all).forEach(function(z){if(nk(z)===nk(r.z))delete all[z]});
+    if(v||l)all[r.z]={value:v,length:l}});
+   return Object.keys(all).length?{measure:mea.value,sizes:all}:null};
+  var write=async function(){
+   if(!loaded||!p.id)return;
+   try{
+    say('Saving size chart...');
+    var chart=collect();
+    var q=await sb.from('umb_products').update({size_chart:chart}).eq('id',p.id).select('id');
+    if(q.error)throw q.error;
+    if(!q.data||!q.data.length)throw new Error('Size chart not saved (no permission?)');
+    old=(chart&&chart.sizes)||{};dirty=false;say('Size chart saved.','var(--green)')
+   }catch(e){say('Size chart not saved.','#fb7185');err(e)}};
+  var build=function(chart){
+   old=(chart&&chart.sizes)||{};
+   var S=[],seen={};(p.v||[]).forEach(function(x){var z=String(x.z||'').trim();if(z&&!seen[nk(z)]){seen[nk(z)]=1;S.push(z)}});
+   if(!S.length)S=['One size'];
+   mea=h('select',{},h('option',{value:'chest'},'Chest'),h('option',{value:'waist'},'Waist'));
+   mea.value=(chart&&chart.measure)||(/pant|jean|trouser|short|প্যান্ট/i.test((p.name||'')+' '+(p.category||''))?'waist':'chest');
+   var head=h('th',{}),tb=h('table',{class:'gt'});
+   var title=function(){head.textContent=mea.value==='waist'?'Waist':'Chest'};title();
+   mea.addEventListener('change',function(){title();dirty=true});
+   tb.append(h('tr',{},h('th',{},'Size'),head,h('th',{},'Length')));
+   rows=S.map(function(z){
+    var was={};Object.keys(old).forEach(function(k){if(nk(k)===nk(z))was=old[k]});
+    var v=h('input',{inputmode:'decimal',maxlength:'12','aria-label':z+' chest or waist'}),l=h('input',{inputmode:'decimal',maxlength:'12','aria-label':z+' length'});
+    v.value=was.value||'';l.value=was.length||'';
+    v.addEventListener('input',function(){dirty=true});l.addEventListener('input',function(){dirty=true});
+    tb.append(h('tr',{},h('th',{},z),h('td',{},v),h('td',{},l)));
+    return{z:z,v:v,l:l}});
+   var save=h('button',{type:'button',class:'pri',style:'margin-top:8px'},'Save size chart');
+   save.addEventListener('click',write);
+   body.replaceChildren(h('div',{style:muted},'Measurements of the clothing, in inches. Leave empty if you do not want the agent to answer.'),h('label',{},'Measure'),mea,h('div',{style:'overflow-x:auto;margin-top:6px'},tb),save,st)};
+  open.addEventListener('click',async function(){
+   if(body.style.display===''){body.style.display='none';return}
+   body.style.display='';
+   if(loaded||busy)return;
+   if(!sb||!p.id){body.replaceChildren(h('div',{style:muted},'Save the product first, then add its size chart.'));return}
+   busy=true;body.replaceChildren(h('div',{style:muted},'Loading...'));
+   try{
+    var q=await sb.from('umb_products').select('size_chart').eq('id',p.id).single();
+    if(q.error)throw q.error;
+    build(q.data&&q.data.size_chart);loaded=true
+   }catch(e){body.replaceChildren(h('div',{style:muted},'Could not load. Close and open it again.'));err(e)}
+   busy=false});
+  sv.addEventListener('click',function(){if(dirty)write()});
+  wrap.append(open,body);
+  sv.parentNode.before(wrap)
+ }catch(e){}
+ return box};
+})();
     /* ===== Win-Win Offer card (v30): admin-only settings card on the Automation Center page. Staff never see it ===== */
 (function(){
 var KEY='crm:automation',C=null,S=null,PM={},CM={},open=false,loaded=false,cur='',ERR='',sel='';
@@ -5757,74 +5825,6 @@ if(on){fr.style.display='none';var pt=$('#pt');if(pt)pt.textContent='CRM Overvie
 })();
 /* Automation Center: the old demo page under the cards is hidden */
 (function(){var _ts=tab;tab=function(t){var x=_ts.apply(this,arguments),f=$('#crmf');if(f&&String(t)==='crm:automation')f.style.display='none';return x}})();
-})();
-/* ===== Size chart (optional): chest or waist + length for each size, saved in umb_products.size_chart ===== */
-(function(){
-var _pc=prodCard;
-function nk(s){return String(s==null?'':s).trim().toLowerCase()}
-prodCard=function(p){
- var box=_pc(p);
- try{
-  var sv=[].slice.call(box.querySelectorAll('button')).filter(function(b){return b.textContent==='Save product'})[0];
-  if(!sv||box.querySelector('[data-szc]'))return box;
-  var muted='font-size:12px;color:var(--muted);line-height:1.5;margin:4px 0';
-  var wrap=h('div',{'data-szc':'1',style:'margin:12px 0'}),open=h('button',{type:'button'},'Size chart (optional)'),body=h('div',{style:'display:none'});
-  var st=h('div',{style:'font-size:13px;line-height:1.5;margin:6px 0'});
-  var loaded=false,busy=false,dirty=false,old={},rows=[],mea=null;
-  var say=function(t,c){st.textContent=t;st.style.color=c||'var(--muted)'};
-  var collect=function(){
-   var all={},k;for(k in old)all[k]=old[k];
-   rows.forEach(function(r){var v=r.v.value.trim(),l=r.l.value.trim();
-    Object.keys(all).forEach(function(z){if(nk(z)===nk(r.z))delete all[z]});
-    if(v||l)all[r.z]={value:v,length:l}});
-   return Object.keys(all).length?{measure:mea.value,sizes:all}:null};
-  var write=async function(){
-   if(!loaded||!p.id)return;
-   try{
-    say('Saving size chart...');
-    var chart=collect();
-    var q=await sb.from('umb_products').update({size_chart:chart}).eq('id',p.id).select('id');
-    if(q.error)throw q.error;
-    if(!q.data||!q.data.length)throw new Error('Size chart not saved (no permission?)');
-    old=(chart&&chart.sizes)||{};dirty=false;say('Size chart saved.','var(--green)')
-   }catch(e){say('Size chart not saved.','#fb7185');err(e)}};
-  var build=function(chart){
-   old=(chart&&chart.sizes)||{};
-   var S=[],seen={};(p.v||[]).forEach(function(x){var z=String(x.z||'').trim();if(z&&!seen[nk(z)]){seen[nk(z)]=1;S.push(z)}});
-   if(!S.length)S=['One size'];
-   mea=h('select',{},h('option',{value:'chest'},'Chest'),h('option',{value:'waist'},'Waist'));
-   mea.value=(chart&&chart.measure)||(/pant|jean|trouser|short|প্যান্ট/i.test((p.name||'')+' '+(p.category||''))?'waist':'chest');
-   var head=h('th',{}),tb=h('table',{class:'gt'});
-   var title=function(){head.textContent=mea.value==='waist'?'Waist':'Chest'};title();
-   mea.addEventListener('change',function(){title();dirty=true});
-   tb.append(h('tr',{},h('th',{},'Size'),head,h('th',{},'Length')));
-   rows=S.map(function(z){
-    var was={};Object.keys(old).forEach(function(k){if(nk(k)===nk(z))was=old[k]});
-    var v=h('input',{inputmode:'decimal',maxlength:'12','aria-label':z+' chest or waist'}),l=h('input',{inputmode:'decimal',maxlength:'12','aria-label':z+' length'});
-    v.value=was.value||'';l.value=was.length||'';
-    v.addEventListener('input',function(){dirty=true});l.addEventListener('input',function(){dirty=true});
-    tb.append(h('tr',{},h('th',{},z),h('td',{},v),h('td',{},l)));
-    return{z:z,v:v,l:l}});
-   var save=h('button',{type:'button',class:'pri',style:'margin-top:8px'},'Save size chart');
-   save.addEventListener('click',write);
-   body.replaceChildren(h('div',{style:muted},'Measurements of the clothing, in inches. Leave empty if you do not want the agent to answer.'),h('label',{},'Measure'),mea,h('div',{style:'overflow-x:auto;margin-top:6px'},tb),save,st)};
-  open.addEventListener('click',async function(){
-   if(body.style.display===''){body.style.display='none';return}
-   body.style.display='';
-   if(loaded||busy)return;
-   if(!sb||!p.id){body.replaceChildren(h('div',{style:muted},'Save the product first, then add its size chart.'));return}
-   busy=true;body.replaceChildren(h('div',{style:muted},'Loading...'));
-   try{
-    var q=await sb.from('umb_products').select('size_chart').eq('id',p.id).single();
-    if(q.error)throw q.error;
-    build(q.data&&q.data.size_chart);loaded=true
-   }catch(e){body.replaceChildren(h('div',{style:muted},'Could not load. Close and open it again.'));err(e)}
-   busy=false});
-  sv.addEventListener('click',function(){if(dirty)write()});
-  wrap.append(open,body);
-  sv.parentNode.before(wrap)
- }catch(e){}
- return box};
 })();
 </script>
 </body>
