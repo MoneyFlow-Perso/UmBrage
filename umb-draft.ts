@@ -106,6 +106,7 @@ return [
                                                                                                                                                                                                                                             if (fx.includes('pre:payment')) return handover('payment message - staff checks it', 'other');
                                                                                                                                                                                                                                                 if (fx.includes('pre:complaint')) return handover('complaint or refund', 'complaint');
         if (fx.includes('size_chart_none')) return handover('asks for measurements - no numbers in the Size chart for this', 'unknown_detail');
+        if (fx.includes('order_change_late')) return handover('wants to change an order that staff already confirmed', 'unknown_detail');
                                                                                                                                                                                                                                                     if (fx.includes('pre:product')) return clarify('product', 'price or stock question without a product');
 if (fx.includes('stock_hold')) return mk('HANDOVER', '', null, 'the customer keeps asking which colours / sizes we have (already told twice) - please reply', true, 'unknown_detail');
                                                                                                                                                                                                                                                         // already decided by the rules before the AI was asked
@@ -470,6 +471,25 @@ function coloursNamed(text: string, colours: string[]): string[] {
         return Object.keys(COLOR_ALIAS).some((key) => cl.includes(key) && COLOR_ALIAS[key].some((al) => low.includes(' ' + al + ' ')));
     });
 }
+// v9.4: a measurement question ("L er length koto?") asks about a size, it does not choose one. It and our numbers are left out of the history the order is read from.
+function withoutSizeAsks(msgs: { role: string; content: string }[], prods: any[]): { role: string; content: string }[] {
+  const ASK = /\b(chest|chast|waist|komor|length|lenth|lenght|jhul|maap|me?a?surements?)\b|\blomba(y)?\b(?!\s*hata)|size\s*(chart|guide)|\bmap\s*(koto|ta|den|din|bolen)\b|\bbuk(er)?\s*(map|maap|koto)\b|চেস্ট|কোমর|কোমড়|ওয়েস্ট|লেন্থ|লেংথ|লম্বা(?!\s*হাতা)|ঝুল|সাইজ\s*চার্ট|বুকের?\s*(মাপ|কত)|(^|[^\u0980-\u09FF])মাপ(?!\s*(কর|চা))/i;
+  const ORDER = /\b(nibo|nebo|nibe|nebe|dibo|den|din|dao|diben|lagbe|chai|order|pathan|confirm)\b|নিব|নেব|দেন|দিন|দিবেন|লাগবে|চাই|অর্ডার|পাঠান|01\d{9}/i;
+  const ROW = /এর মাপ \(ইঞ্চি\):|measurements \(inches\):|^\s*\S+: (চেস্ট|ওয়েস্ট|chest|waist|লেন্থ|length) [^\n]*$/;
+  const out: { role: string; content: string }[] = [];
+  for (const m of msgs) {
+    const content = String(m.content).split('\n').map((line) => {
+      if (m.role !== 'user') return ROW.test(line) ? '' : line;
+      const en = toEn(line);
+      return ASK.test(en) && !ORDER.test(en) ? namedProds(line, prods).map((p: any) => String(p.name)).join(' ') : line;
+    }).filter((line) => line.trim()).join('\n');
+    if (!content) continue;
+    const last = out[out.length - 1];
+    if (last && last.role === m.role) last.content += '\n' + content;
+    else out.push({ role: m.role, content });
+  }
+  return out;
+}
 function buildSession(msgs: { role: string; content: string }[], prods: any[], vrows: any[], priceSet: Set<number>, allowedNums: Set<number>, showSizes: boolean) {
     const ck = pickKey(vrows, /colou?r/i, ['color', 'colour']);
     const sk = pickKey(vrows, /size/i, ['size']);
@@ -685,7 +705,25 @@ function orderState(relevant: string[], fresh: string, colours: string[], sizes:
                                     const qByCol = new Map<string, number>();
                                         const inCols = colours.filter((c) => c && V.some((v) => v.color === c && v.ok !== false));
                                             relevant.forEach((m) => {
-    // "na, Grey ta den": a correction of the only line so far replaces it
+// v9.5: "shudhu Black M nebo" replaces the whole list; "na Black M den" also replaces it when the earlier pick came in separate messages ("M nebo", then "Grey"). Unanswered messages arrive joined ("Ok" + "na Black M den"), so the correction is read from its own line on.
+{
+  const lines = m.split('\n');
+  const ONLY = /\b(shudh?[uo]|sudh?[uo]|only)\b|শুধু/i, NO = /^\s*(na+h?|no|না)(?=[\s,।.!])/i;
+  let k = lines.length - 1;
+  while (k >= 0 && !ONLY.test(lines[k]) && !NO.test(lines[k])) k--;
+  const seg = k >= 0 ? lines.slice(k).join(' ') : '';
+  if (seg && (ONLY.test(seg) || map.size <= 1) && !/[?？]|\b(koto|ase|ache|dam)\b|কত|আছে|দাম|\baro\b|আরো|আরও|sathe|সাথে|also|\badd\b|\bar\b|আর\s/i.test(seg)) {
+    const nc = coloursNamed(seg, colours), nz = showSizes ? sizesNamed(seg, sizes, priceSet, colours) : [];
+    const old: any = map.size === 1 ? Array.from(map.values())[0] : null;
+    if (old && (nc.length === 1) !== (nz.length === 1)) { map.clear(); add(nc[0] ?? old.c, nz[0] ?? old.z, qtyIn(seg) ?? old.q); return; }
+    if (nc.length === 1 && (nz.length === 1 || !sizeNeeded)) {
+      map.clear(); partialCols.length = 0; sizesOnly = []; qtyTotal = null; splitAsk = 0; colsMentioned = []; qByCol.clear();
+      add(nc[0], nz[0] ?? '', qtyIn(seg) ?? 1);
+      return;
+    }
+  }
+}
+// "na, Grey ta den": a correction of the only line so far replaces it
     if (/^\s*(na+h?|no|না)(?=[\s,।.!])/i.test(m) && map.size === 1 && !/\baro\b|আরো|আরও|sathe|সাথে|also|\badd\b|\bar\b|আর\s/i.test(m)) {
       const nc = coloursNamed(m, colours), nz = showSizes ? sizesNamed(m, sizes, priceSet, colours) : [];
       if (nc.length === 1 || nz.length === 1) {
@@ -1021,7 +1059,7 @@ return J({ error: 'could not read products or variants (' + String((pr.error ?? 
         const allowedNums = new Set<number>(priceSet);
         numsIn(JSON.stringify(st.data?.delivery ?? '') + ' ' + JSON.stringify(st.data?.hours ?? '')).forEach((n) => allowedNums.add(n));
         const showSizesOn = st.data?.show_sizes !== false;
-        const sess = template ? null : buildSession(msgs, prods, vSorted, priceSet, allowedNums, showSizesOn);
+        const sess = template ? null : buildSession(withoutSizeAsks(msgs, prods), prods, vSorted, priceSet, allowedNums, showSizesOn);
         const todayD = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Dhaka' });
         const offerSet = template ? null : await loadOffer(sb, biz, todayD);
         let deliveryFirst = false;
@@ -1982,6 +2020,30 @@ if (what4) { const stkL = Object.entries(byCol).filter(([c, a]) => a.length && (
                         }
                     }
                 }
+// v9.5: the customer changes colour / size / pieces after we gave an order summary ("na Black M den"). The new summary is sent (it is not a repeat). Once details were already received, staff are told to edit the draft; no second draft is made.
+if (text4 && os.lines.length && !os.need.length) {
+  const said = msgs.filter((x) => x.role === 'assistant').map((x) => String(x.content)).join('\n');
+  const plain = (s: string) => toEn(s).replace(/টি|× ?/g, '').replace(/\s+/g, ' ');
+  const at = said.lastIndexOf(pn + ' — ');
+  const items = os.lines.map(lineTxt).join(', ');
+  const tail = at < 0 ? '' : plain(said.slice(at + pn.length + 3));
+  const same = tail.startsWith(plain(items)) && /^( —|।|\.)/.test(tail.slice(plain(items).length));
+  if (at >= 0 && !same) {
+    const received = /তথ্যগুলো যাচাই|check the details and confirm|অ্যাডভান্স লাগবে|taka is needed first/.test(said);
+    if (received) {
+      let st9 = '';
+      try {
+        const oq: any = await sb.from('umb_orders').select('status').eq('conversation_id', b.conversation_id).order('created_at', { ascending: false }).limit(1);
+        st9 = String(oq.data?.[0]?.status ?? '');
+      } catch (_e) { /* status unknown: treated as a draft, staff are flagged anyway */ }
+      if (st9 && st9 !== 'draft' && st9 !== 'cancelled')
+        return J({ text: 'x', language: cBn ? 'bn' : 'en', intent: 'order', needs_human: true, reason: 'unknown_detail', model: 'rules', left: t.data, script_ok: true, fixes: ['order_change_late'], session: sess });
+    }
+    const chg = addGreeting(L('ঠিক আছে, পরিবর্তনটি নোট করলাম। ', 'Okay, I have noted the change. ') + text4);
+    const draftNow = !received && orderDraft;
+    return J({ text: chg, language: cBn ? 'bn' : 'en', intent: 'order', needs_human: received, reason: null, staff_note: received ? 'Customer CHANGED the order to: ' + items + '. Edit the draft order before confirming.' : null, model: 'rules', left: t.data, script_ok: true, fixes: received ? ['code_more', 'order_change'] : draftNow ? ['order_check', 'order_draft'] : ['order_check'], order_draft: draftNow ? orderDraft : null, session: sess });
+  }
+}
                 // v10.1: a repeat only counts when the earlier reply is about the same product (an earlier Jacket order summary no longer blocks a Hoodie one)
                 if (text4 && !prevA.some((pv) => similar(pv, text4) && pv.includes(pn))) {
                     return J({ text: addGreeting(text4), language: cBn ? 'bn' : 'en', intent: 'order', needs_human: false, reason: null, model: 'rules', left: t.data, script_ok: true,fixes: orderDraft ? ['order_check', 'order_draft'] : ['order_check'], order_draft: orderDraft, session: sess });
