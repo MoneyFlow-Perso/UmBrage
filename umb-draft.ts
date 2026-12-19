@@ -9,6 +9,7 @@
 // v3.5: order check in code (product, colours, sizes, pieces: asks only what the customer has not said), delivery charge and days from Settings at order time (muted when the Win-Win offer gives free delivery; optional in the first reply with umb_settings.delivery_first), Win-Win offer line in price / stock / discount replies (once per chat).
 // v3.3 (audit): broken-word and placeholder guard, out-of-stock reply built in code, price check per product, phone / address numbers no longer read as sizes, product name aliases, lower temperature.
 // v10 Phase 1 (shadow): a new order engine (read, order, decide, say) runs beside the old rules and only adds a note like v10:ASK_REPLACE_OR_ADD[...] to the log; no reply changes.
+// v10.3 (19 Dec, real-chat replay): several colours sharing one size ("Black o grey M"), size lists in the engine note, change of order ("Ami 2 tai", "shudho Black M", "3 colours er 3 ta M"), details sent again, "delivery charge chara hobe na?", one-size products written the same way for every colour.
 // v9.9: a NEW product ordered on old name / phone / address (sent before an earlier team-will-check summary): ask once "same details as your earlier order?", no draft until answered.
 // v9.8: (1) phone and address already in the chat: the AI is told, and any sentence that asks for them again is taken out (the team-will-check line goes in); (2) no size numbers for the product: one honest line to the customer and a flag for the team, not only the holding message.
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.45.4';
@@ -748,6 +749,9 @@ function orderState(relevant: string[], fresh: string, colours: string[], sizes:
                                                                                                                     if (each > 0) inCols.forEach((c) => { qByCol.set(c, each); if (sizeNeeded) colsMentioned.push(c); else add(c, '', each); });
                                                                                                                             }
                                                                                                                                     let lastC: string | null = null, lastQ: number | null = null;
+// v10.3: colours named in THIS message without a size ("Black o grey M"): the size said next is theirs too, when we have it in stock for them; if not, they stay waiting for a size
+let pendHere: string[] = [];
+const shareSize = (z: string, except: string) => { pendHere.forEach((pc) => { if (pc === except) return; if (V.some((v) => v.color === pc && sizeNorm(v.size) === sizeNorm(z) && v.ok !== false)) add(pc, z, qByCol.get(pc) ?? 1); else if (sizeNeeded) partialCols.push(pc); }); pendHere = []; };
                                                                                                                                             const segs = String(m).split(/[,;\n+]+|\s+(?:and|o|ar)\s+|\s+(?:ও|এবং|আর)\s+/i).map((s) => s.trim()).filter(Boolean);
                                                                                                                                             // v10: "Black o Navy 2 ta" = 2 pieces IN TOTAL, shared between the colours named (the number is said once, after the last colour). "Black 1 ta o Navy 2 ta" still counts each colour on its own.
                                                                                                                                             const shInfo = segs.map((sg) => ({ n: (colourNeeded || colours.length === 1) ? coloursNamed(sg, colours) : [], q: qtyIn(sg) }));
@@ -766,9 +770,9 @@ function orderState(relevant: string[], fresh: string, colours: string[], sizes:
                                                                                                                                                                                         if (q === null && lead && cs.length === 1 && !zs.includes(lead[1])) q = Number(lead[1]);
                                                                                                                                                                                         if (!cs.length && zs.length === 1 && !lastC && prevC && /^(\d{1,2}|x{0,3}[sl]|m)$/i.test(toEn(seg))) { add(prevC, zs[0], q ?? 1); return; }
                                                                                                                                                                                         if (cs.length === 1 && zs.length === 1) prevC = cs[0];
-                                                                                                                                                                                                    if (cs.length === 1 && zs.length === 1) { add(cs[0], zs[0], q ?? 1); lastC = null; }
-                                                                                                                                                                                                                else if (cs.length === 1 && !zs.length) { if (lastC && sizeNeeded && lastC !== cs[0]) partialCols.push(lastC); /* v10: a colour named earlier in the same message and still waiting for its size is not forgotten when the next colour comes */ lastC = cs[0]; lastQ = q; qByCol.set(cs[0], q ?? 1); if (!sizeNeeded) add(cs[0], '', q ?? 1); }
-                                                                                                                                                                                                                            else if (!cs.length && zs.length === 1 && lastC) { add(lastC, zs[0], q ?? lastQ ?? 1); lastC = null; }
+                                                                                                                                                                                                    if (cs.length === 1 && zs.length === 1) { add(cs[0], zs[0], q ?? 1); shareSize(zs[0], cs[0]); lastC = null; }
+                                                                                                                                                                                                                else if (cs.length === 1 && !zs.length) { if (sizeNeeded && !pendHere.includes(cs[0])) pendHere.push(cs[0]); if (lastC && sizeNeeded && lastC !== cs[0]) partialCols.push(lastC); /* v10: a colour named earlier in the same message and still waiting for its size is not forgotten when the next colour comes */ lastC = cs[0]; lastQ = q; qByCol.set(cs[0], q ?? 1); if (!sizeNeeded) add(cs[0], '', q ?? 1); }
+                                                                                                                                                                                                                            else if (!cs.length && zs.length === 1 && lastC) { add(lastC, zs[0], q ?? lastQ ?? 1); shareSize(zs[0], lastC); lastC = null; }
                                                                                                                                                                                                                                         else if (!cs.length && zs.length && !colourNeeded) zs.forEach((z) => add(colours[0] ?? '', z, zs.length === 1 ? (q ?? 1) : 1));
                                                                                                                                                                                                                                                     else if (cs.length > 1 && zs.length === 1) cs.forEach((c) => add(c, zs[0], 1));
                                                                                                                                                                                                                                                                 else if (cs.length === 1 && zs.length > 1) zs.forEach((z) => add(cs[0], z, 1));
@@ -791,6 +795,8 @@ function orderState(relevant: string[], fresh: string, colours: string[], sizes:
                                                                                                                                                                                                                                                                         if (V.some((v) => v.color === c && sizeNorm(v.size) === sizeNorm(szOnly[0]) && v.ok !== false)) add(c, szOnly[0], qByCol.get(c) ?? 1);
                                                                                                                                                                                                                                                                         });
                                                                                                                                                                                                                                                                         }                                                                        
+                                                                                                                                                                                                                                                                                                                                                    // v10.3 (f): a product with one size only ("Black o Navy M" on a Jacket that comes in M): lines must all be written the same way, so a size said for one colour is dropped like the others; the same colour with and without the size is one piece
+if (!sizeNeeded && map.size > 1 && Array.from(map.values()).some((l) => !l.z) && Array.from(map.values()).some((l) => l.z)) { const fx = new Map<string, OLine>(); map.forEach((l) => { const o = fx.get(l.c + '|'); fx.set(l.c + '|', { c: l.c, z: '', q: o ? Math.max(o.q, l.q) : l.q }); }); map.clear(); fx.forEach((v, k) => map.set(k, v)); }
                                                                                                                                                                                                                                                                                                                                                     const lines = Array.from(map.values());
                                                                                                                                                                                                                                                                                                                                                         // colour named earlier without a size, and now covered by a line: not partial any more
                                                                                                                                                                                                                                                                                                                                                             const open = uniq(partialCols.concat(colsMentioned)).filter((c) => !lines.some((l) => l.c === c));
@@ -1020,7 +1026,7 @@ const each = qAll === null ? 1 : qAll % inCols.length === 0 ? qAll / inCols.leng
 if (each > 0) inCols.forEach((c) => { pend.push(c); pq.set(c, each); }); else R.unsure.push('split:' + qAll);
 per.forEach((p) => p.zs.forEach((z) => sizesOnly.push(z)));
 }
-else per.forEach((p) => {
+else per.forEach((p, pi) => {
 const q1 = p.q ?? 1;
 if (p.cs.length === 1 && p.zs.length >= 1) p.zs.forEach((z) => items.push({ c: p.cs[0], z, q: p.zs.length === 1 ? q1 : 1 }));
 else if (p.cs.length > 1 && p.zs.length === 1) p.cs.forEach((c) => items.push({ c, z: p.zs[0], q: 1 }));
@@ -1028,6 +1034,9 @@ else if (p.pairs) p.pairs.forEach((pr) => items.push({ c: pr.c, z: pr.z, q: 1 })
 else if (p.cs.length > 1 && p.zs.length > 1) R.unsure.push('many_sizes');
 else if (p.cs.length >= 1 && !p.zs.length) p.cs.forEach((c) => { pend.push(c); pq.set(c, q1); });
 else if (!p.cs.length && p.zs.length) {
+// v10.3: "Grey 30,32 o Navy 34": a bare size after a colour with a size is that colour's next size (the old reader does the same)
+const pv = per[pi - 1];
+if (colourNeeded && pv && pv.cs.length === 1 && pv.zs.length >= 1 && /^\s*(\d{1,2}|x{0,3}[sl]|m)\s*$/i.test(toEn(segs[pi]))) { p.zs.forEach((z) => items.push({ c: pv.cs[0], z, q: 1 })); return; }
 if (!colourNeeded) p.zs.forEach((z) => items.push({ c: X.colours[0] ?? '', z, q: p.zs.length === 1 ? q1 : 1 }));
 else p.zs.forEach((z) => sizesOnly.push(z));
 }
@@ -1739,7 +1748,37 @@ if (!follow && !template) {
         if (BOTH.test(m) || (ADD.test(m) && !SWAP.test(m))) result = items.some(same) ? items : [...items, { ...offered, q: 1 }];
         else if (SWAP.test(m) || (nc.concat(nz).every((x) => x === offered.c || x === offered.z))) result = [{ ...offered, q: items.length === 1 ? items[0].q : 1 }];
       }
-      if (!result && !skip && other.length && (CUE.test(m) || SWAP.test(m) || ADD.test(m))) {
+      // v10.3 (a): "3 colours er 3 ta M" / "shob colours er L" after an order: the whole order in that size, asked back in the usual "So the order would be ... Is that okay?" form (the answer "ok" is read by the step above)
+if (!result && !skip && !other.length && !nc.length && nz.length === 1) {
+const inC = realC.filter((c) => rows.some((v: any) => String(v[vck] ?? '').trim() === c && v.in_stock !== false));
+const nmC = /(\d{1,2})\s*(?:ta\s*)?(?:colou?rs?|কালার|রং|রঙ)/i.exec(m);
+const allW = /\b(?:all|sob|shob|sokol)\s*(?:the\s*)?colou?rs?\b|সব\s*কালার|সকল\s*কালার/i.test(line);
+if (inC.length > 1 && (allW || (nmC && Number(nmC[1]) === inC.length))) {
+const qT = eQty(line);
+const each = qT === null ? 1 : qT % inC.length === 0 ? qT / inC.length : 0;
+const okAll = each > 0 && inC.every((c) => rows.some((v: any) => String(v[vck] ?? '').trim() === c && sizeNorm(String(v[vsk] ?? '')) === sizeNorm(nz[0]) && v.in_stock !== false));
+if (okAll) {
+const nw = inC.map((c) => ({ c, z: nz[0], q: each }));
+if (JSON.stringify(nw) !== JSON.stringify(items)) {
+if (received) return (await lateCheck()) ? late() : team();
+const sum9 = Number(P.price) * nw.reduce((n, i) => n + i.q, 0);
+return reply(L(`তাহলে অর্ডার হবে ${keepPn}: ${nw.map((i) => txt(i) + ' ' + toBn(i.q) + 'টি').join(', ')}। পণ্যের দাম ${toBn(sum9)} টাকা। ঠিক আছে তো?`, `So the order would be ${keepPn}: ${nw.map((i) => txt(i) + ' × ' + i.q).join(', ')}. Items: ${sum9} taka. Is that okay?`), null);
+}
+}
+}
+}
+// v10.3 (b): "Ami 2 tai order korte chai" = 2 pieces in all, no colour or size said: ask where the other piece(s) go. (The old reader does not count "tai".)
+if (!result && !skip && !other.length && !nc.length && !nz.length) {
+const qT9 = eQty(line);
+const have9 = items.reduce((n, i) => n + i.q, 0);
+if (qT9 !== null && qT9 > have9 && qtyIn(line) === null && /\b(tai|tay)\b|টাই/.test(m)) {
+if (received) return (await lateCheck()) ? late() : team();
+const cur9 = items.map((i) => txt(i) + ' ' + toBn(i.q) + 'টি').join(', '), cur9e = items.map((i) => txt(i) + ' × ' + i.q).join(', ');
+const more9 = qT9 - have9;
+return reply(L(`আপনার অর্ডার এখন: ${keepPn} — ${cur9}। মোট ${toBn(qT9)}টি নিতে হলে বাকি ${toBn(more9)}টি কোন কালার ও সাইজে নেবেন?${items.length === 1 ? ` একই (${txt(items[0])}) নিলে "${txt(items[0])} ${toBn(qT9)}টি" লিখুন।` : ''}`, `Your order now: ${keepPn} — ${cur9e}. For ${qT9} pieces in all, which colour and size for the other ${more9}?${items.length === 1 ? ` If you want the same (${txt(items[0])}), write "${txt(items[0])} × ${qT9}".` : ''}`), null);
+}
+}
+if (!result && !skip && other.length && (CUE.test(m) || SWAP.test(m) || ADD.test(m))) {
         // another product after the order was received: staff edit the draft. Before that the usual order flow handles it.
         if (received) return (await lateCheck()) ? late() : team();
         keepPn = '';
@@ -1777,6 +1816,8 @@ if (!follow && !template) {
       }
       if (result) {
         const changed = JSON.stringify(result) !== JSON.stringify(items);
+        // v10.3 (c): "shudho Black M" when that is already the whole order: say so (a repeat of the same summary is never sent, so this was silent)
+if (!changed && /\b(shudh?u|shudho|sudh?[uo]|only)\b|শুধু/i.test(m)) return reply(L(`ঠিক আছে, আপনার অর্ডার একই থাকছে: ${keepPn} — ${items.map((i) => txt(i) + ' ' + toBn(i.q) + 'টি').join(', ')}।`, `Okay, your order stays the same: ${keepPn} — ${items.map((i) => txt(i) + ' × ' + i.q).join(', ')}.`), null);
         if (changed && (await lateCheck())) return late();
         keepItems = result;
         keepForce = changed;
@@ -1843,7 +1884,8 @@ if (BRAIN && !/^\s*(\[[^\]]+\]\s*)+$/.test(fresh)) {
   if (/^\s*(?:(?:vai|bhai|apu|sir|ভাই|আপু)\s+)?(?:achen|acen|আছেন)(?:\s+(?:vai|bhai|apu|sir|ভাই|আপু))?\s*[?？]*\s*$/i.test(fresh))
     r9 = say(L('জি, আছি। বলুন, কীভাবে সাহায্য করতে পারি?', 'Yes, we are here. How can we help?'), 'general');
   // free delivery
-  if (!r9 && offerSet && /free|ফ্রি/i.test(fresh) && /deliver|ডেলিভারি|charge|চার্জ/i.test(fresh)) {
+  // v10.3 (e): "Delivery charges chara hobe na?" (= without the charge) asks the same thing as "delivery free?"
+if (!r9 && offerSet && /free|ফ্রি|\b(?:chara|chhara|chada|bina|without)\b|ছাড়া/i.test(fresh) && /deliver|ডেলিভারি|charge|চার্জ/i.test(fresh)) {
     const list = (sprod ? [sprod] : prods).map((p: any) => { const o = offerSet.of(p); return o && (o.fd || o.fdMin) ? offerText(o, !cBn) : ''; });
     if (list.length && list.every((x: string) => x === list[0])) {
       const txt = list[0] ? L('জি। ', 'Yes. ') + list[0] : L('দুঃখিত, ডেলিভারি ফ্রি নয়। ', 'Sorry, delivery is not free. ') + dlTxt;
@@ -2455,6 +2497,10 @@ if (text4 && os.lines.length && !os.need.length) {
                 if (text4 && !prevA.some((pv) => similar(pv, text4) && pv.includes(pn))) {
                     return J({ text: addGreeting(text4), language: cBn ? 'bn' : 'en', intent: 'order', needs_human: false, reason: null, model: 'rules', left: t.data, script_ok: true,fixes: orderDraft ? ['order_check', 'order_draft'] : ['order_check'], order_draft: orderDraft, session: sess });
                 }
+// v10.3 (d): the customer sends the details again (another layout, or the phone number alone) after we already took them: never stay silent and never let the AI write "confirmed". A short thank-you, no second draft order.
+if (text4 && prevA.some((pv) => similar(pv, text4) && pv.includes(pn)) && /তথ্যগুলো যাচাই|check the details and confirm/.test(msgs.filter((x) => x.role === 'assistant').map((x) => String(x.content)).join('\n')) && /01\d{9}/.test(toEn(String(fresh)).replace(/[\s-]/g, ''))) {
+return J({ text: addGreeting(L('ধন্যবাদ, আপনার তথ্য আমরা পেয়েছি। আমাদের টিম যাচাই করে শিগগিরই অর্ডার কনফার্ম করে আপনাকে জানাবে।', 'Thank you, we have your details. Our team will check them and confirm your order soon.')), language: cBn ? 'bn' : 'en', intent: 'order', needs_human: false, reason: null, model: 'rules', left: t.data, script_ok: true, fixes: ['order_check', 'details_again'], session: sess });
+}
 const miss9: string[] = (sess.missing_for_order ?? []).filter((x: string) => x === 'phone number' || x === 'address');
 if (text4 && !os.need.length && miss9.length && os.lines.length) {
   const what9 = miss9.map((x) => (x === 'address' ? L('সম্পূর্ণ ঠিকানা', 'full address') : L('ফোন নম্বর', 'phone number'))).join(L(' ও ', ' and '));
