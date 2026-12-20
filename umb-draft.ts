@@ -9,6 +9,7 @@
 // v3.5: order check in code (product, colours, sizes, pieces: asks only what the customer has not said), delivery charge and days from Settings at order time (muted when the Win-Win offer gives free delivery; optional in the first reply with umb_settings.delivery_first), Win-Win offer line in price / stock / discount replies (once per chat).
 // v3.3 (audit): broken-word and placeholder guard, out-of-stock reply built in code, price check per product, phone / address numbers no longer read as sizes, product name aliases, lower temperature.
 // v10 Phase 1 (shadow): a new order engine (read, order, decide, say) runs beside the old rules and only adds a note like v10:ASK_REPLACE_OR_ADD[...] to the log; no reply changes.
+// v10.6 (20 Dec): after the order (team-will-check or ORD- confirmed message in the chat) a message that does not change the order is a closing message: thanks / ok, "delivery kobe pabo", a request like "taratari pathaia diyen" get a short code reply; the order summary and the draft are never sent again for them.
 // v10.5 (20 Dec): delivery charges read from Settings (delivery_dhaka / delivery_outside, default 60 / 120) instead of fixed numbers; the total in the first order summary / change reply now says (ডেলিভারি ফ্রি) when free delivery applies.
 // v10.4 (19 Dec night): order messages no longer repeat the offer or the Cash on Delivery line (offer said once, payment line only in the final message, total comes right after the products); a change of order says what changed ("Grey L যোগ করে দিলাম", "Navy M-এর বদলে Black M করে দিলাম", "Black M বাদ দিয়ে দিলাম").
 // v10.3 (19 Dec, real-chat replay): several colours sharing one size ("Black o grey M"), size lists in the engine note, change of order ("Ami 2 tai", "shudho Black M", "3 colours er 3 ta M"), details sent again, "delivery charge chara hobe na?", one-size products written the same way for every colour.
@@ -2268,6 +2269,37 @@ return '';
                     }
                 }
             }
+// v10.6 BEGIN after-order messages. Once we told the customer "our team will check" (or the order-confirmed message with an ORD- number is in the chat), a message that does not change the order is a closing message: it never re-sends the order summary and never makes a draft. Thanks / ok get one short reply, "when will I get it" is answered from the Settings delivery text, and a request we cannot promise ("taratari pathaia diyen") is passed to the team without a promise.
+            const TEAM_SAID = /তথ্যগুলো যাচাই|check the details and confirm|টিম যাচাই করে|team will check/i;
+            const orderDone = msgs.some((x) => x.role === 'assistant' && (TEAM_SAID.test(String(x.content)) || /ORD-\d{3,}/.test(String(x.content))));
+            const freshEn = toEn(String(fresh)).toLowerCase();
+            const allCols: string[] = uniq((va.data ?? []).map((v: any) => String(v[vck] ?? '').trim()).filter(Boolean));
+            const orderish = /\d/.test(freshEn) || prods.some((p: any) => p.name && freshEn.includes(String(p.name).toLowerCase())) || coloursNamed(String(fresh), allCols).length > 0
+                || /(^|[^a-z])(xxs|xs|s|m|l|xl|xxl|xxxl|2xl|3xl|free ?size)([^a-z]|$)/.test(freshEn)
+                || /\b(change|badol|bodol|bodlai|bodle|remove|add|aro|extra|nibo|nebo|nite|chai|lagbe|order|oder|cancel|return|refund|exchange|payment|bkash|nagad|rocket|advance|cod|price|dam|daam|charge|status|track|late|complain|problem|wrong|vul|bhul|damage)\b|বদল|পরিবর্তন|অর্ডার|চাই|লাগবে|নিব|নেব|ক্যান্সেল|রিটার্ন|ফেরত|রিফান্ড|পেমেন্ট|বিকাশ|নগদ|অ্যাডভান্স|দাম|চার্জ|ভুল|সমস্যা|ক্ষতি/.test(freshEn);
+            const closingNoChange = orderDone && !orderish;
+            if (closingNoChange && tokensOf(String(fresh)).length <= 10) {
+                const ACKSET = new Set(['ok', 'okay', 'okey', 'okk', 'okkk', 'thanks', 'thank', 'thanx', 'thx', 'tnx', 'you', 'so', 'much', 'dhonnobad', 'dhanyabad', 'dhonyobad', 'ধন্যবাদ', 'accha', 'acha', 'achcha', 'thik', 'ase', 'ache', 'achhe', 'ji', 'jee', 'bhai', 'vai', 'apu', 'apa', 'sir', 'valo', 'bhalo', 'hmm', 'hm', 'hu', 'hoo', 'alhamdulillah', 'জি', 'ভাই', 'আপু', 'স্যার', 'ঠিক', 'আছে', 'ঠিকাছে', 'আচ্ছা', 'ওকে', 'অকে', 'ভালো', 'হুম', 'হু', 'অনেক']);
+                const toks = smTxt.split(' ').filter(Boolean);
+                const ackOnly = (toks.length > 0 && toks.every((w: string) => ACKSET.has(w))) || (toks.length === 0 && /\p{Extended_Pictographic}/u.test(String(fresh)));
+                const delTimeQ = ((/\b(kobe|kokhon|kokhono|koto ?din|when)\b/.test(freshEn) && /\b(pabo|pamu|pai|pabe|asbe|ashbe|ashbo|dibe|dibo|deliver|delivery|get|receive|reach)\b/.test(freshEn))
+                    || (/কবে|কখন|কতদিন|কত দিন/.test(String(fresh)) && /পাব|আসবে|দিবে|ডেলিভারি|পৌঁছ/.test(String(fresh))));
+                const REQ_RE = /\b(diyen|diben|dien|diba|dio|pathaben|pathaio|pathaia|pathiye|pathan|pathaiya|pathaiyen|koren|korben|korio|rakhben|janaben|janan|jaldi|taratari|tartari|urgent|fast|quick|asap|please|plz|pls|kindly|call|phone|ring)\b|দিবেন|দিয়েন|দেবেন|পাঠাবেন|পাঠিয়ে|পাঠান|করবেন|করেন|জানাবেন|তাড়াতাড়ি|জলদি|দ্রুত|প্লিজ|কল/i;
+                const mkR = (text0: string, fx0: string, flag: boolean, note0: string) => J({ text: addGreeting(text0), language: cBn ? 'bn' : 'en', intent: 'general', needs_human: flag, reason: flag ? 'other' : null, staff_note: note0, model: 'rules', left: t.data, script_ok: true, fixes: ['code_more', fx0], session: sess });
+                if (ackOnly) {
+                    const a1 = L('আপনাকেও ধন্যবাদ! আর কিছু লাগলে জানাবেন।', 'Thank you too! Let us know if you need anything else.');
+                    const a2 = L('জি, ধন্যবাদ!', 'You are welcome!');
+                    const pickA = !prevA.some((pv) => similar(pv, a1)) ? a1 : !prevA.some((pv) => similar(pv, a2)) ? a2 : '';
+                    if (pickA) return mkR(pickA, 'after_order_thanks', false, '');
+                } else if (delTimeQ && st.data?.delivery) {
+                    const dt = deliveryLine(String(st.data.delivery), cBn);
+                    if (dt && !prevA.some((pv) => similar(pv, dt))) return mkR(dt, 'after_order_delivery', false, '');
+                } else if (REQ_RE.test(String(fresh)) && !/[?？]/.test(String(fresh))) {
+                    const nt = L('জি, আপনার অনুরোধটি আমাদের টিমকে জানিয়ে দিলাম।', 'Sure, I have passed your request to our team.');
+                    if (!prevA.some((pv) => similar(pv, nt))) return mkR(nt, 'after_order_note', true, 'the customer wrote after the order: "' + String(fresh).slice(0, 80) + '" - please read the chat');
+                }
+            }
+            // v10.6 END
             // 4) v3.5: he wants to order: product, colours, sizes and pieces are checked in code; only what is still missing is asked, in one question.
             let os: any = sess && sess.product && sess.wants_to_order ? (sess as any)._os : null;
             // v9.6: the list from the last summary (changed by the newest message, if it asked for that) is what gets worked out
@@ -2282,7 +2314,7 @@ return '';
             // v9.1: a question written without a question mark ("delivery charge koto", "kapor ta kemon") is not an answer to our order question: the order check steps aside and the rest of the flow (or the AI) answers it. A message that also carries an order detail (colour, size, pieces, phone) stays with the order check.
             const QCUE = /\b(koto|kto|kemon|kemne|kivabe|kibhabe|kobe|kokhon|kothay|kothai|kon|konta|koyta|keno|naki|why|what|how|when|where|which|does)\b|কত|কেমন|কীভাবে|কিভাবে|কবে|কখন|কোথায়|কোন|কেন|নাকি/i;
             const pureQ = QCUE.test(fresh) && !!sess && !!sess.product && coloursNamed(fresh, sess.colours_in_stock ?? []).length === 0 && sizesNamed(fresh, sizesOfProd, priceSet, sess.colours_in_stock ?? []).length === 0 && qtyIn(fresh) === null && !PHONE_RE.test(toEn(fresh));
-            if (os && sess.choice_status !== 'out_of_stock' && os.allOk && !/[?？]/.test(fresh) && !pureQ && !OBJ_RE.test(fresh) && !counter) {
+            if (os && sess.choice_status !== 'out_of_stock' && os.allOk && !/[?？]/.test(fresh) && !pureQ && !OBJ_RE.test(fresh) && !counter && !closingNoChange) {
                 const pn = String(sess.product.name);
                 const price = Number(sess.product.price) || 0;
                 const lineTxt = (l: any) => `${[l.c, l.z].filter(Boolean).join(' ')} ${cBn ? toBn(l.q) + 'টি' : '× ' + l.q}`;
