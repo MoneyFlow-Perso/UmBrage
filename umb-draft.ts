@@ -9,6 +9,7 @@
 // v3.5: order check in code (product, colours, sizes, pieces: asks only what the customer has not said), delivery charge and days from Settings at order time (muted when the Win-Win offer gives free delivery; optional in the first reply with umb_settings.delivery_first), Win-Win offer line in price / stock / discount replies (once per chat).
 // v3.3 (audit): broken-word and placeholder guard, out-of-stock reply built in code, price check per product, phone / address numbers no longer read as sizes, product name aliases, lower temperature.
 // v10 Phase 1 (shadow): a new order engine (read, order, decide, say) runs beside the old rules and only adds a note like v10:ASK_REPLACE_OR_ADD[...] to the log; no reply changes.
+// v10.5 (20 Dec): delivery charges read from Settings (delivery_dhaka / delivery_outside, default 60 / 120) instead of fixed numbers; the total in the first order summary / change reply now says (ডেলিভারি ফ্রি) when free delivery applies.
 // v10.4 (19 Dec night): order messages no longer repeat the offer or the Cash on Delivery line (offer said once, payment line only in the final message, total comes right after the products); a change of order says what changed ("Grey L যোগ করে দিলাম", "Navy M-এর বদলে Black M করে দিলাম", "Black M বাদ দিয়ে দিলাম").
 // v10.3 (19 Dec, real-chat replay): several colours sharing one size ("Black o grey M"), size lists in the engine note, change of order ("Ami 2 tai", "shudho Black M", "3 colours er 3 ta M"), details sent again, "delivery charge chara hobe na?", one-size products written the same way for every colour.
 // v9.9: a NEW product ordered on old name / phone / address (sent before an earlier team-will-check summary): ask once "same details as your earlier order?", no draft until answered.
@@ -1276,11 +1277,14 @@ const [pr, va, ex, st] = await Promise.all([
             readAll('umb_ai_products'),
             readAll('umb_ai_variants'),
             sb.from('umb_ai_examples').select('*').eq('business_id', biz).limit(100),
-            sb.from('umb_settings').select('tone,delivery,hours,show_sizes').eq('business_id', biz).maybeSingle(),
+            sb.from('umb_settings').select('tone,delivery,hours,show_sizes,delivery_dhaka,delivery_outside').eq('business_id', biz).maybeSingle(),
         ]);
         if (pr.error || va.error)
 return J({ error: 'could not read products or variants (' + String((pr.error ?? va.error)?.message ?? '').slice(0, 80) + ')' }, 502);
-// Placeholder texts such as "Not yet" in pitch / description are hidden from the AI.
+// v10.5: delivery charges come from Settings (delivery_dhaka / delivery_outside); 60 / 120 are used only if they are not set
+        const dcNum = (x: any, df: number) => { const n = Number(x); return x !== null && x !== undefined && x !== '' && isFinite(n) && n >= 0 ? n : df; };
+        const DC_IN = dcNum(st.data?.delivery_dhaka, 60), DC_OUT = dcNum(st.data?.delivery_outside, 120);
+        // Placeholder texts such as "Not yet" in pitch / description are hidden from the AI.
         const prods: any[] = (pr.data ?? []).map((p: any) => ({ ...p, pitch: clean(p.pitch), description: clean(p.description) }));
         const priceSet = new Set<number>(prods.map((p: any) => Number(p.price)).filter((n: number) => n > 0));
         // Show the 5 approved examples closest to what the customer just wrote.
@@ -1908,7 +1912,7 @@ if (!r9 && offerSet && /free|ফ্রি|\b(?:chara|chhara|chada|bina|without)\
       const o = offerSet ? offerSet.of(sprod) : null;
       if (!(o && o.bd > 0)) {
         const fr = !!o && o.fd > 0 && pcs >= (o.fdMin || o.fd);
-        const dc = area === 'Dhaka' ? 60 : 120;
+        const dc = area === 'Dhaka' ? DC_IN : DC_OUT;
         const head = L(`${sprod.name} ${toBn(pcs)}টি ${toBn(gross)} টাকা`, `${pcs} ${sprod.name}: ${gross} taka`);
         const txt = fr ? head + L(', ডেলিভারি ফ্রি।', ', delivery is free.')
           : area ? head + L(`, ডেলিভারি চার্জ ${toBn(dc)} টাকা সহ মোট ${toBn(gross + dc)} টাকা।`, `, total ${gross + dc} taka including ${dc} taka delivery.`)
@@ -2345,7 +2349,7 @@ if (what4) { const stkL = Object.entries(byCol).filter(([c, a]) => a.length && (
                         const discNow = ofr && ofr.bp > 0 && ofr.bd > 0 && total >= ofr.bp ? ofr.bd : 0;
                         const won = freeNow || discNow > 0;
                         const area = areaOf(msgs);
-                        const dc = area === 'Dhaka' ? 60 : 120;
+                        const dc = area === 'Dhaka' ? DC_IN : DC_OUT;
                         const dl = !freeNow && !area && st.data?.delivery ? deliveryLine(String(st.data.delivery), cBn) : '';
                         let ol = ofr && !won ? offerText(ofr, !cBn) : '';
                         if (ol && !ASKED_OFFER.test(fresh) && msgs.some((x) => x.role === 'assistant' && x.content.includes(ol))) ol = '';
@@ -2356,7 +2360,7 @@ if (what4) { const stkL = Object.entries(byCol).filter(([c, a]) => a.length && (
                         const offerTxtNow = ofr ? offerText(ofr, !cBn) : '';
                         const offerSaid = msgs.some((x) => x.role === 'assistant' && ((wl && String(x.content).includes(wl)) || (offerTxtNow && String(x.content).includes(offerTxtNow))));
                         const showWl = won && (!offerSaid || ASKED_OFFER.test(fresh));
-                        const tl = !price ? '' : area && !freeNow ? L('সব মিলিয়ে ' + toBn(net + dc) + ' টাকা (ডেলিভারি চার্জ ' + toBn(dc) + ' টাকা সহ)।', 'Total to pay: ' + (net + dc) + ' taka (including ' + dc + ' taka delivery).') : won ? L('সব মিলিয়ে ' + toBn(net) + ' টাকা' + (freeNow ? '' : ' (ডেলিভারি চার্জ আলাদা)') + '।', 'Total to pay: ' + net + ' taka' + (freeNow ? '' : ' plus delivery') + '.') : '';
+                        const tl = !price ? '' : area && !freeNow ? L('সব মিলিয়ে ' + toBn(net + dc) + ' টাকা (ডেলিভারি চার্জ ' + toBn(dc) + ' টাকা সহ)।', 'Total to pay: ' + (net + dc) + ' taka (including ' + dc + ' taka delivery).') : won ? L('সব মিলিয়ে ' + toBn(net) + ' টাকা' + (freeNow ? ' (ডেলিভারি ফ্রি)' : ' (ডেলিভারি চার্জ আলাদা)') + '।', 'Total to pay: ' + net + ' taka' + (freeNow ? ' (free delivery)' : ' plus delivery') + '.') : '';
                         // v8.0: payment line from Payment accounts (COD / advance / accounts), no AI
                         let pl = '';
                         try {
@@ -2426,7 +2430,7 @@ if (what4) { const stkL = Object.entries(byCol).filter(([c, a]) => a.length && (
                         let teamIdx9 = -1, detIdx9 = -1, askIdx9 = -1;
                         msgs.forEach((x, i) => { const c9 = String(x.content); if (x.role === 'assistant') { if (/টিম তথ্যগুলো যাচাই করে|team will check the details/i.test(c9)) teamIdx9 = i; if (REUSE_Q_RE.test(c9)) askIdx9 = i; } else if (PHONE_RE.test(toEn(c9))) detIdx9 = i; });
                         const reuseAsk = teamIdx9 >= 0 && teamIdx9 > detIdx9 && askIdx9 < teamIdx9 && !msgs.some((x) => x.role === 'assistant' && String(x.content).includes(pn + ' — '));
-                        const delv = freeNow ? 0 : dist === 'Dhaka' ? 60 : 120;
+                        const delv = freeNow ? 0 : dist === 'Dhaka' ? DC_IN : DC_OUT;
                         const tot2 = net + delv;
                         const totLine = freeNow || dist ? L('সব মিলিয়ে ' + toBn(tot2) + ' টাকা' + (freeNow ? ' (ডেলিভারি ফ্রি)' : ' (ডেলিভারি চার্জ ' + toBn(delv) + ' টাকা সহ)') + '।', 'Total to pay: ' + tot2 + ' taka' + (freeNow ? ' (free delivery)' : ' (including ' + delv + ' taka delivery)') + '.') : dl;
                         if (!reuseAsk) orderDraft = { product_id: pidD, product_name: pn, code: sprod?.code ?? null, unit_price: price, items: os.lines.map((l: any) => ({ color: l.c || null, size: l.z || null, qty: l.q })), phone: ph, name: custName, address: addrTxt, district: dist, delivery_charge: delv, discount: discNow };
@@ -2448,7 +2452,7 @@ if (what4) { const stkL = Object.entries(byCol).filter(([c, a]) => a.length && (
                                                                                                                                                                                                                                                                                                                                                                                                                         if (pi9.rocket_number) ac9.push(L('রকেট', 'Rocket') + ': ' + pi9.rocket_number + ' (' + kt9(pi9.rocket_kind) + ')');
                                                                                                                                                                                                                                                                                                                                                                                                                                                 if (pi9.bank_account_number) ac9.push(L('ব্যাংক', 'Bank') + (pi9.bank_name ? ' (' + pi9.bank_name + ')' : '') + ': ' + [pi9.bank_account_name, pi9.bank_account_number, pi9.bank_branch ? L('শাখা: ', 'Branch: ') + pi9.bank_branch : ''].filter(Boolean).join(', '));
                                                                                                                                                                                                                                                                                                                                                                                                                                                                         if (ac9.length) {
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                const baseD = dist === 'Dhaka' ? 60 : 120;
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                const baseD = dist === 'Dhaka' ? DC_IN : DC_OUT;
                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         let amt9 = pi9.advance_kind === 'delivery' ? (Number(dist === 'Dhaka' ? pi9.advance_dhaka : pi9.advance_outside) || baseD) : (Number(pi9.advance_amount) || baseD);
                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 amt9 = Math.min(amt9, tot2);
                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         const rest9 = Math.max(0, tot2 - amt9);
@@ -2860,7 +2864,7 @@ fixes.push('details_known');
                 if (keep.length) o.text = keep.join(' ').trim();
             }
             const area = areaOf(msgs);
-            const dl = !freeDel && st.data?.delivery ? (area ? L('ডেলিভারি চার্জ ' + toBn(area === 'Dhaka' ? 60 : 120) + ' টাকা।', 'Delivery charge: ' + (area === 'Dhaka' ? 60 : 120) + ' taka.') : deliveryLine(String(st.data.delivery), cBn)) : '';
+            const dl = !freeDel && st.data?.delivery ? (area ? L('ডেলিভারি চার্জ ' + toBn(area === 'Dhaka' ? DC_IN : DC_OUT) + ' টাকা।', 'Delivery charge: ' + (area === 'Dhaka' ? DC_IN : DC_OUT) + ' taka.') : deliveryLine(String(st.data.delivery), cBn)) : '';
             const hasDel = /ডেলিভারি|delivery/i.test(String(o.text));
             if (dl && !hasDel && !assistantSaid(dl)) {
                 // at order time always; in the first reply only when Settings says so
