@@ -9,6 +9,7 @@
 // v3.5: order check in code (product, colours, sizes, pieces: asks only what the customer has not said), delivery charge and days from Settings at order time (muted when the Win-Win offer gives free delivery; optional in the first reply with umb_settings.delivery_first), Win-Win offer line in price / stock / discount replies (once per chat).
 // v3.3 (audit): broken-word and placeholder guard, out-of-stock reply built in code, price check per product, phone / address numbers no longer read as sizes, product name aliases, lower temperature.
 // v10 Phase 1 (shadow): a new order engine (read, order, decide, say) runs beside the old rules and only adds a note like v10:ASK_REPLACE_OR_ADD[...] to the log; no reply changes.
+// v10.7 (20 Dec): "koto dine pabo" (how many days) is a TIME question, not a charge question: asked after the order or before it, it is answered from the Settings Delivery text only when that text has a time (days / hours); when the text has only charges, the customer gets one short line that the team will tell the time and the team is flagged (no charges instead of a time). The Bangla word in the team-will-check lines is now দ্রুত (was শিগগিরই).
 // v10.6 (20 Dec): after the order (team-will-check or ORD- confirmed message in the chat) a message that does not change the order is a closing message: thanks / ok, "delivery kobe pabo", a request like "taratari pathaia diyen" get a short code reply; the order summary and the draft are never sent again for them.
 // v10.5 (20 Dec): delivery charges read from Settings (delivery_dhaka / delivery_outside, default 60 / 120) instead of fixed numbers; the total in the first order summary / change reply now says (ডেলিভারি ফ্রি) when free delivery applies.
 // v10.4 (19 Dec night): order messages no longer repeat the offer or the Cash on Delivery line (offer said once, payment line only in the final message, total comes right after the products); a change of order says what changed ("Grey L যোগ করে দিলাম", "Navy M-এর বদলে Black M করে দিলাম", "Black M বাদ দিয়ে দিলাম").
@@ -861,6 +862,17 @@ function deliveryLine(raw: string, bn: boolean): string {
         if (!/[A-Za-z]/.test(t)) s = t;
     }
     return (bn ? 'ডেলিভারি: ' : 'Delivery: ') + s.replace(/[.\s]+$/, '') + (bn ? '।' : '.');
+}
+// v10.7: "how many days will delivery take" (koto dine pabo, koto din lagbe, kobe pabo, how long) asks for TIME. The Settings Delivery text answers it only if it says a time.
+const DEL_T1_EN = /\b(kobe|kokhon|kokhono|koto ?din(e|er)?|koy ?din(e)?|kotodine?|how long|how many days|how soon|koto somoy|somoy lagbe|when)\b/;
+const DEL_T2_EN = /\b(pabo|pamu|pai|pabe|asbe|ashbe|ashbo|dibe|dibo|deliver|delivery|get|receive|reach|lagbe|lagse|lage|hobe|hoy)\b/;
+const DEL_T1_BN = /কবে|কখন|কতদিন|কত দিন|কতদিনে|কত দিনে|কতক্ষণ|কত সময়/;
+const DEL_T2_BN = /পাব|পাবো|আসবে|দিবে|ডেলিভারি|পৌঁছ|লাগবে|লাগে|হবে/;
+function isDelTimeQ(fresh: string, freshEn: string): boolean {
+    return (DEL_T1_EN.test(freshEn) && DEL_T2_EN.test(freshEn)) || (DEL_T1_BN.test(fresh) && DEL_T2_BN.test(fresh));
+}
+function delHasTime(raw: string): boolean {
+    return /[\d০-৯]+(?:\s*(?:to|-|–|থেকে|বা)\s*[\d০-৯]+)?\s*(?:দিন|ঘণ্টা|ঘন্টা|days?|hours?|hrs?)|same ?day|next ?day|পরের দিন|এক দিন|একদিন/i.test(String(raw ?? ''));
 }
 type Of = { fd: number; fdMin: number; bp: number; bd: number; same: boolean; once: boolean; wbn: string; wen: string };
 const numsOfD = (s: string): number[] => (toEn(String(s ?? '')).match(/\d+(?:\.\d+)?/g) ?? []).map(Number);
@@ -1970,6 +1982,11 @@ if (sess && st.data?.delivery && !sess.wants_to_order && !OBJ.test(fresh) && !co
                             && !/\bdam\b|daam|price|দাম|মূল্য|\brate\b|size|সাইজ|colou?r|কালার|\border\b|অর্ডার|\bas[eh]e?\b|\bache\b|আছে|available|stock|\bcod\b|cash\s*on|payment|advance|free|ফ্রি|discount|ডিসকাউন্ট|ছাড়/i.test(fresh)) {
                                 const dl5 = deliveryLine(String(st.data.delivery), cBn);
                                     if (dl5) {
+                                        if (isDelTimeQ(String(fresh), toEn(String(fresh)).toLowerCase()) && !delHasTime(String(st.data.delivery))) {
+                                            const w5 = L('জি, ডেলিভারির সময়টা আমাদের টিম আপনাকে জানিয়ে দেবে।', 'Sure, our team will let you know the delivery time.');
+                                            if (!prevA.some((pv) => similar(pv, w5)))
+                                                return J({ text: addGreeting(w5), language: cBn ? 'bn' : 'en', intent: 'ship', needs_human: true, reason: 'other', staff_note: 'the customer asks how many days delivery takes: \"' + String(fresh).slice(0, 80) + '\" - the Settings Delivery text has no time, please answer in the chat', model: 'rules', left: t.data, script_ok: true, fixes: ['delivery_time_team'], session: sess });
+                                        }
                                         let t5 = L('জি, ', 'Sure. ') + dl5;
                                             const ofr5 = offerSet ? offerSet.of(sprod) : null;
                                                 if (ofr5) {
@@ -2282,8 +2299,7 @@ return '';
                 const ACKSET = new Set(['ok', 'okay', 'okey', 'okk', 'okkk', 'thanks', 'thank', 'thanx', 'thx', 'tnx', 'you', 'so', 'much', 'dhonnobad', 'dhanyabad', 'dhonyobad', 'ধন্যবাদ', 'accha', 'acha', 'achcha', 'thik', 'ase', 'ache', 'achhe', 'ji', 'jee', 'bhai', 'vai', 'apu', 'apa', 'sir', 'valo', 'bhalo', 'hmm', 'hm', 'hu', 'hoo', 'alhamdulillah', 'জি', 'ভাই', 'আপু', 'স্যার', 'ঠিক', 'আছে', 'ঠিকাছে', 'আচ্ছা', 'ওকে', 'অকে', 'ভালো', 'হুম', 'হু', 'অনেক']);
                 const toks = smTxt.split(' ').filter(Boolean);
                 const ackOnly = (toks.length > 0 && toks.every((w: string) => ACKSET.has(w))) || (toks.length === 0 && /\p{Extended_Pictographic}/u.test(String(fresh)));
-                const delTimeQ = ((/\b(kobe|kokhon|kokhono|koto ?din|when)\b/.test(freshEn) && /\b(pabo|pamu|pai|pabe|asbe|ashbe|ashbo|dibe|dibo|deliver|delivery|get|receive|reach)\b/.test(freshEn))
-                    || (/কবে|কখন|কতদিন|কত দিন/.test(String(fresh)) && /পাব|আসবে|দিবে|ডেলিভারি|পৌঁছ/.test(String(fresh))));
+                const delTimeQ = isDelTimeQ(String(fresh), freshEn);
                 const REQ_RE = /\b(diyen|diben|dien|diba|dio|pathaben|pathaio|pathaia|pathiye|pathan|pathaiya|pathaiyen|koren|korben|korio|rakhben|janaben|janan|jaldi|taratari|tartari|urgent|fast|quick|asap|please|plz|pls|kindly|call|phone|ring)\b|দিবেন|দিয়েন|দেবেন|পাঠাবেন|পাঠিয়ে|পাঠান|করবেন|করেন|জানাবেন|তাড়াতাড়ি|জলদি|দ্রুত|প্লিজ|কল/i;
                 const mkR = (text0: string, fx0: string, flag: boolean, note0: string) => J({ text: addGreeting(text0), language: cBn ? 'bn' : 'en', intent: 'general', needs_human: flag, reason: flag ? 'other' : null, staff_note: note0, model: 'rules', left: t.data, script_ok: true, fixes: ['code_more', fx0], session: sess });
                 if (ackOnly) {
@@ -2291,9 +2307,17 @@ return '';
                     const a2 = L('জি, ধন্যবাদ!', 'You are welcome!');
                     const pickA = !prevA.some((pv) => similar(pv, a1)) ? a1 : !prevA.some((pv) => similar(pv, a2)) ? a2 : '';
                     if (pickA) return mkR(pickA, 'after_order_thanks', false, '');
-                } else if (delTimeQ && st.data?.delivery) {
-                    const dt = deliveryLine(String(st.data.delivery), cBn);
-                    if (dt && !prevA.some((pv) => similar(pv, dt))) return mkR(dt, 'after_order_delivery', false, '');
+                } else if (delTimeQ) {
+                    if (st.data?.delivery && delHasTime(String(st.data.delivery))) {
+                        const dt = deliveryLine(String(st.data.delivery), cBn);
+                        if (dt && !prevA.some((pv) => similar(pv, dt))) return mkR(dt, 'after_order_delivery', false, '');
+                    } else {
+                        // v10.7: the Settings text has no time: never answer a time question with the charges
+                        const w1 = L('জি, ডেলিভারির সময়টা আমাদের টিম আপনাকে জানিয়ে দেবে।', 'Sure, our team will let you know the delivery time.');
+                        const w2 = L('জি, টিম আপনাকে সময়টা জানাবে।', 'Our team will tell you the time.');
+                        const pickW = !prevA.some((pv) => similar(pv, w1)) ? w1 : !prevA.some((pv) => similar(pv, w2)) ? w2 : '';
+                        if (pickW) return mkR(pickW, 'after_order_delivery_time_team', true, 'the customer asks how many days delivery takes: \"' + String(fresh).slice(0, 80) + '\" - the Settings Delivery text has no time, please answer in the chat');
+                    }
                 } else if (REQ_RE.test(String(fresh)) && !/[?？]/.test(String(fresh))) {
                     const nt = L('জি, আপনার অনুরোধটি আমাদের টিমকে জানিয়ে দিলাম।', 'Sure, I have passed your request to our team.');
                     if (!prevA.some((pv) => similar(pv, nt))) return mkR(nt, 'after_order_note', true, 'the customer wrote after the order: "' + String(fresh).slice(0, 80) + '" - please read the chat');
@@ -2506,7 +2530,7 @@ if (what4) { const stkL = Object.entries(byCol).filter(([c, a]) => a.length && (
                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         const sumL = (freeNow || dist) ? totLine : [grossL, dl].filter(Boolean).join(' ');
                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         text4 = reuseAsk ? [recapL, discNow > 0 ? wl : '', sumL, L('আগের অর্ডারের নাম, ফোন নম্বর ও ঠিকানাই কি ব্যবহার করব? অন্য হলে নতুন করে পাঠিয়ে দিন।', 'Shall we use the same name, phone number and address as your earlier order? If they are different, please send the new ones.')].filter(Boolean).join(' ') : [
                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             recapL, sumL, discNow > 0 && showWl ? wl : '', advTxt || pl,
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            advTxt ? '' : cBn ? 'আমাদের টিম তথ্যগুলো যাচাই করে শিগগিরই অর্ডার কনফার্ম করে আপনাকে জানাবে।' : 'Our team will check the details and confirm your order shortly.',
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            advTxt ? '' : cBn ? 'আমাদের টিম তথ্যগুলো যাচাই করে দ্রুত অর্ডার কনফার্ম করে আপনাকে জানাবে।' : 'Our team will check the details and confirm your order shortly.',
                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         ].filter(Boolean).join(' ');
                         }
                         }
@@ -2559,7 +2583,7 @@ if (text4 && os.lines.length && !os.need.length) {
                 }
 // v10.3 (d): the customer sends the details again (another layout, or the phone number alone) after we already took them: never stay silent and never let the AI write "confirmed". A short thank-you, no second draft order.
 if (text4 && prevA.some((pv) => similar(pv, text4) && pv.includes(pn)) && /তথ্যগুলো যাচাই|check the details and confirm/.test(msgs.filter((x) => x.role === 'assistant').map((x) => String(x.content)).join('\n')) && /01\d{9}/.test(toEn(String(fresh)).replace(/[\s-]/g, ''))) {
-return J({ text: addGreeting(L('ধন্যবাদ, আপনার তথ্য আমরা পেয়েছি। আমাদের টিম যাচাই করে শিগগিরই অর্ডার কনফার্ম করে আপনাকে জানাবে।', 'Thank you, we have your details. Our team will check them and confirm your order soon.')), language: cBn ? 'bn' : 'en', intent: 'order', needs_human: false, reason: null, model: 'rules', left: t.data, script_ok: true, fixes: ['order_check', 'details_again'], session: sess });
+return J({ text: addGreeting(L('ধন্যবাদ, আপনার তথ্য আমরা পেয়েছি। আমাদের টিম যাচাই করে দ্রুত অর্ডার কনফার্ম করে আপনাকে জানাবে।', 'Thank you, we have your details. Our team will check them and confirm your order soon.')), language: cBn ? 'bn' : 'en', intent: 'order', needs_human: false, reason: null, model: 'rules', left: t.data, script_ok: true, fixes: ['order_check', 'details_again'], session: sess });
 }
 const miss9: string[] = (sess.missing_for_order ?? []).filter((x: string) => x === 'phone number' || x === 'address');
 if (text4 && !os.need.length && miss9.length && os.lines.length) {
@@ -2876,7 +2900,7 @@ const DET_INFO = /কল|যোগাযোগ|কুরিয়ার|ডে�
 const keptD = sentsD.filter((x: string) => !(DET_F.test(x) && DET_ASK.test(x) && !DET_OTHER.test(x) && !DET_INFO.test(x)));
 if (keptD.length < sentsD.length) {
 let txD = keptD.join(' ').trim();
-const lineD = L('আপনার তথ্য আমরা পেয়েছি। আমাদের টিম তথ্যগুলো যাচাই করে শিগগিরই অর্ডার কনফার্ম করে আপনাকে জানাবে।', 'We already have your details. Our team will check them and confirm your order shortly.');
+const lineD = L('আপনার তথ্য আমরা পেয়েছি। আমাদের টিম তথ্যগুলো যাচাই করে দ্রুত অর্ডার কনফার্ম করে আপনাকে জানাবে।', 'We already have your details. Our team will check them and confirm your order shortly.');
 if (!txD) txD = lineD;
 else if (!/টিম|team|যাচাই/i.test(txD)) txD = withLine(txD, lineD);
 o.text = txD;
