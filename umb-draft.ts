@@ -9,7 +9,7 @@
 // v3.5: order check in code (product, colours, sizes, pieces: asks only what the customer has not said), delivery charge and days from Settings at order time (muted when the Win-Win offer gives free delivery; optional in the first reply with umb_settings.delivery_first), Win-Win offer line in price / stock / discount replies (once per chat).
 // v3.3 (audit): broken-word and placeholder guard, out-of-stock reply built in code, price check per product, phone / address numbers no longer read as sizes, product name aliases, lower temperature.
 // v10 Phase 1 (shadow): a new order engine (read, order, decide, say) runs beside the old rules and only adds a note like v10:ASK_REPLACE_OR_ADD[...] to the log; no reply changes.
-// v10.10 (20 Dec): one colour spelling list (more colours, misspellings, Banglish, Bangla) and product spelling variants (hudi, jaket, trauser ...), used only where nothing was found before. v10.9 (20 Dec): ONE district list (districtOf: 64 districts, page spelling, English / Banglish / Bangla variants, more Dhaka city areas); the order draft saves that name. v10.8 (20 Dec): many more ways to ask the delivery TIME (koto dine pabo, koto din lagbe, kobe pabo, how long, kal pabo?, কত দিনে পাব, ডেলিভারি টাইম ...) in one detector shared with umb-auto; a time question is answered before the charge rules. v10.7: "koto dine pabo" (how many days) is a TIME question, not a charge question: asked after the order or before it, it is answered from the Settings Delivery text only when that text has a time (days / hours); when the text has only charges, the customer gets one short line that the team will tell the time and the team is flagged (no charges instead of a time). The Bangla word in the team-will-check lines is now দ্রুত (was শিগগিরই).
+// v10.11 (21 Dec): "Nebo na" / "thak ekhon" / cancel puts the order on hold, so a later "ok thanks" is thanks and not a yes. v10.10 (20 Dec): one colour spelling list (more colours, misspellings, Banglish, Bangla) and product spelling variants (hudi, jaket, trauser ...), used only where nothing was found before. v10.9 (20 Dec): ONE district list (districtOf: 64 districts, page spelling, English / Banglish / Bangla variants, more Dhaka city areas); the order draft saves that name. v10.8 (20 Dec): many more ways to ask the delivery TIME (koto dine pabo, koto din lagbe, kobe pabo, how long, kal pabo?, কত দিনে পাব, ডেলিভারি টাইম ...) in one detector shared with umb-auto; a time question is answered before the charge rules. v10.7: "koto dine pabo" (how many days) is a TIME question, not a charge question: asked after the order or before it, it is answered from the Settings Delivery text only when that text has a time (days / hours); when the text has only charges, the customer gets one short line that the team will tell the time and the team is flagged (no charges instead of a time). The Bangla word in the team-will-check lines is now দ্রুত (was শিগগিরই).
 // v10.6 (20 Dec): after the order (team-will-check or ORD- confirmed message in the chat) a message that does not change the order is a closing message: thanks / ok, "delivery kobe pabo", a request like "taratari pathaia diyen" get a short code reply; the order summary and the draft are never sent again for them.
 // v10.5 (20 Dec): delivery charges read from Settings (delivery_dhaka / delivery_outside, default 60 / 120) instead of fixed numbers; the total in the first order summary / change reply now says (ডেলিভারি ফ্রি) when free delivery applies.
 // v10.4 (19 Dec night): order messages no longer repeat the offer or the Cash on Delivery line (offer said once, payment line only in the final message, total comes right after the products); a change of order says what changed ("Grey L যোগ করে দিলাম", "Navy M-এর বদলে Black M করে দিলাম", "Black M বাদ দিয়ে দিলাম").
@@ -687,8 +687,20 @@ if (inS(hasC ? cc : '', hasZ ? zz : '')) return true;
 }
 return false;
 })();
-const wants = (ORDER_RE.test(allU) || yesOrder || picked || pickedAns || HOBE_ORD(users[users.length - 1] ?? '')) && !NO_ORDER_RE.test(users[users.length - 1] ?? '') && unExisting(users[users.length - 1] ?? '') === 'none';
+// v10.11 BEGIN order on hold. After "Nebo na", "thak ekhon", "pore nibo na" or "cancel" the order is on hold: a later "ok thanks" is thanks, not a yes, and the order summary is not asked or sent again. A buying word (nibo, nebo, chai ...), a colour / size pick, a phone number or a yes to our confirm question starts it again.
+let declAt = -1;
+users.forEach((u, i) => { const k = unReply(u); if (k === 'no' || k === 'later' || k === 'cancel') declAt = i; });
+let held = false;
+if (declAt >= 0) {
+    const rebuy = users.slice(declAt + 1).some((u) => ORDER_RE.test(u) || HOBE_ORD(u) || PHONE_RE.test(toEn(String(u))) || (!NOT_PICK.test(u) && (coloursNamed(u, colours).length > 0 || sizesNamed(u, sizes, priceSet, colours).length > 0)));
+    let uj = -1, yesAfter = false;
+    msgs.forEach((m, k) => { if (m.role !== 'user') return; uj++; if (uj > declAt && k > 0 && msgs[k - 1].role === 'assistant' && CONFIRM_Q.test(msgs[k - 1].content) && !CONFIRM_NOT.test(msgs[k - 1].content) && YES_RE.test(yesWords(m.content))) yesAfter = true; });
+    held = !rebuy && !yesAfter;
+}
+// v10.11 END
+const wants = (ORDER_RE.test(allU) || yesOrder || picked || pickedAns || HOBE_ORD(users[users.length - 1] ?? '')) && !NO_ORDER_RE.test(users[users.length - 1] ?? '') && unExisting(users[users.length - 1] ?? '') === 'none' && !held;
     S.wants_to_order = wants;
+    (S as any).order_on_hold = held;
     if (wants) {
         const miss: string[] = [];
         // v3.5: items, colours, sizes and pieces are worked out line by line (see orderState)
@@ -2449,7 +2461,7 @@ return '';
             }
 // v10.6 BEGIN after-order messages. Once we told the customer "our team will check" (or the order-confirmed message with an ORD- number is in the chat), a message that does not change the order is a closing message: it never re-sends the order summary and never makes a draft. Thanks / ok get one short reply, "when will I get it" is answered from the Settings delivery text, and a request we cannot promise ("taratari pathaia diyen") is passed to the team without a promise.
             const TEAM_SAID = /তথ্যগুলো যাচাই|check the details and confirm|টিম যাচাই করে|team will check/i;
-            const orderDone = msgs.some((x) => x.role === 'assistant' && (TEAM_SAID.test(String(x.content)) || /ORD-\d{3,}/.test(String(x.content))));
+            const orderDone = msgs.some((x) => x.role === 'assistant' && (TEAM_SAID.test(String(x.content)) || /ORD-\d{3,}/.test(String(x.content)))) || !!(sess as any)?.order_on_hold; // v10.11: an order on hold ("Nebo na") is closed for "ok thanks" too
             const freshEn = toEn(String(fresh)).toLowerCase();
             const allCols: string[] = uniq((va.data ?? []).map((v: any) => String(v[vck] ?? '').trim()).filter(Boolean));
             const orderish = /\d/.test(freshEn) || prods.some((p: any) => p.name && freshEn.includes(String(p.name).toLowerCase())) || coloursNamed(String(fresh), allCols).length > 0
