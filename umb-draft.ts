@@ -9,7 +9,7 @@
 // v3.5: order check in code (product, colours, sizes, pieces: asks only what the customer has not said), delivery charge and days from Settings at order time (muted when the Win-Win offer gives free delivery; optional in the first reply with umb_settings.delivery_first), Win-Win offer line in price / stock / discount replies (once per chat).
 // v3.3 (audit): broken-word and placeholder guard, out-of-stock reply built in code, price check per product, phone / address numbers no longer read as sizes, product name aliases, lower temperature.
 // v10 Phase 1 (shadow): a new order engine (read, order, decide, say) runs beside the old rules and only adds a note like v10:ASK_REPLACE_OR_ADD[...] to the log; no reply changes.
-// v10.9 (20 Dec): ONE district list (districtOf: 64 districts, page spelling, English / Banglish / Bangla variants, more Dhaka city areas); the order draft saves that name. v10.8 (20 Dec): many more ways to ask the delivery TIME (koto dine pabo, koto din lagbe, kobe pabo, how long, kal pabo?, কত দিনে পাব, ডেলিভারি টাইম ...) in one detector shared with umb-auto; a time question is answered before the charge rules. v10.7: "koto dine pabo" (how many days) is a TIME question, not a charge question: asked after the order or before it, it is answered from the Settings Delivery text only when that text has a time (days / hours); when the text has only charges, the customer gets one short line that the team will tell the time and the team is flagged (no charges instead of a time). The Bangla word in the team-will-check lines is now দ্রুত (was শিগগিরই).
+// v10.10 (20 Dec): one colour spelling list (more colours, misspellings, Banglish, Bangla) and product spelling variants (hudi, jaket, trauser ...), used only where nothing was found before. v10.9 (20 Dec): ONE district list (districtOf: 64 districts, page spelling, English / Banglish / Bangla variants, more Dhaka city areas); the order draft saves that name. v10.8 (20 Dec): many more ways to ask the delivery TIME (koto dine pabo, koto din lagbe, kobe pabo, how long, kal pabo?, কত দিনে পাব, ডেলিভারি টাইম ...) in one detector shared with umb-auto; a time question is answered before the charge rules. v10.7: "koto dine pabo" (how many days) is a TIME question, not a charge question: asked after the order or before it, it is answered from the Settings Delivery text only when that text has a time (days / hours); when the text has only charges, the customer gets one short line that the team will tell the time and the team is flagged (no charges instead of a time). The Bangla word in the team-will-check lines is now দ্রুত (was শিগগিরই).
 // v10.6 (20 Dec): after the order (team-will-check or ORD- confirmed message in the chat) a message that does not change the order is a closing message: thanks / ok, "delivery kobe pabo", a request like "taratari pathaia diyen" get a short code reply; the order summary and the draft are never sent again for them.
 // v10.5 (20 Dec): delivery charges read from Settings (delivery_dhaka / delivery_outside, default 60 / 120) instead of fixed numbers; the total in the first order summary / change reply now says (ডেলিভারি ফ্রি) when free delivery applies.
 // v10.4 (19 Dec night): order messages no longer repeat the offer or the Cash on Delivery line (offer said once, payment line only in the final message, total comes right after the products); a change of order says what changed ("Grey L যোগ করে দিলাম", "Navy M-এর বদলে Black M করে দিলাম", "Black M বাদ দিয়ে দিলাম").
@@ -229,10 +229,42 @@ function similar(a: string, b: string) {
 // Bangla spellings of common product words, so "প্যান্ট আছে?" finds the product "Pant".
 const BN_PROD: [string, string][] = [['প্যান্টস', 'pants'], ['প্যান্ট', 'pant'], ['টি-শার্ট', 't-shirt'], ['টি শার্ট', 't-shirt'], ['টিশার্ট', 't-shirt'], ['শার্ট', 'shirt'], ['পোলো', 'polo'], ['হুডি', 'hoodie'], ['জ্যাকেট', 'jacket'], ['পাঞ্জাবি', 'panjabi'], ['পাঞ্জাবী', 'panjabi'], ['শাড়ি', 'saree'], ['শাড়ী', 'saree'], ['কুর্তি', 'kurti'], ['কুর্তা', 'kurta'], ['জিন্স', 'jeans'], ['ট্রাউজার', 'trouser'], ['গেঞ্জি', 'genji'], ['জুতা', 'shoe'], ['স্যান্ডেল', 'sandal'], ['ব্যাগ', 'bag'], ['ওড়না', 'orna'], ['থ্রি পিস', 'three piece'], ['লেহেঙ্গা', 'lehenga']];
 const withAlias = (t: string) => { let x = t; for (const [b, e] of BN_PROD) if (t.includes(b)) x += ' ' + e; return x; };
+// v10.10: spelling variants of one product word (hudi = hoodie, jaket = jacket, trousers = trouser). Used ONLY when the product name itself is not found in the text, so a name that is already found never changes.
+const PROD_GROUPS: string[][] = [
+    ['trouser', 'trousers', 'trauser', 'trausers', 'trowser', 'trowsers'],
+    ['pant', 'pants', 'pent', 'pents'],
+    ['hoodie', 'hoodies', 'hudi', 'hudie', 'hoody', 'hoodi', 'hodi', 'hoddie'],
+    ['jacket', 'jackets', 'jaket', 'jakat', 'jackat', 'jeket'],
+    ['shirt', 'shirts', 'sart', 'sarts', 'shart', 'sirt'],
+    ['tshirt', 't-shirt', 'tshirts', 't-shirts', 'tee shirt', 'teeshirt', 'tisert', 'tishirt', 'tishart'],
+    ['panjabi', 'punjabi', 'ponjabi', 'panjabee', 'punjabee', 'panjabis'],
+    ['sweater', 'sweaters', 'swetar', 'sweter', 'swater'],
+    ['jogger', 'joggers', 'joger', 'jogers'],
+    ['saree', 'sarees', 'sari', 'shari', 'sharee'],
+    ['kurti', 'kurtis', 'kurta', 'kurtas', 'kurtee'],
+    ['jeans', 'jean', 'jins', 'jeens'],
+    ['skirt', 'skirts', 'skart'],
+    ['blazer', 'blazers', 'blezar', 'blazar'],
+    ['legging', 'leggings', 'legins'],
+];
+const PG_RE = PROD_GROUPS.map((g) => ({ g, re: new RegExp('(?<![a-z])(?:' + g.map((x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|') + ')(?![a-z])') }));
 // Products named in a text. When one name sits inside another ("Shirt" in "T-Shirt"), only the longer name counts.
 function namedProds(t: string, prods: any[]): any[] {
     const low = withAlias(String(t).toLowerCase());
-    const hit = prods.filter((p) => p.name && low.includes(String(p.name).toLowerCase()));
+    let hit = prods.filter((p) => p.name && low.includes(String(p.name).toLowerCase()));
+    const plain = String(t).toLowerCase();
+    // v10.10: "tshirt" is not the product "Shirt": a name that only sits inside a spelling variant of ANOTHER product of the shop does not count
+    const gh = PG_RE.map((x) => ({ x, m: x.re.exec(plain) })).filter((y) => y.m);
+    if (hit.length && gh.length)
+        hit = hit.filter((p) => { const nm = String(p.name).toLowerCase().trim(); return !gh.some(({ x, m }) => m![0] !== nm && m![0].includes(nm) && prods.some((q) => x.g.includes(String(q.name ?? '').toLowerCase().trim()))); });
+    if (!hit.length) {
+        // v10.10: nothing named literally - try the spelling variants of the product words
+        hit = prods.filter((p) => {
+            const nm = String(p.name ?? '').toLowerCase().trim();
+            const g = PG_RE.find((x) => x.g.includes(nm));
+            return !!g && g.re.test(plain);
+        });
+    }
     return hit.filter((p) => !hit.some((q) => q !== p && String(q.name).length > String(p.name).length && String(q.name).toLowerCase().includes(String(p.name).toLowerCase())));
 }
 // Every amount in taka must be right for the product it talks about. general = delivery / hours / pitch numbers, priceSet = real prices, cust = amounts only the customer wrote.
@@ -303,11 +335,17 @@ const pickKey = (rows: any[], re: RegExp, exact: string[]) => {
             return e;
     return k.find((x) => re.test(x) && !/(^|_)id$/i.test(x) && !/show/i.test(x)) ?? '';
 };
+// v10.10 / v3.21: ONE colour list for umb-draft and umb-auto (spellings, Banglish, Bangla). Applies to a product colour whose name contains the key ("Dark Grey" -> grey). The SAME rows sit in both files: change both together.
 const COLOR_ALIAS: Record<string, string[]> = {
-    black: ['kalo', 'kalu', 'কালো'], white: ['sada', 'shada', 'সাদা'], red: ['lal', 'লাল'], blue: ['nil', 'neel', 'নীল'],
-    green: ['sobuj', 'shobuj', 'সবুজ'], yellow: ['holud', 'হলুদ'], grey: ['gray', 'dhushor', 'ধূসর'], gray: ['grey', 'dhushor', 'ধূসর'],
-    brown: ['khoyeri', 'khayri', 'খয়েরি'], pink: ['golapi', 'গোলাপি'], orange: ['komola', 'কমলা'], purple: ['beguni', 'বেগুনি'],
-    navy: ['nevi', 'নেভি'], maroon: ['meroon', 'মেরুন'],
+    black: ['kalo', 'kalu', 'কালো', 'blak', 'blck', 'balck', 'blk', 'bleck', 'kalar'], white: ['sada', 'shada', 'সাদা', 'শাদা', 'sadaa', 'whit', 'wite', 'whight', 'whte', 'wht'],
+    red: ['lal', 'laal', 'লাল'], blue: ['nil', 'neel', 'নীল', 'নিল', 'nill', 'blu', 'bleu', 'ble'], green: ['sobuj', 'shobuj', 'সবুজ', 'sabuj', 'shabuj', 'gren', 'grn', 'grean', 'গ্রিন'],
+    yellow: ['holud', 'হলুদ', 'holod', 'halud', 'yelow', 'yello', 'yelllow'], grey: ['gray', 'dhushor', 'ধূসর', 'dhusor', 'dhuso', 'gry', 'grayy', 'ash', 'গ্রে'],
+    gray: ['grey', 'dhushor', 'ধূসর', 'dhusor', 'dhuso', 'gry', 'grayy', 'ash', 'গ্রে'], brown: ['khoyeri', 'khayri', 'খয়েরি', 'khoiri', 'khairi', 'browm', 'broun', 'brwn', 'ব্রাউন'],
+    pink: ['golapi', 'গোলাপি', 'গোলাপী', 'golapy', 'pinck', 'pnk', 'পিংক'], orange: ['komola', 'কমলা', 'komla', 'oreng', 'orang', 'orenge', 'অরেঞ্জ'],
+    purple: ['beguni', 'বেগুনি', 'begoni', 'purpel', 'purpul', 'perple', 'পার্পল'], navy: ['nevi', 'নেভি', 'নেভী', 'nevy', 'navi', 'navey'],
+    maroon: ['meroon', 'মেরুন', 'merun', 'marun', 'maron', 'marroon'], olive: ['olib', 'oliv', 'olibe', 'অলিভ'], beige: ['bej', 'bage', 'বেজ'], cream: ['krim', 'creem', 'kream', 'ক্রিম'],
+    sky: ['akashi', 'aakashi', 'আকাশি', 'আসমানি', 'asmani'], coffee: ['kofi', 'coffe', 'কফি'], mustard: ['mastard', 'moostard'], khaki: ['kaki', 'khakhi', 'খাকি'],
+    charcoal: ['charkol', 'charcol', 'চারকোল'], silver: ['silbar', 'rupali', 'রূপালি'], golden: ['gold', 'sonali', 'shonali', 'সোনালি'], gold: ['golden', 'sonali', 'shonali', 'সোনালি'],
 };
 const SIZE_WORD = /\b(size|siz|saiz|sz)\b|সাইজ/i;
 const QTY_NEXT = new Set(['ta', 'ti', 'pis', 'pcs', 'piece', 'pieces', 'pic', 'টা', 'টি', 'পিস', 'টাকা', 'tk', 'taka', 'din', 'dine', 'ghonta', 'দিন', 'ঘন্টা', 'jon', 'জন']);
