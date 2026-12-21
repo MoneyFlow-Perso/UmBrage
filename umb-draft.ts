@@ -9,7 +9,7 @@
 // v3.5: order check in code (product, colours, sizes, pieces: asks only what the customer has not said), delivery charge and days from Settings at order time (muted when the Win-Win offer gives free delivery; optional in the first reply with umb_settings.delivery_first), Win-Win offer line in price / stock / discount replies (once per chat).
 // v3.3 (audit): broken-word and placeholder guard, out-of-stock reply built in code, price check per product, phone / address numbers no longer read as sizes, product name aliases, lower temperature.
 // v10 Phase 1 (shadow): a new order engine (read, order, decide, say) runs beside the old rules and only adds a note like v10:ASK_REPLACE_OR_ADD[...] to the log; no reply changes.
-// v10.7 (20 Dec): "koto dine pabo" (how many days) is a TIME question, not a charge question: asked after the order or before it, it is answered from the Settings Delivery text only when that text has a time (days / hours); when the text has only charges, the customer gets one short line that the team will tell the time and the team is flagged (no charges instead of a time). The Bangla word in the team-will-check lines is now দ্রুত (was শিগগিরই).
+// v10.9 (20 Dec): ONE district list (districtOf: 64 districts, page spelling, English / Banglish / Bangla variants, more Dhaka city areas); the order draft saves that name. v10.8 (20 Dec): many more ways to ask the delivery TIME (koto dine pabo, koto din lagbe, kobe pabo, how long, kal pabo?, কত দিনে পাব, ডেলিভারি টাইম ...) in one detector shared with umb-auto; a time question is answered before the charge rules. v10.7: "koto dine pabo" (how many days) is a TIME question, not a charge question: asked after the order or before it, it is answered from the Settings Delivery text only when that text has a time (days / hours); when the text has only charges, the customer gets one short line that the team will tell the time and the team is flagged (no charges instead of a time). The Bangla word in the team-will-check lines is now দ্রুত (was শিগগিরই).
 // v10.6 (20 Dec): after the order (team-will-check or ORD- confirmed message in the chat) a message that does not change the order is a closing message: thanks / ok, "delivery kobe pabo", a request like "taratari pathaia diyen" get a short code reply; the order summary and the draft are never sent again for them.
 // v10.5 (20 Dec): delivery charges read from Settings (delivery_dhaka / delivery_outside, default 60 / 120) instead of fixed numbers; the total in the first order summary / change reply now says (ডেলিভারি ফ্রি) when free delivery applies.
 // v10.4 (19 Dec night): order messages no longer repeat the offer or the Cash on Delivery line (offer said once, payment line only in the final message, total comes right after the products); a change of order says what changed ("Grey L যোগ করে দিলাম", "Navy M-এর বদলে Black M করে দিলাম", "Black M বাদ দিয়ে দিলাম").
@@ -829,16 +829,112 @@ const sumQ = lines.reduce((a, l) => a + l.q, 0);
                                                                                                                                                                                                                                                                                                                                                                                                                                                 const allOk = lines.every(inStock);
                                                                                                                                                                                                                                                                                                                                                                                                                                                     return { lines, qty: qtyTotal, total: Math.max(sumQ, 0), need, allOk };
                                                                                                                                                                                                                                                                                                                                                                                                                                                     }
-// Districts outside Dhaka (used to work out the delivery charge).
-const DISTS = 'bagerhat bandarban barguna barishal barisal bhola bogura bogra brahmanbaria chandpur chapainawabganj chattogram chittagong chuadanga comilla cumilla coxsbazar cox gaibandha gazipur gopalganj habiganj jamalpur jashore jessore jhalokathi jhenaidah joypurhat khagrachari khulna kishoreganj kurigram kushtia lakshmipur lalmonirhat madaripur magura manikganj meherpur moulvibazar munshiganj mymensingh naogaon narail narayanganj narsingdi natore netrokona nilphamari noakhali pabna panchagarh patuakhali pirojpur rajbari rajshahi rangamati rangpur satkhira shariatpur sherpur sirajganj sunamganj sylhet tangail thakurgaon dinajpur faridpur feni';
+// v10.9: ONE district list. The spelling is the page's (Chattogram, Cumilla, Bogura, Jashore, Barishal, Cox's Bazar, Jhalokati, Khagrachhari ...), so the saved order, the Orders page and the reports use one name per district. Each row: name, English / Banglish spellings, Bangla spellings. The SAME rows sit in restart.html (DALIAS): change both together.
+const DIST_ROWS: [string, string, string][] = [
+  ['Gazipur', 'gazipur|gajipur|gazipure|tongi|joydebpur|joydevpur|sreepur|kaliakoir|kaliakair', 'গাজীপুর|গাজিপুর|টঙ্গী|জয়দেবপুর|শ্রীপুর'],
+  ['Narayanganj', 'narayanganj|narayangonj|narayangong|narayan ganj|naraingonj|fatullah|siddhirganj|sonargaon|rupganj', 'নারায়ণগঞ্জ|নারায়নগঞ্জ|ফতুল্লা|সিদ্ধিরগঞ্জ|সোনারগাঁও|রূপগঞ্জ'],
+  ['Narsingdi', 'narsingdi|narshingdi|narsinghdi|narsingdhi', 'নরসিংদী|নরসিংদি'],
+  ['Manikganj', 'manikganj|manikgonj|manikgong', 'মানিকগঞ্জ'],
+  ['Munshiganj', 'munshiganj|munshigonj|munsiganj', 'মুন্সীগঞ্জ|মুন্সিগঞ্জ'],
+  ['Tangail', 'tangail|tangile|tangael', 'টাঙ্গাইল'],
+  ['Kishoreganj', 'kishoreganj|kishorganj|kishoregonj|kishorgonj', 'কিশোরগঞ্জ'],
+  ['Faridpur', 'faridpur', 'ফরিদপুর'],
+  ['Gopalganj', 'gopalganj|gopalgonj', 'গোপালগঞ্জ'],
+  ['Madaripur', 'madaripur', 'মাদারীপুর|মাদারিপুর'],
+  ['Rajbari', 'rajbari', 'রাজবাড়ী|রাজবাড়ি'],
+  ['Shariatpur', 'shariatpur|shariotpur|shoriatpur', 'শরীয়তপুর|শরিয়তপুর'],
+  ['Chattogram', 'chattogram|chittagong|chittagang|chitagong|chattagram|chottogram|chattrogram|ctg', 'চট্টগ্রাম|চিটাগং|চিটাগাং'],
+  ["Cox's Bazar", 'coxsbazar|coxs bazar|cox bazar|coxbazar|coxs bazaar|cox bazaar|cox|coxs', 'কক্সবাজার|কক্স বাজার'],
+  ['Cumilla', 'cumilla|comilla|kumilla|comila|cumila', 'কুমিল্লা'],
+  ['Brahmanbaria', 'brahmanbaria|brahmonbaria|brahmanbariya|bbaria|b baria', 'ব্রাহ্মণবাড়িয়া|ব্রাহ্মনবাড়িয়া'],
+  ['Chandpur', 'chandpur|chadpur', 'চাঁদপুর|চাদপুর'],
+  ['Feni', 'feni', 'ফেনী|ফেনি'],
+  ['Lakshmipur', 'lakshmipur|laxmipur|lakshipur|luxmipur', 'লক্ষ্মীপুর|লক্ষীপুর'],
+  ['Noakhali', 'noakhali|noyakhali|nowakhali', 'নোয়াখালী|নোয়াখালি'],
+  ['Khagrachhari', 'khagrachhari|khagrachari|khagrachhori|khagrachori', 'খাগড়াছড়ি'],
+  ['Rangamati', 'rangamati|rangamaati', 'রাঙ্গামাটি|রাঙামাটি'],
+  ['Bandarban', 'bandarban', 'বান্দরবান'],
+  ['Rajshahi', 'rajshahi|rajshai|rajshaahi', 'রাজশাহী'],
+  ['Bogura', 'bogura|bogra|bogora', 'বগুড়া'],
+  ['Joypurhat', 'joypurhat|jaipurhat', 'জয়পুরহাট'],
+  ['Naogaon', 'naogaon|noagaon', 'নওগাঁ'],
+  ['Natore', 'natore|natour', 'নাটোর'],
+  ['Chapainawabganj', 'chapainawabganj|chapai nawabganj|chapai|nawabganj', 'চাঁপাইনবাবগঞ্জ|চাপাইনবাবগঞ্জ'],
+  ['Pabna', 'pabna', 'পাবনা'],
+  ['Sirajganj', 'sirajganj|serajganj|sirajgonj', 'সিরাজগঞ্জ'],
+  ['Khulna', 'khulna', 'খুলনা'],
+  ['Bagerhat', 'bagerhat', 'বাগেরহাট'],
+  ['Chuadanga', 'chuadanga', 'চুয়াডাঙ্গা'],
+  ['Jashore', 'jashore|jessore|jasore|jeshor|jashor', 'যশোর'],
+  ['Jhenaidah', 'jhenaidah|jhenidah|jhinaidah', 'ঝিনাইদহ'],
+  ['Kushtia', 'kushtia|kustia', 'কুষ্টিয়া'],
+  ['Magura', 'magura', 'মাগুরা'],
+  ['Meherpur', 'meherpur', 'মেহেরপুর'],
+  ['Narail', 'narail', 'নড়াইল'],
+  ['Satkhira', 'satkhira|satkhera', 'সাতক্ষীরা'],
+  ['Barishal', 'barishal|barisal|borishal|borisal', 'বরিশাল'],
+  ['Barguna', 'barguna', 'বরগুনা'],
+  ['Bhola', 'bhola', 'ভোলা'],
+  ['Jhalokati', 'jhalokati|jhalokathi|jhalakathi|jhalkathi', 'ঝালকাঠি|ঝালকাঠী'],
+  ['Patuakhali', 'patuakhali|potuakhali', 'পটুয়াখালী'],
+  ['Pirojpur', 'pirojpur', 'পিরোজপুর'],
+  ['Sylhet', 'sylhet|syllhet|silet', 'সিলেট'],
+  ['Habiganj', 'habiganj|hobiganj|habigonj', 'হবিগঞ্জ'],
+  ['Moulvibazar', 'moulvibazar|maulvibazar|moulavibazar|moulvi bazar|maulvi bazar|molvibazar', 'মৌলভীবাজার|মৌলভি বাজার'],
+  ['Sunamganj', 'sunamganj|sunamgonj', 'সুনামগঞ্জ'],
+  ['Rangpur', 'rangpur', 'রংপুর'],
+  ['Dinajpur', 'dinajpur', 'দিনাজপুর'],
+  ['Gaibandha', 'gaibandha|gaibanda', 'গাইবান্ধা'],
+  ['Kurigram', 'kurigram', 'কুড়িগ্রাম'],
+  ['Lalmonirhat', 'lalmonirhat|lalmanirhat', 'লালমনিরহাট'],
+  ['Nilphamari', 'nilphamari|nilfamari', 'নীলফামারী|নীলফামারি'],
+  ['Panchagarh', 'panchagarh|panchagor', 'পঞ্চগড়'],
+  ['Thakurgaon', 'thakurgaon|thakurgoan|thakurgao', 'ঠাকুরগাঁও'],
+  ['Mymensingh', 'mymensingh|mymensing|momenshahi', 'ময়মনসিংহ|ময়মনসিং'],
+  ['Jamalpur', 'jamalpur', 'জামালপুর'],
+  ['Netrokona', 'netrokona|netrakona', 'নেত্রকোণা|নেত্রকোনা'],
+  ['Sherpur', 'sherpur', 'শেরপুর'],
+];
+const DHAKA_OLD = /dhaka|ঢাকা|dhanmondi|mirpur|uttara|gulshan|banani|mohammadpur|motijheel|badda|rampura|khilgaon|jatrabari|savar|dhamrai|keraniganj|ধানমন্ডি|মিরপুর|উত্তরা|গুলশান|বনানী|মোহাম্মদপুর|মতিঝিল|বাড্ডা|রামপুরা|সাভার|ধামরাই/i;
+const DHAKA_MORE_EN = /\b(tejgaon|tejgoan|mohakhali|farmgate|malibagh|mugda|mugdapara|bashundhara|basundhara|lalmatia|shyamoli|shamoli|kalyanpur|kallyanpur|pallabi|kafrul|demra|sadarghat|chawkbazar|chowkbazar|azimpur|hazaribagh|nikunja|khilkhet|dakshinkhan|uttarkhan|turag|shahbag|shahbagh|paltan|kakrail|shantinagar|siddheswari|moghbazar|mogbazar|rayerbazar|kamrangirchar|gendaria|sutrapur|tikatuli|kamalapur|bangshal|nawabpur|shahjahanpur|jurain|dania|adabor|shekhertek|agargaon|kuril|vatara|baridhara|bashabo|basabo|goran|sabujbagh|maniknagar|narinda|postogola|rajarbagh|banasree|banashree|gulistan|jigatola|jikatola|lalbagh|ashulia)\b/;
+const DHAKA_MORE_BN = /তেজগাঁও|মহাখালী|ফার্মগেট|মালিবাগ|মুগদা|বসুন্ধরা|লালমাটিয়া|শ্যামলী|কল্যাণপুর|পল্লবী|কাফরুল|ডেমরা|সদরঘাট|চকবাজার|আজিমপুর|হাজারীবাগ|নিকুঞ্জ|খিলক্ষেত|দক্ষিণখান|উত্তরখান|তুরাগ|শাহবাগ|পল্টন|কাকরাইল|শান্তিনগর|সিদ্ধেশ্বরী|মগবাজার|রায়েরবাজার|কামরাঙ্গীরচর|গেণ্ডারিয়া|সূত্রাপুর|টিকাটুলি|কমলাপুর|বংশাল|নবাবপুর|শাহজাহানপুর|জুরাইন|দনিয়া|আদাবর|শেখেরটেক|আগারগাঁও|কুড়িল|বাসাবো|গোরান|সবুজবাগ|মানিকনগর|নারিন্দা|পোস্তগোলা|রাজারবাগ|বনশ্রী|গুলিস্তান|জিগাতলা|লালবাগ|আশুলিয়া/;
+const DIST_ESC = (x: string) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const DIST_RE = DIST_ROWS.map(([n, en, bn]) => ({
+    n,
+    en: new RegExp('\\b(?:' + en.split('|').map(DIST_ESC).join('|') + ')\\b', 'g'),
+    bn: new RegExp('(?<![\\u0980-\\u09FF])(?:' + bn.split('|').map(DIST_ESC).join('|') + ')(?:\\u09BE?\\u09DF|\\u09BE?\\u09AF\\u09BC|\\u09C7\\u09B0|\\u09B0|\\u09C7|\\u09A4\\u09C7|\\u0993|\\u0987|\\u098F)?(?![\\u0980-\\u09FF])', 'g'),
+}));
+const DIST_DIVS: Record<string, number> = { Chattogram: 1, Rajshahi: 1, Khulna: 1, Barishal: 1, Sylhet: 1, Rangpur: 1, Mymensingh: 1 };
+// The district named in a text: 'Dhaka' (old Dhaka list first, as before), else the district named LAST (an address ends with its district), else more Dhaka city areas, else ''.
+function districtOf(text: string): string {
+    const raw = String(text ?? '');
+    if (DHAKA_OLD.test(raw)) return 'Dhaka';
+    const t = raw.toLowerCase().replace(/['\u2019\u02BC]/g, '').replace(/[-_.]/g, ' ').replace(/\s+/g, ' ');
+    // A division has the name of a district too ("Bogra, Rajshahi"): a more exact district wins over a division name.
+    let best = -1, res = '', best2 = -1, res2 = '';
+    for (const d of DIST_RE) {
+        for (const re of [d.en, d.bn]) {
+            re.lastIndex = 0;
+            let m: RegExpExecArray | null;
+            while ((m = re.exec(t))) {
+                if (m.index >= best) { best = m.index; res = d.n; }
+                if (!DIST_DIVS[d.n] && m.index >= best2) { best2 = m.index; res2 = d.n; }
+                if (m[0].length === 0) re.lastIndex++;
+            }
+        }
+    }
+    if (res2 || res) return res2 || res;
+    if (DHAKA_MORE_EN.test(t) || DHAKA_MORE_BN.test(raw)) return 'Dhaka';
+    return '';
+}
 // Where the customer is, from his latest message that names a place: 'Dhaka', 'Outside' or '' (not said). Questions are skipped.
 function areaOf(msgs: { role: string; content: string }[]): string {
   const us = msgs.filter((x) => x.role === 'user').map((x) => String(x.content)).reverse();
   for (const u of us) {
     if (/[?？]|\bkoto\b|কত/i.test(u)) continue;
     if (/outside\s+(of\s+)?dhaka|dhaka\s*r?\s*(er\s+)?bah?ire|ঢাকার\s*বাইরে/i.test(u)) return 'Outside';
-    if (/dhaka|ঢাকা|dhanmondi|mirpur|uttara|gulshan|banani|mohammadpur|motijheel|badda|rampura|khilgaon|jatrabari|savar|dhamrai|keraniganj|ধানমন্ডি|মিরপুর|উত্তরা|গুলশান|বনানী|মোহাম্মদপুর|মতিঝিল|বাড্ডা|রামপুরা|সাভার|ধামরাই/i.test(u)) return 'Dhaka';
-    if (DISTS.split(' ').some((d) => new RegExp('\\b' + d + '\\b', 'i').test(u))) return 'Outside';
+    const dz = districtOf(u);
+    if (dz) return dz === 'Dhaka' ? 'Dhaka' : 'Outside';
   }
   return '';
 }
@@ -863,16 +959,30 @@ function deliveryLine(raw: string, bn: boolean): string {
     }
     return (bn ? 'ডেলিভারি: ' : 'Delivery: ') + s.replace(/[.\s]+$/, '') + (bn ? '।' : '.');
 }
-// v10.7: "how many days will delivery take" (koto dine pabo, koto din lagbe, kobe pabo, how long) asks for TIME. The Settings Delivery text answers it only if it says a time.
-const DEL_T1_EN = /\b(kobe|kokhon|kokhono|koto ?din(e|er)?|koy ?din(e)?|kotodine?|how long|how many days|how soon|koto somoy|somoy lagbe|when)\b/;
-const DEL_T2_EN = /\b(pabo|pamu|pai|pabe|asbe|ashbe|ashbo|dibe|dibo|deliver|delivery|get|receive|reach|lagbe|lagse|lage|hobe|hoy)\b/;
-const DEL_T1_BN = /কবে|কখন|কতদিন|কত দিন|কতদিনে|কত দিনে|কতক্ষণ|কত সময়/;
-const DEL_T2_BN = /পাব|পাবো|আসবে|দিবে|ডেলিভারি|পৌঁছ|লাগবে|লাগে|হবে/;
+// v10.8: a delivery TIME question (how long / how many days / when / which day) in Banglish, Bangla and English. The SAME block sits in umb-auto (change both together). The Settings Delivery text answers it only if it says a time.
+const DEL_NOT = /warr?anty|guar?antee|ওয়ারেন্টি|গ্যারান্টি|exchange|return|refund|ফেরত|রিটার্ন|এক্সচেঞ্জ|বদল|restock|stock|স্টক|offer|অফার|\bsale\b|সেল|discount|ডিসকাউন্ট|ছাড়|\bdam\b|daam|price|দাম|মূল্য|\bsize\b|সাইজ|wash|ধোয়া|fade|\bopen\b|close|khola|bondho|খোলা|বন্ধ|office|\bshop\b|\bhours\b|salary|বেতন/i;
+const DEL_CTX = /del[ie]v\w*|dil[ie]v\w*|courier|shipping|dispatch|ডেলিভারি|ডেলিভারী|ডেলিভেরি|কুরিয়ার|order|oder|অর্ডার|\b(pabo|pamu|pete|pathab\w*|pathai\w*|pouch\w*|pocha\w*|asbe|ashbe|hate)\b|পাব|পেতে|পাঠাব|আসবে|পৌঁছ|পৌছ|হাতে/i;
+const DEL_T_DIRECT_EN = /\b(koto+|kto|kotto|koy|koyta|koita|ki)\s*(din|dinn|diner|dine+|diney|dinei|day|days)\b|\b(koto+|kto|kotto|koy)\s*(somoy|samay|shomoy|time|ghonta|ghonte|ghontay|khon|khkon)\b|\bkotok+h?on\b|\bkodin\b|\bkoydin\b|\bkotodin\w*|\bdin\s*(lagbe|lage|lagse|lagche|lagbo|por)\b|\b(somoy|samay|shomoy|time)\s*(lagbe|lage|lagse|lagche)\b|\bghonta\s*(lagbe|lage)\b|delivery\s*(time|somoy|samay|period|duration|date|din)\b|(shipping|dispatch|courier|delivery)\s*(time|period|duration|schedule)\b|how\s+(long|many\s+days?|soon|fast|quickly)|how\s+much\s+time|what\s+(day|date)|\beta\b|estimated\s+delivery|delivery\s+within|within\s+how|take\s+(how\s+)?(long|days?)|\bdays?\s+(will\s+)?it\s+take/;
+const DEL_T_DIRECT_BN = /কত\s*দিন|কতো\s*দিন|কয়\s*দিন|কদিন|ক\s*দিন|কত\s*সময়|কতটা\s*সময়|কতক্ষণ|কত\s*ঘ[ণন]্?টা|সময়\s*লাগ|দিন\s*লাগ|ঘ[ণন]্?টা\s*লাগ|ডেলিভারি\s*(টাইম|সময়|পিরিয়ড|ডেট|তারিখ)|কবে\s*নাগাদ|কোন\s*দিন|কত\s*তারিখ/;
+const DEL_T_WHEN_EN = /\b(kobe+|kobey|kobbe|kokhon|kokhono|kokhn|kkhn|kon\s*din|kon\s*tarikh|when|which\s*day|what\s*day)\b/;
+const DEL_T_WHEN_BN = /কবে|কখন/;
+const DEL_T_DAY_EN = /\b(aj|aji|ajke|ajkei|aaj|aajke|today|tonight|kal|kalke|kalkei|tomorrow|tmrw|porshu|porsu|parshu|poroshu|agamikal|next\s*day|same\s*day|express)\b/;
+const DEL_T_DAY_BN = /আজ|আজকে|আজই|কাল|কালকে|কালই|আগামীকাল|পরশু|সেম\s*ডে|নেক্সট\s*ডে|এক্সপ্রেস/;
+const DEL_T_VERB_EN = /\b(pabo+|pamu|pai|paibo|paba|pabe|pete|pelam|asbe|ashbe|ashbo|asbo|ashe|dibe|dibo|diben|dien|diba|dite|pathaben|pathabe|pathaiben|pathaibo|pathabo|pouchabe|pouchaibo|pouchaise|pouchay|pouchaite|pouche|pochabe|pochaibo|hate\s*pabo|hobe|hoy|hoibo|deliver\w*|receiv\w*|get|arriv\w*|reach\w*|ship\w*|send|sent|come|dispatch\w*)\b/;
+const DEL_T_VERB_BN = /পাব|পাবো|পাবে|পাচ্ছি|পেতে|আসবে|আসতে|দিবে|দিবেন|দেবেন|দেবে|দিতে|পাঠাবেন|পাঠাবে|পৌঁছ|পৌছ|ডেলিভারি|হাতে|হবে|হয়/;
+const DEL_T_QSIG = /[?？]|\b(pabo+|pamu|parben|pareben|possible|sombhob|hobe|hoy)\b|পাব|পারবেন|সম্ভব|হবে/;
 function isDelTimeQ(fresh: string, freshEn: string): boolean {
-    return (DEL_T1_EN.test(freshEn) && DEL_T2_EN.test(freshEn)) || (DEL_T1_BN.test(fresh) && DEL_T2_BN.test(fresh));
+    const bn = String(fresh ?? ''), en = String(freshEn ?? '').toLowerCase().replace(/([a-z])\1{2,}/g, '$1$1');
+    if (DEL_NOT.test(en) || DEL_NOT.test(bn)) return false;
+    const short = en.split(/\s+/).filter(Boolean).length <= 9;
+    const ctx = DEL_CTX.test(en) || DEL_CTX.test(bn);
+    const direct = (DEL_T_DIRECT_EN.test(en) || DEL_T_DIRECT_BN.test(bn)) && (ctx || short);
+    const when = (DEL_T_WHEN_EN.test(en) && DEL_T_VERB_EN.test(en)) || (DEL_T_WHEN_BN.test(bn) && DEL_T_VERB_BN.test(bn));
+    const day = ((DEL_T_DAY_EN.test(en) && DEL_T_VERB_EN.test(en)) || (DEL_T_DAY_BN.test(bn) && DEL_T_VERB_BN.test(bn))) && DEL_T_QSIG.test(en + ' ' + bn);
+    return direct || when || day;
 }
 function delHasTime(raw: string): boolean {
-    return /[\d০-৯]+(?:\s*(?:to|-|–|থেকে|বা)\s*[\d০-৯]+)?\s*(?:দিন|ঘণ্টা|ঘন্টা|days?|hours?|hrs?)|same ?day|next ?day|পরের দিন|এক দিন|একদিন/i.test(String(raw ?? ''));
+    return /[\d০-৯]+(?:\s*(?:to|-|–|থেকে|বা)\s*[\d০-৯]+)?\s*(?:দিন|ঘণ্টা|ঘন্টা|days?|hours?|hrs?)|same ?day|next ?day|working ?days?|business ?days?|কর্মদিবস|পরের দিন|এক দিন|একদিন/i.test(String(raw ?? ''));
 }
 type Of = { fd: number; fdMin: number; bp: number; bd: number; same: boolean; once: boolean; wbn: string; wen: string };
 const numsOfD = (s: string): number[] => (toEn(String(s ?? '')).match(/\d+(?:\.\d+)?/g) ?? []).map(Number);
@@ -1977,6 +2087,19 @@ if (!r9 && offerSet && /free|ফ্রি|\b(?:chara|chhara|chada|bina|without)\
     r9 = say(L('ধন্যবাদ! আমাদের টিম অর্ডারটি যাচাই করে আপনাকে জানাবে।', 'Thank you! Our team will check your order and let you know.'), 'order', true, 'customer says confirm - check the order');
   if (r9) return r9;
 }
+// v10.8: a delivery TIME question ("koto dine pabo", "kobe pabo", "how long", "কত দিনে পাব", "kal pabo?") is answered from the Settings Delivery text only when that text says a time. If it has no time, the charges are given when he also asked for them and the team is told to answer the time. Never the charges alone. Before and after the order.
+if (st.data && !OBJ.test(fresh) && !counter && tokensOf(fresh).length <= 14 && !/\d/.test(toEn(String(fresh))) && isDelTimeQ(String(fresh), toEn(String(fresh)).toLowerCase())) {
+    const dlRaw = String(st.data.delivery ?? '');
+    const hasT = !!dlRaw.trim() && delHasTime(dlRaw);
+    const chQ = /charge|chorge|chaj|চার্জ|taka|টাকা|\bfee\b|cost|khoroch|খরচ/i.test(String(fresh));
+    let tm: string;
+    if (hasT) tm = L('জি, ', 'Sure. ') + deliveryLine(dlRaw, cBn);
+    else if (chQ) tm = L(`জি, ঢাকার ভেতরে ডেলিভারি চার্জ ${toBn(DC_IN)} টাকা এবং ঢাকার বাইরে ${toBn(DC_OUT)} টাকা। ডেলিভারির সময়টা আমাদের টিম আপনাকে জানিয়ে দেবে।`, `Delivery charge is ${DC_IN} taka inside Dhaka and ${DC_OUT} taka outside Dhaka. Our team will let you know the delivery time.`);
+    else tm = L('জি, ডেলিভারির সময়টা আমাদের টিম আপনাকে জানিয়ে দেবে।', 'Sure, our team will let you know the delivery time.');
+    if (!hasT && prevA.some((pv) => similar(pv, tm))) tm = L('জি, টিম আপনাকে সময়টা জানাবে।', 'Our team will tell you the time.');
+    if (!prevA.some((pv) => similar(pv, tm)))
+        return J({ text: addGreeting(tm), language: cBn ? 'bn' : 'en', intent: 'ship', needs_human: !hasT, reason: !hasT ? 'other' : null, staff_note: !hasT ? 'the customer asks how long delivery takes: "' + String(fresh).slice(0, 80) + '" - the Settings Delivery text has no time, please answer in the chat' : '', model: 'rules', left: t.data, script_ok: true, fixes: ['code_more', 'delivery_time'], session: sess });
+}
 if (sess && st.data?.delivery && !sess.wants_to_order && !OBJ.test(fresh) && !counter && tokensOf(fresh).length <= 8
                         && /deliver|ডেলিভারি|courier|কুরিয়ার|shipping|চার্জ|charge/i.test(fresh)
                             && !/\bdam\b|daam|price|দাম|মূল্য|\brate\b|size|সাইজ|colou?r|কালার|\border\b|অর্ডার|\bas[eh]e?\b|\bache\b|আছে|available|stock|\bcod\b|cash\s*on|payment|advance|free|ফ্রি|discount|ডিসকাউন্ট|ছাড়/i.test(fresh)) {
@@ -1985,7 +2108,7 @@ if (sess && st.data?.delivery && !sess.wants_to_order && !OBJ.test(fresh) && !co
                                         if (isDelTimeQ(String(fresh), toEn(String(fresh)).toLowerCase()) && !delHasTime(String(st.data.delivery))) {
                                             const w5 = L('জি, ডেলিভারির সময়টা আমাদের টিম আপনাকে জানিয়ে দেবে।', 'Sure, our team will let you know the delivery time.');
                                             if (!prevA.some((pv) => similar(pv, w5)))
-                                                return J({ text: addGreeting(w5), language: cBn ? 'bn' : 'en', intent: 'ship', needs_human: true, reason: 'other', staff_note: 'the customer asks how many days delivery takes: \"' + String(fresh).slice(0, 80) + '\" - the Settings Delivery text has no time, please answer in the chat', model: 'rules', left: t.data, script_ok: true, fixes: ['delivery_time_team'], session: sess });
+                                                return J({ text: addGreeting(w5), language: cBn ? 'bn' : 'en', intent: 'ship', needs_human: true, reason: 'other', staff_note: 'the customer asks how many days delivery takes: \"' + String(fresh).slice(0, 80) + '\" - the Settings Delivery text has no time, please answer in the chat', model: 'rules', left: t.data, script_ok: true, fixes: ['code_more', 'delivery_time_team'], session: sess });
                                         }
                                         let t5 = L('জি, ', 'Sure. ') + dl5;
                                             const ofr5 = offerSet ? offerSet.of(sprod) : null;
@@ -2466,7 +2589,7 @@ if (what4) { const stkL = Object.entries(byCol).filter(([c, a]) => a.length && (
                         let ph = pmx ? toEn(pmx[0]).replace(/\D/g, '') : '';
                         if (ph.startsWith('88')) ph = ph.slice(2);
                         if (/^1[3-9]\d{8}$/.test(ph)) ph = '0' + ph;
-                        const addrMsg = usersT.slice().reverse().find((u) => !/[?？]|\bkoto\b|কত|deliver|ডেলিভারি|charge|চার্জ/i.test(u) && (ADDR_RE.test(u) || (PHONE_RE.test(toEn(u)) && (tokensOf(u).length >= 7 || (tokensOf(u).length >= 4 && /dhaka|ঢাকা|mirpur|মিরপুর|uttara|উত্তরা|dhanmondi|savar|সাভার|dhamrai|ধামরাই|gazipur|chattogram|chittagong|sylhet|khulna|rajshahi|barisal|barishal|rangpur|mymensingh|comilla|cumilla/i.test(u)) || u.split(/\n|,/).filter((x) => /[A-Za-z\u0980-\u09FF]/.test(x)).length >= 2)))) ?? '';
+                        const addrMsg = usersT.slice().reverse().find((u) => !/[?？]|\bkoto\b|কত|deliver|ডেলিভারি|charge|চার্জ/i.test(u) && (ADDR_RE.test(u) || (PHONE_RE.test(toEn(u)) && (tokensOf(u).length >= 7 || (tokensOf(u).length >= 4 && /dhaka|ঢাকা|mirpur|মিরপুর|uttara|উত্তরা|dhanmondi|savar|সাভার|dhamrai|ধামরাই|gazipur|chattogram|chittagong|sylhet|khulna|rajshahi|barisal|barishal|rangpur|mymensingh|comilla|cumilla/i.test(u) || districtOf(u) !== '') || u.split(/\n|,/).filter((x) => /[A-Za-z\u0980-\u09FF]/.test(x)).length >= 2)))) ?? '';
                         const addrTxt = stripPhone(addrMsg).replace(/\s*[,;\n]\s*/g, ', ').replace(/(,\s*){2,}/g, ', ').replace(/\s+/g, ' ').replace(/^[,\s]+|[,\s]+$/g, '').trim();
                                                    // v8.4: the customer's own name, typed in the same message as the phone (name / phone / address on separate lines, "Name: ...", or "Name, phone, address"). Only when it clearly looks like a name; otherwise empty and the profile name stays.
                         let custName = '';
@@ -2478,8 +2601,7 @@ if (what4) { const stkL = Object.entries(byCol).filter(([c, a]) => a.length && (
                         const nOk = nCand.length >= 2 && nCand.length <= 40 && !/[\d@:?？]/.test(nCand) && !ADDR_RE.test(nCand) && nCand.split(/\s+/).length <= 4 && /[A-Za-z\u0980-\u09FF]/.test(nCand);
                         if (nOk) custName = nCand.replace(/\s+/g, ' ');
                         } 
-                        const oth = DISTS.split(' ').find((d) => new RegExp('\\b' + d + '\\b', 'i').test(addrTxt)) ?? '';
-                        const dist = /dhaka|ঢাকা|dhanmondi|mirpur|uttara|gulshan|banani|mohammadpur|motijheel|badda|rampura|khilgaon|jatrabari|savar|dhamrai|keraniganj|ধানমন্ডি|মিরপুর|উত্তরা|গুলশান|বনানী|মোহাম্মদপুর|মতিঝিল|বাড্ডা|রামপুরা|সাভার|ধামরাই/i.test(addrTxt) ? 'Dhaka' : oth ? oth.charAt(0).toUpperCase() + oth.slice(1) : '';
+                        const dist = districtOf(addrTxt);
                         const pidD = String(sprod?.product_id ?? '');
                         if (/^01[3-9]\d{8}$/.test(ph) && addrTxt.length >= 8 && pidD && price > 0 && os.allOk && os.lines.length) {
                         // v9.9: a NEW product on old details. The phone and address in this chat were sent before we already gave a "team will check" summary (and that summary was not about this product): ask once whether to use them, and make no draft until the customer has answered.
