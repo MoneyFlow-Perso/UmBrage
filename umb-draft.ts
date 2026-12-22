@@ -9,6 +9,7 @@
 // v3.5: order check in code (product, colours, sizes, pieces: asks only what the customer has not said), delivery charge and days from Settings at order time (muted when the Win-Win offer gives free delivery; optional in the first reply with umb_settings.delivery_first), Win-Win offer line in price / stock / discount replies (once per chat).
 // v3.3 (audit): broken-word and placeholder guard, out-of-stock reply built in code, price check per product, phone / address numbers no longer read as sizes, product name aliases, lower temperature.
 // v10 Phase 1 (shadow): a new order engine (read, order, decide, say) runs beside the old rules and only adds a note like v10:ASK_REPLACE_OR_ADD[...] to the log; no reply changes.
+// v10.13 (22 Dec): spelling Part 3 - a misspelled product / colour / district word is matched against the LIVE catalogue: sure = read as the right word, unsure = ONE question to the customer ("Did you mean Navy?"); code only, no AI call (see SPELL block above handleReq).
 // v10.12 (21 Dec): the availability reply uses his approved stock-list layout (intro, price, question, blank line, "স্টকে আছে:" and one line per colour) in every path - do not change it without asking him. v10.11 (21 Dec): "Nebo na" / "thak ekhon" / cancel puts the order on hold, so a later "ok thanks" is thanks and not a yes. v10.10 (20 Dec): one colour spelling list (more colours, misspellings, Banglish, Bangla) and product spelling variants (hudi, jaket, trauser ...), used only where nothing was found before. v10.9 (20 Dec): ONE district list (districtOf: 64 districts, page spelling, English / Banglish / Bangla variants, more Dhaka city areas); the order draft saves that name. v10.8 (20 Dec): many more ways to ask the delivery TIME (koto dine pabo, koto din lagbe, kobe pabo, how long, kal pabo?, কত দিনে পাব, ডেলিভারি টাইম ...) in one detector shared with umb-auto; a time question is answered before the charge rules. v10.7: "koto dine pabo" (how many days) is a TIME question, not a charge question: asked after the order or before it, it is answered from the Settings Delivery text only when that text has a time (days / hours); when the text has only charges, the customer gets one short line that the team will tell the time and the team is flagged (no charges instead of a time). The Bangla word in the team-will-check lines is now দ্রুত (was শিগগিরই).
 // v10.6 (20 Dec): after the order (team-will-check or ORD- confirmed message in the chat) a message that does not change the order is a closing message: thanks / ok, "delivery kobe pabo", a request like "taratari pathaia diyen" get a short code reply; the order summary and the draft are never sent again for them.
 // v10.5 (20 Dec): delivery charges read from Settings (delivery_dhaka / delivery_outside, default 60 / 120) instead of fixed numbers; the total in the first order summary / change reply now says (ডেলিভারি ফ্রি) when free delivery applies.
@@ -110,7 +111,8 @@ return [
                                                                                                                                                                                                                             { const sl = topic === 'colour_size' ? stockListParts(B.sess, bn, 'both')[0] : null; return mk('CLARIFY', B.greet((sl ? sl.info + ' ' : '') + (bn ? CLAR[topic].bn : CLAR[topic].en)), topic, note, false, null); }
                                                                                                                                                                                                                                 };
                                                                                                                                                                                                                                     B.clarify = clarify; B.handover = handover;
-                                                                                                                                                                                                                                        // decided before the AI was asked (payment, complaint, no product named)
+                                                                                                                                                                                                                                        if (fx.includes('spell_q')) return mk('CLARIFY', o.text, 'spell', 'asked the customer which word they meant (spelling)', false, null);
+// decided before the AI was asked (payment, complaint, no product named)
                                                                                                                                                                                                                                             if (fx.includes('pre:payment')) return handover('payment message - staff checks it', 'other');
                                                                                                                                                                                                                                                 if (fx.includes('pre:complaint')) return handover('complaint or refund', 'complaint');
         if (fx.includes('size_chart_none')) return handover('asks for measurements - no numbers in the Size chart for this', 'unknown_detail');
@@ -1364,6 +1366,133 @@ if (act.act !== 'NOOP' || !last) last = act;
 }
 return last && last.act !== 'NOOP' ? { act: last, prod: String(cur?.name ?? '') } : null;
 }
+// ===== v10.13 SPELL (Part 3): fuzzy matching against the LIVE catalogue (products, colours, districts), code only =====
+// Sure (6+ letters, one letter off, one match) -> the word is read as the catalogue word. Unsure -> ONE question to the customer ("Did you mean Navy?"); yes (or the right word typed) continues the message as if it had been typed right; anything else drops the guess.
+// Never for sizes, numbers or short words (under 5 letters). Words the shop or the language already knows are never touched.
+const SP_STOP = new Set<string>((
+  'about above after again agree always amount another answer anyone anything arrange available because before behind believe below better between bigger bought bring budget button cannot carry change charge check choose clear close colour colours color colors comes coming common complain confirm confirmed contact could courier cover customer dealer deliver delivered delivery demand design details didnt doesnt dollar double during easily either enough every exact extra family final finish first follow found friend further gather getting given going great happen happy having heard hello hence house however hundred inside instead issue itself later learn leave light limit little local maybe measure message mobile money month mostly nearly needed never notice number offer office online order orders other others outside packet parcel people phone piece pieces place please point polite price prices print private problem product products proper quality quick quite rather ready really receive refund remain reply report return right round scheme search second select seller sending seven several share should simple since small social someone something sorry sound speak special spend stage start still stock store street strong submit sure system taken talk tell thank thanks their there these thing things think third those three through ticket today together tomorrow total touch track trust under until update using usual value wanted wasnt whole which while whose wider within without would write wrong years yours block short shorts trxid bkash bikash nagad rocket cancel cancle cencel ' +
+  'korben korbo korte korbe korle koren koyta koyti kotota pabo pabon pathan pathaben pathabo pathai pathaiya pathaya pathano pathiye bolben bolbo bolun dilam diben dibo dibe nibo nebo chaichi chaile lagbe lagena lagche hobe holo hoyeche hoyese achhe ashbe ashle apnar apnara amader amara tomar apni kothay kivabe kibhabe kemon keno kobe kokhon ekhon tarpor bhalo valo kharap sundor shundor thikache thikase dhonnobad dhonyobad dhanyabad shukriya salam assalamualaikum walaikum alaikum assalamu nambar nomber taratari jaldi dorkar dorkari lagbena cholbe cholche chole bujhte bujhlam bujhechi bujhini janaben janiye janan jante janbo bolchi bolchen bolechen dekhen dekhte dekhbo dekhun dekhaben dekhao dilen dichi dicchi dicchen niben nilam nilen nicchi niyechi niyesi pathalam pathachhi pathachi pathaisi pathaiyen pathaisen anben ashen ashbo asche giyese giyeche jaben jacche jachhe jaite thakbe thakbo thakben thakle thaken thakche thakuk hobena hoilo hoise hoyni hoynai pathaite pathaiben pathaben kinbo kinben kinte kinlam kinechi kisu kichu kichhu kono konta kon onek onekei ekdom ekdin duidin tinday chardin dukan dokan dokaner ekhane okhane sekhane shobar shobai sobai sobar'
+).split(/\s+/).filter(Boolean));
+let SP_KNOWN_BASE: Set<string> | null = null;
+function spKnownBase(): Set<string> {
+    if (SP_KNOWN_BASE) return SP_KNOWN_BASE;
+    const s = new Set<string>(SP_STOP);
+    const addW = (x: string) => { for (const w of String(x).toLowerCase().split(/[^a-z]+/)) if (w) s.add(w); };
+    PROD_GROUPS.forEach((g) => g.forEach(addW));
+    Object.keys(COLOR_ALIAS).forEach((k) => { addW(k); COLOR_ALIAS[k].forEach(addW); });
+    DIST_ROWS.forEach(([n, en]) => { addW(n); en.split('|').forEach(addW); });
+    BNW.forEach(addW);
+    SP_KNOWN_BASE = s;
+    return s;
+}
+type SpW = { canon: string; kind: 'prod' | 'col' | 'dist' };
+type SpHit = { tok: string; opts: string[]; mode: 'auto' | 'ask'; kind: string };
+// edit distance with swapped neighbours counted as one slip ("hoodei" -> "hoodie")
+function spLev(a: string, b: string): number {
+    const m = a.length, n = b.length;
+    const d: number[][] = [];
+    for (let i = 0; i <= m; i++) { d.push([]); for (let j = 0; j <= n; j++) d[i].push(i === 0 ? j : j === 0 ? i : 0); }
+    for (let i = 1; i <= m; i++) for (let j = 1; j <= n; j++) {
+        d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+        if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) d[i][j] = Math.min(d[i][j], d[i - 2][j - 2] + 1);
+    }
+    return d[m][n];
+}
+// the live words: product-name words, colour words of the variants, single-word districts
+function spVocab(prods: any[], colours: string[]): Map<string, SpW> {
+    const w = new Map<string, SpW>();
+    const add = (word: string, kind: SpW['kind']) => { const k = word.toLowerCase(); if (/^[a-z]{4,}$/.test(k) && !w.has(k)) w.set(k, { canon: word, kind }); };
+    for (const p of prods) for (const x of String(p.name ?? '').split(/[^A-Za-z]+/)) add(x, 'prod');
+    for (const c of colours) for (const x of String(c ?? '').split(/[^A-Za-z]+/)) if (!COLOUR_SKIP.has(x.toLowerCase())) add(x, 'col');
+    for (const [n] of DIST_ROWS) if (!/\s/.test(n)) add(n, 'dist');
+    return w;
+}
+function spScan(text: string, V: Map<string, SpW>): SpHit[] {
+    const out: SpHit[] = [];
+    const t = String(text ?? '');
+    const known = spKnownBase();
+    const nWords = t.split(/\s+/).filter(Boolean).length;
+    const addrCtx = (ADDR_RE.test(t) || PHONE_RE.test(toEn(t))) && !districtOf(t);
+    const re = /[A-Za-z]+/g;
+    let m: RegExpExecArray | null;
+    while ((m = re.exec(t))) {
+        const tok = m[0], low = tok.toLowerCase();
+        if (low.length < 5 || low.length > 14) continue;
+        const prev = t[m.index - 1] ?? '', next = t[m.index + tok.length] ?? '';
+        if (/[0-9_@#\/]/.test(prev) || /[0-9_@\/]/.test(next)) continue; // trx ids, links, house numbers
+        if (known.has(low) || V.has(low)) continue;
+        const maxd = low.length >= 7 ? 2 : 1; // two slips only from 7 letters up, and then the last letter must match (asked, never silent)
+        const found: { canon: string; kind: string; d: number; len: number }[] = [];
+        V.forEach((v, w) => {
+            if (w[0] !== low[0] || Math.abs(w.length - low.length) > maxd) return;
+            if (v.kind === 'dist' && (!addrCtx || low.length < 6)) return;
+            const d = spLev(low, w);
+            if (d === 2 && (w[w.length - 1] !== low[low.length - 1] || w.length < 6)) return;
+            if (d <= maxd) found.push({ canon: v.canon, kind: v.kind, d, len: w.length });
+        });
+        if (!found.length) continue;
+        const dmin = Math.min(...found.map((f) => f.d));
+        const top = found.filter((f) => f.d === dmin);
+        const canons = Array.from(new Set(top.map((f) => f.canon)));
+        if (canons.length > 2) continue;
+        const kind = top[0].kind;
+        const auto = canons.length === 1 && low.length >= 6 && dmin === 1 && top[0].len >= 6 && kind !== 'dist';
+        if (!auto && low.length === 5 && nWords > 8) continue; // 5-letter guesses only in short messages
+        out.push({ tok, opts: canons, mode: auto ? 'auto' : 'ask', kind });
+    }
+    return out;
+}
+const SP_QBN = (o: string[]) => 'আপনি কি ' + o.join(' নাকি ') + ' বোঝাচ্ছেন?';
+const SP_QEN = (o: string[]) => 'Did you mean ' + o.join(' or ') + '?';
+const spQOpts = (s: string): string[] => {
+    const a = /আপনি কি ([A-Za-z' \u0980-\u09FF]+?) বোঝাচ্ছেন\?/.exec(s), e = /Did you mean ([A-Za-z' ]+?)\?/.exec(s);
+    return (a ? a[1].split(' নাকি ') : e ? e[1].split(' or ') : []).map((x) => x.trim()).filter(Boolean);
+};
+const spRe = (w: string) => new RegExp('(?<![A-Za-z])' + w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?![A-Za-z])', 'gi');
+// changes the messages in place; returns the question to ask (or null) and notes for the Auto Log
+function spPass(msgs: { role: string; content: string }[], V: Map<string, SpW>): { ask: string[] | null; fx: string[] } {
+    const fx: string[] = [];
+    const n = msgs.length;
+    // 1. the customer's answer to our question: "yes" (one option) or the right word typed -> the earlier message is repaired and the question + answer are taken out
+    if (n >= 3 && msgs[n - 1].role === 'user' && msgs[n - 2].role === 'assistant' && msgs[n - 3].role === 'user') {
+        const qo = spQOpts(msgs[n - 2].content);
+        if (qo.length) {
+            const ans = String(msgs[n - 1].content);
+            const named = qo.filter((o) => spRe(o).test(ans));
+            const chosen = named.length === 1 ? named[0] : (!named.length && qo.length === 1 && YES_RE.test(yesWords(ans)) ? qo[0] : '');
+            if (chosen) {
+                const orig = msgs[n - 3];
+                const h = spScan(orig.content, V).find((x) => x.mode === 'ask' && x.opts.includes(chosen));
+                if (h) {
+                    const fixed = String(orig.content).replace(spRe(h.tok), chosen);
+                    const pure = ans.trim().split(/\s+/).length <= 3;
+                    orig.content = pure ? fixed : fixed + '\n' + ans;
+                    msgs.splice(n - 2, 2);
+                    fx.push('spell_yes:' + h.tok + '>' + chosen);
+                }
+            }
+        }
+    }
+    const lastA = msgs.map((x) => x.role).lastIndexOf('assistant');
+    // 2. sure fixes (every customer message, the same way each turn)
+    msgs.forEach((m, k) => {
+        if (m.role !== 'user') return;
+        for (const h of spScan(m.content, V)) {
+            if (h.mode !== 'auto') continue;
+            m.content = String(m.content).replace(spRe(h.tok), h.opts[0]);
+            if (k > lastA) fx.push('spell_auto:' + h.tok + '>' + h.opts[0]);
+        }
+    });
+    // 3. unsure ones in the new messages: one question, never the same one twice in a row
+    let ask: string[] | null = null;
+    for (let k = lastA + 1; k < msgs.length && !ask; k++) {
+        if (msgs[k].role !== 'user') continue;
+        const h = spScan(msgs[k].content, V).find((x) => x.mode === 'ask');
+        if (h) { ask = h.opts; fx.push('spell_ask:' + h.tok + '>' + h.opts.join('/')); }
+    }
+    if (ask && lastA >= 0 && spQOpts(msgs[lastA].content).join('|') === ask.join('|')) ask = null;
+    return { ask, fx };
+}
 const handleReq = async (req: Request, rq: { shadow: string }) => {
     if (req.method === 'OPTIONS')
         return new Response('ok', { headers: cors });
@@ -1464,6 +1593,16 @@ return J({ error: 'could not read products or variants (' + String((pr.error ?? 
         // Placeholder texts such as "Not yet" in pitch / description are hidden from the AI.
         const prods: any[] = (pr.data ?? []).map((p: any) => ({ ...p, pitch: clean(p.pitch), description: clean(p.description) }));
         const priceSet = new Set<number>(prods.map((p: any) => Number(p.price)).filter((n: number) => n > 0));
+// v10.13 SPELL: repair misspelled product / colour / district words (sure ones silently, an answer to our question applied) before anything reads the messages
+let spellAsk: string[] | null = null;
+let spellFx: string[] = [];
+if (!template && !follow) {
+    try {
+        const vck0 = pickKey(va.data ?? [], /colou?r/i, ['color', 'colour']);
+        const sp = spPass(msgs, spVocab(prods, (va.data ?? []).map((x: any) => String(x[vck0] ?? ''))));
+        spellAsk = sp.ask; spellFx = sp.fx;
+    } catch (_e) { /* spelling help must never stop a reply */ }
+}
         // Show the 5 approved examples closest to what the customer just wrote.
         const lastUser = [...msgs].reverse().find((m) => m.role === 'user')?.content ?? '';
         const toks = (s: string) => new Set(s.toLowerCase().split(/[\s.,!?;:()"'\u0964]+/).filter((w) => w.length > 1));
@@ -1666,7 +1805,11 @@ const holdStock = () => J({ text: '', language: cBn ? 'bn' : 'en', intent: 'stoc
                                                                                                                                                return payFx(addGreeting(L('ধন্যবাদ! অনুগ্রহ করে ট্রানজেকশন আইডি, অথবা যে নম্বর থেকে পাঠিয়েছেন তার শেষ ৩-৪ সংখ্যা, বা পেমেন্টের স্ক্রিনশট পাঠিয়ে দিন।', 'Thank you! Please send the transaction ID, or the last 3-4 digits of the number you paid from, or a screenshot of the payment.')), 'payask');
                                                                                                                                                }
                                                                                                                                                } 
-                                                                                                                                                            // cancel / "where is my order": never "which product?", and never claim anything was cancelled
+                                                                                                                                                            // v10.13 SPELL: one question when a word is not clear (code only, no AI call)
+if (spellAsk && !mediaOnly && !follow && !template) {
+    return J({ text: addGreeting(L(SP_QBN(spellAsk), SP_QEN(spellAsk))), language: cBn ? 'bn' : 'en', intent: 'order', needs_human: false, reason: null, model: 'rules', left: t.data, script_ok: true, fixes: ['spell_q'].concat(spellFx), session: sess });
+}
+// cancel / "where is my order": never "which product?", and never claim anything was cancelled
   const exK = mediaOnly ? 'none' : unExisting(fresh);
   if ((exK === 'cancel' && /cancel|cancle|cencel|batil|বাতিল|order|oder|অর্ডার/i.test(fresh)) || (exK === 'status' && /order|oder|অর্ডার|parcel|পার্সেল/i.test(fresh))) {
     return J({ text: addGreeting(L('ধন্যবাদ! আপনার অর্ডারের বিষয়টি আমাদের টিম দেখে আপনাকে জানাবে।', 'Thank you! Our team will check your order and get back to you.')), language: cBn ? 'bn' : 'en', intent: 'order', needs_human: true, reason: 'other', model: 'rules', left: t.data, script_ok: true, fixes: ['existing_order'], session: sess });
