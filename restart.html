@@ -867,15 +867,19 @@ var pr=[];for(var b=0;b<ord.length;b++){var cl='',got=[],odd=false,has=false;nd(
    out.items.push({k:k,i:vi<0?0:vi,q:cb.length>1?1:qty})})});
  return out}
 /* v51: read the items from the last order summary we sent the customer (same list the customer saw) */
-function sumItems(c,P){var nd=function(s){return String(s).replace(/[০-৯]/g,function(d){return '০১২৩৪৫৬৭৮৯'.indexOf(d)})},ms=(c.msgs||[]).filter(function(m){return m.r==='a'&&m.t&&m.st!=='discarded'}).slice(-14),a,k;
- for(a=ms.length-1;a>=0;a--){var tx=String(ms[a].t);
-  for(k=0;k<P.length;k++){var nm=String(P[k].name||'');if(!nm)continue;var at=tx.lastIndexOf(nm+' \u2014 ');if(at<0)continue;
-   var seg=tx.slice(at+nm.length+3).split(/\s\u2014\s|\u0964|\.\s|\.$|\n/)[0].split(', '),res=[],ok=seg.length>0;
-   seg.forEach(function(s){s=s.trim();var m=s.match(/^(.*?)\s+(?:([০-৯0-9]+)\s*টি|\u00D7\s?(\d+))$/);if(!m){ok=false;return}
+function sumItems(c,P){var nd=function(s){return String(s).replace(/[\u09E6-\u09EF]/g,function(d){return '\u09E6\u09E7\u09E8\u09E9\u09EA\u09EB\u09EC\u09ED\u09EE\u09EF'.indexOf(d)})},ms=(c.msgs||[]).filter(function(m){return m.r==='a'&&m.t&&m.st!=='discarded'}).slice(-14),a,k;
+ /* v53: every product of the last summary (Jacket - Black M 1. Hoodie - Navy M 1.), in the order the customer saw them */
+ for(a=ms.length-1;a>=0;a--){var tx=String(ms[a].t),sg=[];
+  for(k=0;k<P.length;k++){var nm=String(P[k].name||'');if(!nm)continue;var at=tx.lastIndexOf(nm+' \u2014 ');if(at<0)continue;if(at>0&&/[A-Za-z\-]/.test(tx.charAt(at-1)))continue;sg.push({k:k,at:at,nm:nm})}
+  if(!sg.length)continue;sg.sort(function(x,y){return x.at-y.at});
+  var all=[],ok=true;
+  sg.forEach(function(g){var seg=tx.slice(g.at+g.nm.length+3).split(/\s\u2014\s|\u0964|\.\s|\.$|\n/)[0].split(', '),res=[],good=seg.length>0;
+   seg.forEach(function(s){s=s.trim();var m=s.match(/^(.*?)\s+(?:([\u09E6-\u09EF0-9]+)\s*\u099F\u09BF|\u00D7\s?(\d+))$/);if(!m){good=false;return}
     var q=parseInt(nd(m[2]||m[3]),10)||1,lb=m[1].trim().toLowerCase(),vi=-1;
-    P[k].v.forEach(function(v,n){if(vi<0&&((v.c||'')+' '+(v.z||'')).trim().toLowerCase()===lb)vi=n});
-    if(vi<0){ok=false;return}res.push({k:k,i:vi,q:q})});
-   if(ok&&res.length)return res}}
+    P[g.k].v.forEach(function(v,n){if(vi<0&&((v.c||'')+' '+(v.z||'')).trim().toLowerCase()===lb)vi=n});
+    if(vi<0){good=false;return}res.push({k:g.k,i:vi,q:q})});
+   if(!good||!res.length)ok=false;else all=all.concat(res)});
+  if(ok&&all.length)return all}
  return[]}
 /* v51: warn when this chat already has an open draft made from the chat */
 async function openDraftWarn(c,dlg){try{if(!sb||!/^[0-9a-f]{8}-/i.test(String(c.id)))return;var r=await sb.from('umb_orders').select('order_no').eq('conversation_id',c.id).eq('source','chat').eq('status','draft').order('created_at',{ascending:false}).limit(3);if(r.error||!(r.data||[]).length)return;
