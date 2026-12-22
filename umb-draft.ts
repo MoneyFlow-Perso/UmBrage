@@ -9,6 +9,7 @@
 // v3.5: order check in code (product, colours, sizes, pieces: asks only what the customer has not said), delivery charge and days from Settings at order time (muted when the Win-Win offer gives free delivery; optional in the first reply with umb_settings.delivery_first), Win-Win offer line in price / stock / discount replies (once per chat).
 // v3.3 (audit): broken-word and placeholder guard, out-of-stock reply built in code, price check per product, phone / address numbers no longer read as sizes, product name aliases, lower temperature.
 // v10 Phase 1 (shadow): a new order engine (read, order, decide, say) runs beside the old rules and only adds a note like v10:ASK_REPLACE_OR_ADD[...] to the log; no reply changes.
+// v10.15 (22 Dec): spelling Part 4 - approved word meanings (umb_unknown_words) are applied to customer messages, ignored words are never asked about, unmatched words are saved for admin review (code only, no AI call).
 // v10.14 (22 Dec): (1) a confirmed spelling guess stays repaired in the next turns, and the customer's answer is read in many ways (yes in any form, the right word typed, carrying on with the order, no); (2) SEVERAL PRODUCTS IN ONE ORDER: the order list is read back from our last order summary, the summary shows every product, the offer / delivery / total work on the whole order and the order draft carries every product (umb-auto expands it).
 // v10.13 (22 Dec): spelling Part 3 - a misspelled product / colour / district word is matched against the LIVE catalogue: sure = read as the right word, unsure = ONE question to the customer ("Did you mean Navy?"); code only, no AI call (see SPELL block above handleReq).
 // v10.12 (21 Dec): the availability reply uses his approved stock-list layout (intro, price, question, blank line, "স্টকে আছে:" and one line per colour) in every path - do not change it without asking him. v10.11 (21 Dec): "Nebo na" / "thak ekhon" / cancel puts the order on hold, so a later "ok thanks" is thanks and not a yes. v10.10 (20 Dec): one colour spelling list (more colours, misspellings, Banglish, Bangla) and product spelling variants (hudi, jaket, trauser ...), used only where nothing was found before. v10.9 (20 Dec): ONE district list (districtOf: 64 districts, page spelling, English / Banglish / Bangla variants, more Dhaka city areas); the order draft saves that name. v10.8 (20 Dec): many more ways to ask the delivery TIME (koto dine pabo, koto din lagbe, kobe pabo, how long, kal pabo?, কত দিনে পাব, ডেলিভারি টাইম ...) in one detector shared with umb-auto; a time question is answered before the charge rules. v10.7: "koto dine pabo" (how many days) is a TIME question, not a charge question: asked after the order or before it, it is answered from the Settings Delivery text only when that text has a time (days / hours); when the text has only charges, the customer gets one short line that the team will tell the time and the team is flagged (no charges instead of a time). The Bangla word in the team-will-check lines is now দ্রুত (was শিগগিরই).
@@ -1386,7 +1387,7 @@ function spKnownBase(): Set<string> {
     SP_KNOWN_BASE = s;
     return s;
 }
-type SpW = { canon: string; kind: 'prod' | 'col' | 'dist' };
+type SpW = { canon: string; kind: 'prod' | 'col' | 'dist' | 'skip' };
 type SpHit = { tok: string; opts: string[]; mode: 'auto' | 'ask'; kind: string };
 // edit distance with swapped neighbours counted as one slip ("hoodei" -> "hoodie")
 function spLev(a: string, b: string): number {
@@ -1425,6 +1426,7 @@ function spScan(text: string, V: Map<string, SpW>): SpHit[] {
         const maxd = low.length >= 7 ? 2 : 1; // two slips only from 7 letters up, and then the last letter must match (asked, never silent)
         const found: { canon: string; kind: string; d: number; len: number }[] = [];
         V.forEach((v, w) => {
+            if (v.kind === 'skip') return;
             if (w[0] !== low[0] || Math.abs(w.length - low.length) > maxd) return;
             if (v.kind === 'dist' && (!addrCtx || low.length < 6)) return;
             const d = spLev(low, w);
@@ -1510,6 +1512,41 @@ function spPass(msgs: { role: string; content: string }[], V: Map<string, SpW>):
     }
     if (ask && lastA >= 0 && spQOpts(msgs[lastA].content).join('|') === ask.join('|')) ask = null;
     return { ask, fx };
+}
+// ===== v10.15 WORDS (Part 4): approved meanings + collecting unknown words =====
+type UkRow = { word: string; status: string; meaning: string | null };
+// common words that can stand before "ase / nibo / price" and are never a product, colour or district
+const UK_STOP = new Set<string>(('ase ace ache asey achey nai nei nibo nebo lagbe chai den din dao dam price color colour kalar size sizes saiz stock eta ata oita ota eita sheta ami apni apnar amar amake ki kono kon koto koyta aro aar ar o and the any have you your this that these those new notun onno onek aro more other sob shob all ekta akta duita dui tin char pic pcs piece ta ti tao ebong naki naku ekhon akhon pore please plz pls diye die kore kora korte hobe hoy jabe delivery charge offer discount free cod cash order confirm number phone address picture pic photo chobi video link bro vai bhai apu sir madam dear hello hii hey yes yess ok okay thanks xxl xxxl xxs gula guli gulo ogula egula eigula oigula sei same ager porer shei baki matro sudhu shudhu only').split(' '));
+// the word just before "ase / nibo / lagbe / price ...": the place where a product or colour name stands
+function ukFind(text: string, V: Map<string, SpW>): string[] {
+    const out: string[] = [];
+    const known = spKnownBase();
+    const re = /(?<![A-Za-z0-9_@\/.])([A-Za-z]{3,20})(?=\s+(?:er\s+(?:dam|price)|ase|ace|ache|asey|achey|nibo|nebo|lagbe|chai|den|din|dao|price|dam|color|colour|kalar)(?![A-Za-z]))/g;
+    let m: RegExpExecArray | null;
+    while ((m = re.exec(String(text ?? '')))) {
+        const w = m[1].toLowerCase();
+        if (UK_STOP.has(w) || known.has(w) || V.has(w) || UN_BUY.has(w) || out.includes(w)) continue;
+        out.push(w);
+    }
+    return out.slice(0, 3);
+}
+// approved words are read as their meaning (customer messages only, the same way on every turn); ignored and approved words are never guessed or asked
+function ukApply(msgs: { role: string; content: string }[], rows: UkRow[], V: Map<string, SpW>): string[] {
+    const fx: string[] = [];
+    const lastA = msgs.map((x) => x.role).lastIndexOf('assistant');
+    for (const r of rows) {
+        const w = String(r.word ?? '').toLowerCase().trim();
+        if (!w || r.status === 'new') continue;
+        if (r.status === 'approved' && r.meaning) {
+            msgs.forEach((x, k) => {
+                if (x.role !== 'user' || !spRe(w).test(String(x.content))) return;
+                x.content = String(x.content).replace(spRe(w), () => String(r.meaning));
+                if (k > lastA) fx.push('word_map:' + w + '>' + r.meaning);
+            });
+        }
+        if (!V.has(w)) V.set(w, { canon: w, kind: 'skip' });
+    }
+    return fx;
 }
 // ===== v10.14 CART: several products in one order. The list is read back from OUR last order summary ("Jacket — Black M ১টি। Hoodie — Navy M ১টি।"): what the customer saw is the order. =====
 type CartLine = { c: string; z: string; q: number };
@@ -1728,8 +1765,25 @@ const cartVrows: { pid: any; color: string; size: string }[] = [];
 if (!template && !follow) {
     try {
         const vck0 = pickKey(va.data ?? [], /colou?r/i, ['color', 'colour']);
-        const sp = spPass(msgs, spVocab(prods, (va.data ?? []).map((x: any) => String(x[vck0] ?? ''))));
-        spellAsk = sp.ask; spellFx = sp.fx;
+        const V = spVocab(prods, (va.data ?? []).map((x: any) => String(x[vck0] ?? '')));
+        // v10.15: the word list is read and written by the server only, and only for a real chat
+        const ukDb = svcKey && b.conversation_id ? createClient(Deno.env.get('SUPABASE_URL')!, svcKey) : null;
+        let ukRows: UkRow[] = [];
+        if (ukDb) {
+            const q: any = await ukDb.from('umb_unknown_words').select('word,status,meaning').eq('business_id', biz).neq('status', 'new').order('last_seen', { ascending: false }).limit(500);
+            ukRows = q.data ?? [];
+        }
+        const ukFx = ukApply(msgs, ukRows, V);
+        const lastAu = msgs.map((x) => x.role).lastIndexOf('assistant');
+        const fromU = msgs.map((x, k) => (x.role === 'user' && k > lastAu ? String(x.content) : '')).filter(Boolean);
+        const sp = spPass(msgs, V);
+        spellAsk = sp.ask; spellFx = ukFx.concat(sp.fx);
+        if (ukDb) {
+            const notes = new Map<string, string>();
+            for (const u of fromU) for (const w of ukFind(u, V)) notes.set(w, u);
+            for (const f of sp.fx) { const mm = /^spell_ask:([^>]+)>/.exec(f); if (mm) notes.set(mm[1].toLowerCase(), fromU.find((u) => spRe(mm[1]).test(u)) ?? ''); }
+            for (const [w, s] of notes) await ukDb.rpc('umb_unknown_note', { p_business_id: biz, p_word: w, p_sample: s });
+        }
         // v10.14 CART: a message that takes a product out of the order is turned into what is left of it, the same way on every turn
         const vsk0 = pickKey(va.data ?? [], /size/i, ['size']);
         (va.data ?? []).forEach((v: any) => cartVrows.push({ pid: v.product_id, color: String(v[vck0] ?? '').trim(), size: String(v[vsk0] ?? '').trim() }));
