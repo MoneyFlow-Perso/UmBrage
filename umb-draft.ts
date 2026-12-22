@@ -9,6 +9,7 @@
 // v3.5: order check in code (product, colours, sizes, pieces: asks only what the customer has not said), delivery charge and days from Settings at order time (muted when the Win-Win offer gives free delivery; optional in the first reply with umb_settings.delivery_first), Win-Win offer line in price / stock / discount replies (once per chat).
 // v3.3 (audit): broken-word and placeholder guard, out-of-stock reply built in code, price check per product, phone / address numbers no longer read as sizes, product name aliases, lower temperature.
 // v10 Phase 1 (shadow): a new order engine (read, order, decide, say) runs beside the old rules and only adds a note like v10:ASK_REPLACE_OR_ADD[...] to the log; no reply changes.
+// v10.14 (22 Dec): (1) a confirmed spelling guess stays repaired in the next turns, and the customer's answer is read in many ways (yes in any form, the right word typed, carrying on with the order, no); (2) SEVERAL PRODUCTS IN ONE ORDER: the order list is read back from our last order summary, the summary shows every product, the offer / delivery / total work on the whole order and the order draft carries every product (umb-auto expands it).
 // v10.13 (22 Dec): spelling Part 3 - a misspelled product / colour / district word is matched against the LIVE catalogue: sure = read as the right word, unsure = ONE question to the customer ("Did you mean Navy?"); code only, no AI call (see SPELL block above handleReq).
 // v10.12 (21 Dec): the availability reply uses his approved stock-list layout (intro, price, question, blank line, "স্টকে আছে:" and one line per colour) in every path - do not change it without asking him. v10.11 (21 Dec): "Nebo na" / "thak ekhon" / cancel puts the order on hold, so a later "ok thanks" is thanks and not a yes. v10.10 (20 Dec): one colour spelling list (more colours, misspellings, Banglish, Bangla) and product spelling variants (hudi, jaket, trauser ...), used only where nothing was found before. v10.9 (20 Dec): ONE district list (districtOf: 64 districts, page spelling, English / Banglish / Bangla variants, more Dhaka city areas); the order draft saves that name. v10.8 (20 Dec): many more ways to ask the delivery TIME (koto dine pabo, koto din lagbe, kobe pabo, how long, kal pabo?, কত দিনে পাব, ডেলিভারি টাইম ...) in one detector shared with umb-auto; a time question is answered before the charge rules. v10.7: "koto dine pabo" (how many days) is a TIME question, not a charge question: asked after the order or before it, it is answered from the Settings Delivery text only when that text has a time (days / hours); when the text has only charges, the customer gets one short line that the team will tell the time and the team is flagged (no charges instead of a time). The Bangla word in the team-will-check lines is now দ্রুত (was শিগগিরই).
 // v10.6 (20 Dec): after the order (team-will-check or ORD- confirmed message in the chat) a message that does not change the order is a closing message: thanks / ok, "delivery kobe pabo", a request like "taratari pathaia diyen" get a short code reply; the order summary and the draft are never sent again for them.
@@ -111,7 +112,7 @@ return [
                                                                                                                                                                                                                             { const sl = topic === 'colour_size' ? stockListParts(B.sess, bn, 'both')[0] : null; return mk('CLARIFY', B.greet((sl ? sl.info + ' ' : '') + (bn ? CLAR[topic].bn : CLAR[topic].en)), topic, note, false, null); }
                                                                                                                                                                                                                                 };
                                                                                                                                                                                                                                     B.clarify = clarify; B.handover = handover;
-                                                                                                                                                                                                                                        if (fx.includes('spell_q')) return mk('CLARIFY', o.text, 'spell', 'asked the customer which word they meant (spelling)', false, null);
+                                                                                                                                                                                                                                        if (fx.includes('spell_q') || fx.includes('prod_q')) return mk('CLARIFY', o.text, 'spell', 'asked the customer which word they meant (spelling)', false, null);
 // decided before the AI was asked (payment, complaint, no product named)
                                                                                                                                                                                                                                             if (fx.includes('pre:payment')) return handover('payment message - staff checks it', 'other');
                                                                                                                                                                                                                                                 if (fx.includes('pre:complaint')) return handover('complaint or refund', 'complaint');
@@ -1449,29 +1450,46 @@ const spQOpts = (s: string): string[] => {
     return (a ? a[1].split(' নাকি ') : e ? e[1].split(' or ') : []).map((x) => x.trim()).filter(Boolean);
 };
 const spRe = (w: string) => new RegExp('(?<![A-Za-z])' + w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?![A-Za-z])', 'gi');
+// How did the customer answer "Did you mean X?": the right word typed, a yes in any form (the shared yes reader), carrying on with the order (colour / size / pieces / a buying word: he did not object), a no, or something unrelated.
+function spAnswer(ans: string, qo: string[], V: Map<string, SpW>): { kind: 'yes' | 'carry' | 'no' | 'other'; chosen: string } {
+    const a = String(ans ?? '');
+    const named = qo.filter((o) => spRe(o).test(a));
+    if (named.length === 1) return { kind: 'yes', chosen: named[0] };
+    const k = unReply(a);
+    if (qo.length === 1 && (k === 'yes' || k === 'nomore')) return { kind: 'yes', chosen: qo[0] };
+    if (qo.length === 1 && /^\s*(hm+|hmm+|hum+|oitai|oita|oi\s?ta|eitai|eita|ei\s?ta|ota|otai|exactly|correct|right|sotti|thik|thikee|ওইটাই|ওটাই|এইটাই|এটাই|ওইটা|এইটা|ঠিক|সত্যি|হুম|হুঁ)\s*[.!।]*\s*$/i.test(a)) return { kind: 'yes', chosen: qo[0] };
+    if (k === 'no' || k === 'later' || k === 'cancel' || k === 'change') return { kind: 'no', chosen: '' };
+    const words = (toEn(a).toLowerCase().match(/[a-z]+/g) ?? []);
+    const qKind = V.get(qo[0].toLowerCase())?.kind;
+    if (words.some((w) => w.length >= 4 && V.get(w)?.kind === qKind && !qo.some((o) => o.toLowerCase() === w))) return { kind: 'no', chosen: '' }; // he names another product / colour of the shop: his own word
+    const carry = /(^|[^a-z])(xxs|xs|s|m|l|xl|xxl|xxxl|2xl|3xl|4xl)([^a-z]|$)/i.test(toEn(a)) || /\b\d{1,3}\b/.test(toEn(a)) || words.some((w) => UN_BUY.has(w)) || /নিবো|নেবো|দেন|দিন|চাই|লাগবে|টা\b|টি\b/.test(a);
+    if (qo.length === 1 && carry && !/[?？]/.test(a)) return { kind: 'carry', chosen: qo[0] };
+    return { kind: 'other', chosen: '' };
+}
 // changes the messages in place; returns the question to ask (or null) and notes for the Auto Log
 function spPass(msgs: { role: string; content: string }[], V: Map<string, SpW>): { ask: string[] | null; fx: string[] } {
     const fx: string[] = [];
     const n = msgs.length;
-    // 1. the customer's answer to our question: "yes" (one option) or the right word typed -> the earlier message is repaired and the question + answer are taken out
-    if (n >= 3 && msgs[n - 1].role === 'user' && msgs[n - 2].role === 'assistant' && msgs[n - 3].role === 'user') {
-        const qo = spQOpts(msgs[n - 2].content);
-        if (qo.length) {
-            const ans = String(msgs[n - 1].content);
-            const named = qo.filter((o) => spRe(o).test(ans));
-            const chosen = named.length === 1 ? named[0] : (!named.length && qo.length === 1 && YES_RE.test(yesWords(ans)) ? qo[0] : '');
-            if (chosen) {
-                const orig = msgs[n - 3];
-                const h = spScan(orig.content, V).find((x) => x.mode === 'ask' && x.opts.includes(chosen));
-                if (h) {
-                    const fixed = String(orig.content).replace(spRe(h.tok), chosen);
-                    const pure = ans.trim().split(/\s+/).length <= 3;
-                    orig.content = pure ? fixed : fixed + '\n' + ans;
-                    msgs.splice(n - 2, 2);
-                    fx.push('spell_yes:' + h.tok + '>' + chosen);
+    // 1. the customer's answers to our questions, in the WHOLE history (the repair must stay in the next turns): yes in any form, the right word typed, or carrying on with the order -> the earlier message is repaired and the question (and a plain answer) are taken out
+    for (let k = 0; k + 2 < msgs.length;) {
+        if (msgs[k].role === 'user' && msgs[k + 1].role === 'assistant' && msgs[k + 2].role === 'user') {
+            const qo = spQOpts(msgs[k + 1].content);
+            if (qo.length) {
+                const ans = String(msgs[k + 2].content);
+                const r = spAnswer(ans, qo, V);
+                if (r.chosen) {
+                    const h = spScan(msgs[k].content, V).find((x) => x.mode === 'ask' && x.opts.includes(r.chosen));
+                    if (h) {
+                        const fixed = String(msgs[k].content).replace(spRe(h.tok), r.chosen);
+                        msgs[k].content = r.kind === 'yes' && ans.trim().split(/\s+/).length <= 3 ? fixed : fixed.replace(/[?？]/g, '') + '\n' + ans;
+                        msgs.splice(k + 1, 2);
+                        if (k + 2 >= msgs.length) fx.push('spell_' + r.kind + ':' + h.tok + '>' + r.chosen);
+                        continue;
+                    }
                 }
             }
         }
+        k++;
     }
     const lastA = msgs.map((x) => x.role).lastIndexOf('assistant');
     // 2. sure fixes (every customer message, the same way each turn)
@@ -1492,6 +1510,113 @@ function spPass(msgs: { role: string; content: string }[], V: Map<string, SpW>):
     }
     if (ask && lastA >= 0 && spQOpts(msgs[lastA].content).join('|') === ask.join('|')) ask = null;
     return { ask, fx };
+}
+// ===== v10.14 CART: several products in one order. The list is read back from OUR last order summary ("Jacket — Black M ১টি। Hoodie — Navy M ১টি।"): what the customer saw is the order. =====
+type CartLine = { c: string; z: string; q: number };
+type CartP = { name: string; pid: string; lines: CartLine[] };
+function cartParseLines(txt: string, colours: string[], sizes: string[]): CartLine[] | null {
+    const body = String(txt ?? '').split(/\s—\s/)[0];
+    const parts = body.split(/,\s*/).map((x) => x.trim()).filter(Boolean);
+    if (!parts.length) return null;
+    const cols = colours.filter(Boolean).slice().sort((a, b) => b.length - a.length);
+    const out: CartLine[] = [];
+    for (const p0 of parts) {
+        let p = toEn(p0), q = 1;
+        const m = /\s*(?:(\d+)\s*টি|×\s*(\d+))\s*$/.exec(p);
+        if (m) { q = Number(m[1] ?? m[2]); p = p.slice(0, m.index).trim(); } else if (/×/.test(p)) return null;
+        let c = '';
+        for (const x of cols) { if (spRe(x).test(p)) { c = x; p = p.replace(spRe(x), ' ').replace(/\s+/g, ' ').trim(); break; } }
+        let z = '';
+        if (p) { const hit = sizes.find((sz) => sizeNorm(sz) === sizeNorm(p)); if (!hit) return null; z = hit; }
+        out.push({ c, z, q });
+    }
+    return out;
+}
+function cartRead(msgs: { role: string; content: string }[], prods: any[], V: { pid: any; color: string; size: string }[], drops: { k: number; names: string[] }[] = []): CartP[] {
+    const names = prods.map((p) => ({ p, n: String(p.name ?? '') })).filter((x) => x.n).sort((a, b) => b.n.length - a.n.length);
+    for (let k = msgs.length - 1; k >= 0; k--) {
+        if (msgs[k].role !== 'assistant') continue;
+        const txt = String(msgs[k].content);
+        const found: { at: number; p: any; seg: string }[] = [];
+        for (const { p, n } of names) {
+            const at = txt.indexOf(n + ' — ');
+            if (at < 0 || (at > 0 && /[A-Za-z\-]/.test(txt[at - 1]))) continue;
+            found.push({ at, p, seg: txt.slice(at + n.length + 3).split(/।|\.\s|\.$|\n/)[0] });
+        }
+        if (!found.length) continue;
+        found.sort((a, b) => a.at - b.at);
+        const out: CartP[] = [];
+        for (const f of found) {
+            const rows = V.filter((v) => String(v.pid) === String(f.p.product_id));
+            const lines = cartParseLines(f.seg, uniq(rows.map((v) => v.color)), uniq(rows.map((v) => v.size)));
+            if (!lines || !lines.length) return []; // unreadable summary: the old rules stay in charge
+            out.push({ name: String(f.p.name), pid: String(f.p.product_id), lines });
+        }
+        // products the customer took out AFTER this summary ("Jacket bad den") are not in the order any more
+        const gone = new Set<string>(drops.filter((d) => d.k > k).flatMap((d) => d.names));
+        return out.filter((c) => !gone.has(c.name));
+    }
+    return [];
+}
+// "Jacket bad den" (leave it out), "Jacket-er bodole Hoodie Navy M den" (Hoodie instead of the Jacket): which products leave the order, and what is left of the message
+const CE_DROP = /\b(bad|baad|cancel|cancle|remove)\b|\b(lagbe|nibo|nebo|chai|dorkar|nite chai)\s*(na|nai|nei)\b|দরকার\s*(নেই|নাই)|(লাগবে|নিব|নেব|চাই)\s*না|বাদ|ক্যান্সেল|বাতিল/i;
+const CE_SWAP = /\b(bodole|badle|bodol|bodlay|poriborte|instead of|er jaygay|r jaygay)\b|এর বদলে|র বদলে|বদলে|পরিবর্তে/i;
+function cartEditParse(text: string, prods: any[]): { names: string[]; rest: string; swap: boolean } | null {
+    const t = String(text ?? '');
+    const sw = CE_SWAP.exec(t);
+    if (sw) {
+        const left = namedProds(t.slice(0, sw.index), prods), right = t.slice(sw.index + sw[0].length);
+        if (left.length === 1 && namedProds(right, prods).length >= 1) return { names: [String(left[0].name)], rest: right.replace(/^[\s,.\-]+/, '').trim(), swap: true };
+        return null;
+    }
+    const keep: string[] = [], names: string[] = [];
+    for (const cl of t.split(/[,;।\n]+/)) {
+        const np = namedProds(cl, prods);
+        if (np.length === 1 && !/\d/.test(cl) && (CE_DROP.test(cl) || /^\s*[A-Za-z\u0980-\u09FF'\-]+?(?:\s+(?:ta|er|টা|টি))?\s+(?:na|না)\s*$/i.test(cl.replace(new RegExp(String(np[0].name), 'i'), 'X').replace(/^X(?:-)?/, 'X ').replace(/^X\s+X/, 'X')))) names.push(String(np[0].name));
+        else if (cl.trim()) keep.push(cl.trim());
+    }
+    return names.length ? { names, rest: keep.join(', '), swap: false } : null;
+}
+// v10.14 CART: a colour / size that names no product, sent right after a summary with several products: the product it fits (colour and size exist and are in stock), or the question "which product?" when it fits more than one
+const PQ_BN = (n: string[]) => 'কোন পণ্যের জন্য — ' + n.join(' নাকি ') + '?';
+const PQ_EN = (n: string[]) => 'Which product is this for: ' + n.join(' or ') + '?';
+const pqOpts = (x: string): string[] => {
+    const a = /কোন পণ্যের জন্য — ([A-Za-z0-9' \-\u0980-\u09FF]+?)\?/.exec(x), e = /Which product is this for: ([A-Za-z0-9' \-]+?)\?/.exec(x);
+    return (a ? a[1].split(' নাকি ') : e ? e[1].split(' or ') : []).map((y) => y.trim()).filter(Boolean);
+};
+function cartFits(text: string, cart: CartP[], prods: any[], vrows: { pid: any; color: string; size: string }[], priceSet: Set<number>): string[] {
+    const t = toEn(text);
+    const fits: string[] = [];
+    let any = false;
+    const allRows = vrows.filter((v) => cart.some((c) => c.pid === String(v.pid)));
+    const allCols = uniq(allRows.map((v) => v.color)).filter(Boolean), allSz = uniq(allRows.map((v) => v.size)).filter(Boolean);
+    const ncAll = coloursNamed(t, allCols), nzAll = sizesNamed(t, allSz, priceSet, allCols);
+    for (const c of cart) {
+        const rows = vrows.filter((v) => String(v.pid) === c.pid);
+        const cols = uniq(rows.map((v) => v.color)).filter(Boolean), szs = uniq(rows.map((v) => v.size)).filter(Boolean);
+        const nc = coloursNamed(t, cols), nz = sizesNamed(t, szs, priceSet, cols);
+        if (nc.length || nz.length) any = true;
+        if (!nc.length && !nz.length) continue;
+        if (nc.length < ncAll.length || nz.length < nzAll.length) continue; // he named a colour / size this product does not have
+        const ok = rows.some((v) => (!nc.length || nc.includes(v.color)) && (!nz.length || nz.includes(v.size)));
+        if (ok) fits.push(c.name);
+    }
+    return any ? fits : [];
+}
+// the offer on the WHOLE order (settings decide: pieces of the same product or of any product, order amount, bundle discount)
+function cartMoney(items: { p: any; pieces: number }[], offerSet: any): { gross: number; pieces: number; free: boolean; disc: number } {
+    const pieces = items.reduce((a, x) => a + x.pieces, 0);
+    const gross = items.reduce((a, x) => a + (Number(x.p?.price) || 0) * x.pieces, 0);
+    let free = false, disc = 0;
+    for (const x of items) {
+        const o: Of | null = offerSet ? offerSet.of(x.p) : null;
+        if (!o) continue;
+        const cnt = o.same ? x.pieces : pieces;
+        if (o.fd > 0 && cnt >= o.fd) free = true;
+        if (o.fdMin > 0 && gross >= o.fdMin) free = true;
+        if (o.bp > 0 && o.bd > 0 && cnt >= o.bp) disc = Math.max(disc, o.bd);
+    }
+    return { gross, pieces, free, disc };
 }
 const handleReq = async (req: Request, rq: { shadow: string }) => {
     if (req.method === 'OPTIONS')
@@ -1596,11 +1721,46 @@ return J({ error: 'could not read products or variants (' + String((pr.error ?? 
 // v10.13 SPELL: repair misspelled product / colour / district words (sure ones silently, an answer to our question applied) before anything reads the messages
 let spellAsk: string[] | null = null;
 let spellFx: string[] = [];
+const cartDrops: { k: number; names: string[] }[] = [];
+let prodAsk: string[] | null = null;
+const prodFx: string[] = [];
+const cartVrows: { pid: any; color: string; size: string }[] = [];
 if (!template && !follow) {
     try {
         const vck0 = pickKey(va.data ?? [], /colou?r/i, ['color', 'colour']);
         const sp = spPass(msgs, spVocab(prods, (va.data ?? []).map((x: any) => String(x[vck0] ?? ''))));
         spellAsk = sp.ask; spellFx = sp.fx;
+        // v10.14 CART: a message that takes a product out of the order is turned into what is left of it, the same way on every turn
+        const vsk0 = pickKey(va.data ?? [], /size/i, ['size']);
+        (va.data ?? []).forEach((v: any) => cartVrows.push({ pid: v.product_id, color: String(v[vck0] ?? '').trim(), size: String(v[vsk0] ?? '').trim() }));
+        msgs.forEach((m, k) => {
+            if (m.role !== 'user') return;
+            const e = cartEditParse(m.content, prods);
+            if (!e) return;
+            const inCart = cartRead(msgs.slice(0, k), prods, cartVrows, cartDrops).map((c) => c.name);
+            const names = e.names.filter((n) => inCart.includes(n));
+            if (!names.length || (!e.swap && inCart.length < 2)) return; // one product only and no swap: the old cancel rules stay in charge
+            cartDrops.push({ k, names });
+            m.content = e.rest || '-';
+        });
+        // which product a colour / size belongs to, right after a summary with several products (the same reading on every turn)
+        const lastAq = () => msgs.map((x) => x.role).lastIndexOf('assistant');
+        for (let k = 1; k < msgs.length; k++) {
+            if (msgs[k].role !== 'user' || msgs[k - 1].role !== 'assistant') continue;
+            if (cartRead(msgs.slice(k - 1, k), prods, cartVrows, []).length < 2) continue;
+            if (namedProds(String(msgs[k].content), prods).length) continue;
+            const cartK = cartRead(msgs.slice(0, k), prods, cartVrows, cartDrops);
+            if (cartK.length < 2) continue;
+            const fits = cartFits(String(msgs[k].content), cartK, prods, cartVrows, priceSet);
+            if (fits.length === 1) { msgs[k].content = fits[0] + ' ' + msgs[k].content; prodFx.push('prod_pick:' + fits[0]); }
+            else if (fits.length >= 2) {
+                const ans = msgs[k + 2];
+                const qo = msgs[k + 1]?.role === 'assistant' ? pqOpts(String(msgs[k + 1].content)) : [];
+                const chosen = qo.length && ans?.role === 'user' ? qo.filter((n) => namedProds(String(ans.content), prods).some((p: any) => String(p.name) === n)) : [];
+                if (chosen.length === 1) { msgs[k].content = chosen[0] + ' ' + msgs[k].content; msgs.splice(k + 1, 2); k--; prodFx.push('prod_answer:' + chosen[0]); }
+                else if (k > lastAq() && !qo.length) prodAsk = fits;
+            }
+        }
     } catch (_e) { /* spelling help must never stop a reply */ }
 }
         // Show the 5 approved examples closest to what the customer just wrote.
@@ -1805,7 +1965,11 @@ const holdStock = () => J({ text: '', language: cBn ? 'bn' : 'en', intent: 'stoc
                                                                                                                                                return payFx(addGreeting(L('ধন্যবাদ! অনুগ্রহ করে ট্রানজেকশন আইডি, অথবা যে নম্বর থেকে পাঠিয়েছেন তার শেষ ৩-৪ সংখ্যা, বা পেমেন্টের স্ক্রিনশট পাঠিয়ে দিন।', 'Thank you! Please send the transaction ID, or the last 3-4 digits of the number you paid from, or a screenshot of the payment.')), 'payask');
                                                                                                                                                }
                                                                                                                                                } 
-                                                                                                                                                            // v10.13 SPELL: one question when a word is not clear (code only, no AI call)
+                                                                                                                                                            // v10.14 CART: colour / size that fits two products in the order: one polite question
+if (prodAsk && !mediaOnly && !follow && !template) {
+    return J({ text: addGreeting(L(PQ_BN(prodAsk), PQ_EN(prodAsk))), language: cBn ? 'bn' : 'en', intent: 'order', needs_human: false, reason: null, model: 'rules', left: t.data, script_ok: true, fixes: ['prod_q'].concat(prodFx), session: sess });
+}
+// v10.13 SPELL: one question when a word is not clear (code only, no AI call)
 if (spellAsk && !mediaOnly && !follow && !template) {
     return J({ text: addGreeting(L(SP_QBN(spellAsk), SP_QEN(spellAsk))), language: cBn ? 'bn' : 'en', intent: 'order', needs_human: false, reason: null, model: 'rules', left: t.data, script_ok: true, fixes: ['spell_q'].concat(spellFx), session: sess });
 }
@@ -1974,6 +2138,35 @@ const rp = eReplay(msgs, prods, vE, priceSet, showSizesOn);
 if (rp) { const a9 = rp.act; const tx9 = (x: EItem[]) => x.map((i) => eTxt(i) + ' x' + i.q).join('+'); rq.shadow = 'v10:' + a9.act + '[' + tx9(a9.items ?? []) + (a9.was ? '|was ' + tx9(a9.was) : '') + (a9.need ? '|' + a9.need : '') + ']'; }
 } catch (_e) { /* shadow only: never changes the reply */ }
 }
+// v10.14 CART: the customer takes a product out of the order ("Jacket bad den"): the order is shown again without it
+{
+    const freshFrom = msgs.map((x) => x.role).lastIndexOf('assistant') + 1;
+    const dropNow = cartDrops.filter((d) => d.k >= freshFrom);
+    if (!follow && !template && dropNow.length && /^[\s\-–—]*$/.test(fresh)) {
+        const names = uniq(dropNow.flatMap((d) => d.names));
+        const left = cartRead(msgs, prods, cartVrows, cartDrops);
+        const saidD = msgs.filter((x) => x.role === 'assistant').map((x) => String(x.content)).join('\n');
+        const receivedD = /তথ্যগুলো যাচাই|check the details and confirm|অ্যাডভান্স লাগবে|taka is needed first/.test(saidD);
+        const leadD = L('জি, ' + names.join(' ও ') + ' বাদ দিয়ে দিলাম।', 'Sure, I have removed ' + names.join(' and ') + '.');
+        if (receivedD) return J({ text: addGreeting(L('ঠিক আছে, আপনার বার্তা পেয়েছি। অর্ডারের পরিবর্তনটি আমাদের টিম দেখে কনফার্ম করবে।', 'Okay. Our team will check this change to your order and confirm it.')), language: cBn ? 'bn' : 'en', intent: 'order', needs_human: true, reason: null, staff_note: 'Customer removed ' + names.join(', ') + ' from the order. Edit the draft order before confirming.', model: 'rules', left: t.data, script_ok: true, fixes: ['code_more', 'order_change', 'cart_drop'], session: sess });
+        let bodyD = '';
+        if (!left.length) bodyD = L(' আপনার অর্ডারে এখন কোনো পণ্য নেই। অন্য কোন পণ্য নিতে চান?', ' Your order is empty now. Would you like to see something else?');
+        else {
+            const itD = left.map((c) => ({ p: prods.find((p: any) => String(p.product_id) === c.pid), pieces: c.lines.reduce((a, l) => a + l.q, 0) })).filter((x) => x.p);
+            const cmD = cartMoney(itD, offerSet);
+            const lt = (l: CartLine) => `${[l.c, l.z].filter(Boolean).join(' ')} ${cBn ? toBn(l.q) + 'টি' : '× ' + l.q}`;
+            const recD = (ls: CartLine[]) => ls.map(lt).join(', ') + (ls.length > 1 ? (cBn ? ` — মোট ${toBn(ls.reduce((a, l) => a + l.q, 0))}টি` : ` — ${ls.reduce((a, l) => a + l.q, 0)} in total`) : '');
+            const segD = left.map((c) => c.name + ' — ' + recD(c.lines)).join(cBn ? '। ' : '. ');
+            const areaD = areaOf(msgs), dcD = areaD === 'Dhaka' ? DC_IN : DC_OUT, netD = Math.max(0, cmD.gross - cmD.disc);
+            const pbD = itD.length > 1 ? L('পণ্যের দাম: ', 'Product total: ') + itD.map((x) => x.p.name + ' ' + (cBn ? toBn((Number(x.p.price) || 0) * x.pieces) : (Number(x.p.price) || 0) * x.pieces)).join(' + ') + ' = ' + (cBn ? toBn(cmD.gross) : cmD.gross) + L(' টাকা।', ' taka.') : L('পণ্যের মোট দাম ' + toBn(cmD.gross) + ' টাকা।', 'Product total: ' + cmD.gross + ' taka.');
+            const tlD = cmD.free ? L('সব মিলিয়ে ' + toBn(netD) + ' টাকা (ডেলিভারি ফ্রি)।', 'Total to pay: ' + netD + ' taka (free delivery).') : areaD ? L('সব মিলিয়ে ' + toBn(netD + dcD) + ' টাকা (ডেলিভারি চার্জ ' + toBn(dcD) + ' টাকা সহ)।', 'Total to pay: ' + (netD + dcD) + ' taka (including ' + dcD + ' taka delivery).') : '';
+            const missD: string[] = (sess?.missing_for_order ?? []).filter((x: string) => x === 'phone number' || x === 'address');
+            const whatD = L(missD.length === 2 ? 'নাম, ফোন নম্বর ও সম্পূর্ণ ঠিকানা' : missD[0] === 'address' ? 'সম্পূর্ণ ঠিকানা' : 'ফোন নম্বর', missD.length === 2 ? 'name, phone number and full address' : missD[0] === 'address' ? 'full address' : 'phone number');
+            bodyD = ' ' + [L('আপনার অর্ডার: ' + segD + '।', 'Your order: ' + segD + '.'), pbD, tlD, missD.length ? L('অর্ডার কনফার্ম করতে আপনার ' + whatD + ' পাঠিয়ে দিন।', 'To confirm your order, please send your ' + whatD + '.') : ''].filter(Boolean).join(' ');
+        }
+        return J({ text: addGreeting(leadD + bodyD), language: cBn ? 'bn' : 'en', intent: 'order', needs_human: false, reason: null, model: 'rules', left: t.data, script_ok: true, fixes: ['order_check', 'cart_drop'], session: sess });
+    }
+}
 // v9.6 change of order. Once an order summary was given, that summary is the list of items. Only the customer's newest message can change it:
 // clear switch = replace, clear "also" = add, unclear = ask "instead, or both?". Other messages keep the list and go on as before.
 let keepItems: { c: string; z: string; q: number }[] | null = null;
@@ -2031,7 +2224,7 @@ if (!follow && !template) {
       };
       const late = () => J({ text: 'x', language: cBn ? 'bn' : 'en', intent: 'order', needs_human: true, reason: 'unknown_detail', model: 'rules', left: t.data, script_ok: true, fixes: ['order_change_late'], session: sess });
       const nc: string[] = coloursNamed(line, realC), nz: string[] = sizesNamed(line, sizes, priceSet, realC);
-      const other = namedProds(line, prods).filter((p: any) => String(p.name) !== keepPn);
+      const other = namedProds(all.join(' '), prods).filter((p: any) => String(p.name) !== keepPn); // v10.14: the whole new message, not only its last line ("Hoodie ase" + "Navy M den" is about the Hoodie)
       const words = m.split(/\s+/).filter(Boolean).length;
       let result: { c: string; z: string; q: number }[] | null = null;
       orderNow = { pn9: keepPn, items, realC, realZ, rows, price: Number(P.price), named: nc.length + nz.length > 0 };
@@ -2668,6 +2861,23 @@ return '';
                 const pn = String(sess.product.name);
                 const price = Number(sess.product.price) || 0;
                 const lineTxt = (l: any) => `${[l.c, l.z].filter(Boolean).join(' ')} ${cBn ? toBn(l.q) + 'টি' : '× ' + l.q}`;
+// v10.14 CART: other products already in this order (read back from our last summary). Single-product chats get an empty list and nothing below changes for them.
+const cartV = cartVrows.length ? cartVrows : (va.data ?? []).map((v: any) => ({ pid: v.product_id, color: String(v[vck] ?? '').trim(), size: String(v[vsk] ?? '').trim() }));
+const cartAll0: CartP[] = os.lines.length || os.need.length === 0 ? cartRead(msgs, prods, cartV, cartDrops) : [];
+const cartOther: CartP[] = cartAll0.some((c) => c.name !== pn) ? cartAll0.filter((c) => c.name !== pn) : [];
+const cartMine = cartAll0.find((c) => c.name === pn);
+const multi = cartOther.length > 0;
+if (multi && cartMine && os.lines.length && !/\b(shudh?[uo]|sudh?[uo]|only|bodle|badle|bodol|instead|change)\b|শুধু|বদলে|^\s*(na+h?|no|না)(?=[\s,।.!])/im.test(fresh)) {
+    // the engine reads this product's lines from the messages after it was last named; the earlier lines of the same product (from our summary) stay, unless the customer replaces them
+    const have = new Set(os.lines.map((l: any) => (l.c || '') + '|' + (l.z || '')));
+    const keep = cartMine.lines.filter((l) => !have.has(l.c + '|' + l.z));
+    if (keep.length) { os.lines = keep.concat(os.lines); os.total = os.lines.reduce((a: number, l: any) => a + l.q, 0); }
+}
+const cartNew = multi && !cartMine;
+const recapOf = (ls: any[]) => ls.map(lineTxt).join(', ') + (ls.length > 1 ? (cBn ? ` — মোট ${toBn(ls.reduce((a: number, l: any) => a + l.q, 0))}টি` : ` — ${ls.reduce((a: number, l: any) => a + l.q, 0)} in total`) : '');
+const cartOrd: (CartP & { mine: boolean })[] = multi ? (cartMine ? cartAll0.map((c) => ({ ...c, mine: c.name === pn })) : cartOther.map((c) => ({ ...c, mine: false })).concat([{ name: pn, pid: String(sprod?.product_id), lines: os.lines, mine: true }])) : [];
+const recapMulti = multi && os.lines.length ? cartOrd.map((c) => c.name + ' — ' + recapOf(c.mine ? os.lines : c.lines)).join(cBn ? '। ' : '. ') : '';
+if (multi) rq.shadow = (rq.shadow ? rq.shadow + ' ' : '') + 'cart:' + cartOrd.map((c) => c.name + '(' + (c.mine ? os.lines : c.lines).map((l: any) => [l.c, l.z].filter(Boolean).join(' ') + 'x' + l.q).join('+') + ')').join(' + ') + (cartNew ? ' added:' + pn + ' (open product = newest named)' : '');
                 const byCol: Record<string, string[]> = sess.sizes_in_stock_by_colour ?? {};
                 const colsIn: string[] = sess.colours_in_stock ?? [];
                                 const multiSize = Object.values(byCol).some((a) => a.length > 1);
@@ -2726,9 +2936,11 @@ if (what4) { const stkL = Object.entries(byCol).filter(([c, a]) => a.length && (
                         const total = os.total || os.qty || 1;
                         const ofr = offerSet && sprod ? offerSet.of(sprod) : null;
                         // v8.0: does THIS order already earn the offer? (same rules as the order box: pieces of the product, or the order amount; bundle discount by pieces)
-                        const gross = price * total;
-                        const freeNow = !!(ofr && ((ofr.fd > 0 && total >= ofr.fd) || (ofr.fdMin > 0 && gross >= ofr.fdMin)));
-                        const discNow = ofr && ofr.bp > 0 && ofr.bd > 0 && total >= ofr.bp ? ofr.bd : 0;
+                        const cartIt = cartOrd.map((c) => ({ p: c.mine ? sprod : prods.find((p: any) => String(p.product_id) === c.pid), pieces: c.mine ? total : c.lines.reduce((a, l) => a + l.q, 0), lines: c.mine ? os.lines : c.lines })).filter((x) => x.p);
+const cm = multi ? cartMoney(cartIt, offerSet) : null;
+const gross = cm ? cm.gross : price * total;
+                        const freeNow = cm ? cm.free : !!(ofr && ((ofr.fd > 0 && total >= ofr.fd) || (ofr.fdMin > 0 && gross >= ofr.fdMin)));
+                        const discNow = cm ? cm.disc : ofr && ofr.bp > 0 && ofr.bd > 0 && total >= ofr.bp ? ofr.bd : 0;
                         const won = freeNow || discNow > 0;
                         const area = areaOf(msgs);
                         const dc = area === 'Dhaka' ? DC_IN : DC_OUT;
@@ -2775,11 +2987,16 @@ if (what4) { const stkL = Object.entries(byCol).filter(([c, a]) => a.length && (
                         // v10.4: the plain "Cash on Delivery" payment line is said once, in the final message (advance rules and account details stay in every summary)
                         const plainCod = pl === L('পেমেন্ট: ক্যাশ অন ডেলিভারি, পণ্য হাতে পেয়ে টাকা দেবেন।', 'Payment: Cash on Delivery, you pay when you receive the product.');
                         const recap = os.lines.length ? os.lines.map(lineTxt).join(', ') + (os.lines.length > 1 ? (cBn ? ` — মোট ${toBn(total)}টি` : ` — ${total} in total`) : '') : `${pn} ${cBn ? toBn(total) + 'টি' : '× ' + total}`;
+const segAll = multi ? cartOrd.map((c) => c.name + ' — ' + (c.mine ? recap : recapOf(c.lines))) : [];
+const recapAll = multi ? segAll.join(cBn ? '। ' : '. ') : `${pn} — ${recap}`;
+const priceBreak = multi ? L('পণ্যের দাম: ', 'Product total: ') + cartIt.map((x) => x.p.name + ' ' + (cBn ? toBn((Number(x.p.price) || 0) * x.pieces) : (Number(x.p.price) || 0) * x.pieces)).join(' + ') + (cartIt.length > 1 ? ' = ' + (cBn ? toBn(gross) : gross) : '') + L(' টাকা।', ' taka.') : '';
+const swapNm = uniq(cartDrops.filter((d) => d.k > msgs.map((x) => x.role).lastIndexOf('assistant')).flatMap((d) => d.names));
+const addLead = swapNm.length && !cartMine ? L('জি, ' + swapNm.join(' ও ') + '-এর বদলে ' + pn + ' ' + os.lines.map((l: any) => [l.c, l.z].filter(Boolean).join(' ') + (l.q > 1 ? ' ' + toBn(l.q) + 'টি' : '')).join(' ও ') + ' করে দিলাম। ', 'Sure, I have replaced ' + swapNm.join(' and ') + ' with ' + pn + ' ' + os.lines.map((l: any) => [l.c, l.z].filter(Boolean).join(' ') + (l.q > 1 ? ' × ' + l.q : '')).join(' and ') + '. ') : cartNew ? L('জি, ' + pn + ' ' + os.lines.map((l: any) => [l.c, l.z].filter(Boolean).join(' ') + (l.q > 1 ? ' ' + toBn(l.q) + 'টি' : '')).join(' ও ') + ' যোগ করে দিলাম। ', 'Sure, I have added ' + pn + ' ' + os.lines.map((l: any) => [l.c, l.z].filter(Boolean).join(' ') + (l.q > 1 ? ' × ' + l.q : '')).join(' and ') + '. ') : '';
                         const nameAsk = miss4.length === 2;
                         const what = cBn ? (nameAsk ? 'নাম, ফোন নম্বর ও সম্পূর্ণ ঠিকানা' : miss4[0] === 'address' ? 'সম্পূর্ণ ঠিকানা' : 'ফোন নম্বর') : (nameAsk ? 'name, phone number and full address' : miss4[0] === 'address' ? 'full address' : 'phone number');
                         const parts4 = [
-                        cBn ? `জি, আপনার অর্ডার: ${pn} — ${recap}।` : `Sure, your order: ${pn} — ${recap}.`,
-                        price && !(won && !showWl) ? (cBn ? `পণ্যের মোট দাম ${toBn(gross)} টাকা।` : `Product total: ${gross} taka.`) : '',
+                        cBn ? `${addLead || 'জি, '}আপনার অর্ডার: ${recapAll}।` : `${addLead || 'Sure, '}your order: ${recapAll}.`,
+                        multi ? priceBreak : price && !(won && !showWl) ? (cBn ? `পণ্যের মোট দাম ${toBn(gross)} টাকা।` : `Product total: ${gross} taka.`) : '',
                         showWl ? wl : '', tl, dl, ol, plainCod ? '' : pl,
                         cBn ? `অর্ডার কনফার্ম করতে আপনার ${what} পাঠিয়ে দিন।` : `To confirm your order, please send your ${what}.`,
                         ].filter(Boolean);
@@ -2814,7 +3031,7 @@ if (what4) { const stkL = Object.entries(byCol).filter(([c, a]) => a.length && (
                         const delv = freeNow ? 0 : dist === 'Dhaka' ? DC_IN : DC_OUT;
                         const tot2 = net + delv;
                         const totLine = freeNow || dist ? L('সব মিলিয়ে ' + toBn(tot2) + ' টাকা' + (freeNow ? ' (ডেলিভারি ফ্রি)' : ' (ডেলিভারি চার্জ ' + toBn(delv) + ' টাকা সহ)') + '।', 'Total to pay: ' + tot2 + ' taka' + (freeNow ? ' (free delivery)' : ' (including ' + delv + ' taka delivery)') + '.') : dl;
-                        if (!reuseAsk) orderDraft = { product_id: pidD, product_name: pn, code: sprod?.code ?? null, unit_price: price, items: os.lines.map((l: any) => ({ color: l.c || null, size: l.z || null, qty: l.q })), phone: ph, name: custName, address: addrTxt, district: dist, delivery_charge: delv, discount: discNow };
+                        if (!reuseAsk) orderDraft = { products: multi ? cartIt.map((x) => ({ product_id: String(x.p.product_id), product_name: String(x.p.name), code: x.p.code ?? null, unit_price: Number(x.p.price) || 0, items: x.lines.map((l: any) => ({ color: (l.c ?? '') || null, size: (l.z ?? '') || null, qty: l.q })) })) : undefined, product_id: pidD, product_name: pn, code: sprod?.code ?? null, unit_price: price, items: os.lines.map((l: any) => ({ color: l.c || null, size: l.z || null, qty: l.q })), phone: ph, name: custName, address: addrTxt, district: dist, delivery_charge: delv, discount: discNow };
                                                 // v8.3 (W3 / W4): a risky number pays an advance first, but only while the Automation Center switch is ON. Worked out in code, no AI call. If anything is missing (no accounts set, no risk result) the normal reply stays.
                                                                         let advTxt = '';
                                                                                                 try {
@@ -2850,8 +3067,8 @@ if (what4) { const stkL = Object.entries(byCol).filter(([c, a]) => a.length && (
                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 }
                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         }
                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 } catch (_e) { /* no risk check: the normal reply goes out */ }
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        const recapL = cBn ? `জি, ${pn} — ${recap}।` : `Sure, ${pn} — ${recap}.`;
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        const grossL = cBn ? `পণ্যের মোট দাম ${toBn(gross)} টাকা।` : `Product total: ${gross} taka.`;
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        const recapL = cBn ? `জি, ${recapAll}।` : `Sure, ${recapAll}.`;
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        const grossL = multi ? priceBreak : cBn ? `পণ্যের মোট দাম ${toBn(gross)} টাকা।` : `Product total: ${gross} taka.`;
                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         const sumL = (freeNow || dist) ? totLine : [grossL, dl].filter(Boolean).join(' ');
                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         text4 = reuseAsk ? [recapL, discNow > 0 ? wl : '', sumL, L('আগের অর্ডারের নাম, ফোন নম্বর ও ঠিকানাই কি ব্যবহার করব? অন্য হলে নতুন করে পাঠিয়ে দিন।', 'Shall we use the same name, phone number and address as your earlier order? If they are different, please send the new ones.')].filter(Boolean).join(' ') : [
                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             recapL, sumL, discNow > 0 && showWl ? wl : '', advTxt || pl,
@@ -2913,7 +3130,7 @@ return J({ text: addGreeting(L('ধন্যবাদ, আপনার তথ্
 const miss9: string[] = (sess.missing_for_order ?? []).filter((x: string) => x === 'phone number' || x === 'address');
 if (text4 && !os.need.length && miss9.length && os.lines.length) {
   const what9 = miss9.map((x) => (x === 'address' ? L('সম্পূর্ণ ঠিকানা', 'full address') : L('ফোন নম্বর', 'phone number'))).join(L(' ও ', ' and '));
-  const t9 = L('ধন্যবাদ! আপনার অর্ডার: ', 'Thank you! Your order: ') + os.lines.map(lineTxt).join(', ') + L('। এবার আপনার ' + what9 + ' পাঠিয়ে দিন।', '. Now please send your ' + what9 + '.');
+  const t9 = L('ধন্যবাদ! আপনার অর্ডার: ', 'Thank you! Your order: ') + (multi ? recapMulti : os.lines.map(lineTxt).join(', ')) + L('। এবার আপনার ' + what9 + ' পাঠিয়ে দিন।', '. Now please send your ' + what9 + '.');
   if (!prevA.some((pv) => pv.includes(t9)))
     return J({ text: addGreeting(t9), language: cBn ? 'bn' : 'en', intent: 'order', needs_human: false, reason: null, model: 'rules', left: t.data, script_ok: true, fixes: ['code_more'], session: sess });
 }
