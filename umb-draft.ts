@@ -9,6 +9,7 @@
 // v3.5: order check in code (product, colours, sizes, pieces: asks only what the customer has not said), delivery charge and days from Settings at order time (muted when the Win-Win offer gives free delivery; optional in the first reply with umb_settings.delivery_first), Win-Win offer line in price / stock / discount replies (once per chat).
 // v3.3 (audit): broken-word and placeholder guard, out-of-stock reply built in code, price check per product, phone / address numbers no longer read as sizes, product name aliases, lower temperature.
 // v10 Phase 1 (shadow): a new order engine (read, order, decide, say) runs beside the old rules and only adds a note like v10:ASK_REPLACE_OR_ADD[...] to the log; no reply changes.
+// v10.17 (23 Dec): unknown words are found in capital letters too ("Kaptan Ase!").
 // v10.16 (23 Dec): log lines starting with WORDS show why a word was or was not saved.
 // v10.15 (22 Dec): spelling Part 4 - approved word meanings (umb_unknown_words) are applied to customer messages, ignored words are never asked about, unmatched words are saved for admin review (code only, no AI call).
 // v10.14 (22 Dec): (1) a confirmed spelling guess stays repaired in the next turns, and the customer's answer is read in many ways (yes in any form, the right word typed, carrying on with the order, no); (2) SEVERAL PRODUCTS IN ONE ORDER: the order list is read back from our last order summary, the summary shows every product, the offer / delivery / total work on the whole order and the order draft carries every product (umb-auto expands it).
@@ -1522,7 +1523,7 @@ const UK_STOP = new Set<string>(('ase ace ache asey achey nai nei nibo nebo lagb
 function ukFind(text: string, V: Map<string, SpW>): string[] {
     const out: string[] = [];
     const known = spKnownBase();
-    const re = /(?<![A-Za-z0-9_@\/.])([A-Za-z]{3,20})(?=\s+(?:er\s+(?:dam|price)|ase|ace|ache|asey|achey|nibo|nebo|lagbe|chai|den|din|dao|price|dam|color|colour|kalar)(?![A-Za-z]))/g;
+    const re = /(?<![A-Za-z0-9_@\/.])([A-Za-z]{3,20})(?=\s+(?:er\s+(?:dam|price)|ase|ace|ache|asey|achey|nibo|nebo|lagbe|chai|den|din|dao|price|dam|color|colour|kalar)(?![A-Za-z]))/gi;
     let m: RegExpExecArray | null;
     while ((m = re.exec(String(text ?? '')))) {
         const w = m[1].toLowerCase();
