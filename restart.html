@@ -5849,7 +5849,7 @@ if(on){fr.style.display='none';var pt=$('#pt');if(pt)pt.textContent='CRM Overvie
 })();
 /* Automation Center: the old demo page under the cards is hidden */
 (function(){var _ts=tab;tab=function(t){var x=_ts.apply(this,arguments),f=$('#crmf');if(f&&String(t)==='crm:automation')f.style.display='none';return x}})();
-})();
+
 /* ===== Quality Lab: Unknown words review (v54, spelling Part 4, admin only) ===== */
 (function(){
 var W={rows:[],tab:'new',n:15,open:null,opts:{product:[],color:[],district:[]}},box=null;
@@ -5905,6 +5905,7 @@ window.RIX.pill=function(pill,b,edit){
  var r=prev?prev(pill,b,edit):false;
  if(pill==='qlab'&&adm()){box=el('div',null,'margin:0 0 14px');box.className='p';box.textContent='Loading words...';var at=b.querySelector('#qltb');if(at)b.insertBefore(box,at);else b.append(box);W.open=null;load()}
  return r};
+})();
 })();
 </script>
 </body>
