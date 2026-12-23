@@ -5850,6 +5850,62 @@ if(on){fr.style.display='none';var pt=$('#pt');if(pt)pt.textContent='CRM Overvie
 /* Automation Center: the old demo page under the cards is hidden */
 (function(){var _ts=tab;tab=function(t){var x=_ts.apply(this,arguments),f=$('#crmf');if(f&&String(t)==='crm:automation')f.style.display='none';return x}})();
 })();
+/* ===== Quality Lab: Unknown words review (v54, spelling Part 4, admin only) ===== */
+(function(){
+var W={rows:[],tab:'new',n:15,open:null,opts:{product:[],color:[],district:[]}},box=null;
+var DIST="Bagerhat,Bandarban,Barguna,Barishal,Bhola,Bogura,Brahmanbaria,Chandpur,Chapainawabganj,Chattogram,Chuadanga,Cox's Bazar,Cumilla,Dhaka,Dinajpur,Faridpur,Feni,Gaibandha,Gazipur,Gopalganj,Habiganj,Jamalpur,Jashore,Jhalokati,Jhenaidah,Joypurhat,Khagrachhari,Khulna,Kishoreganj,Kurigram,Kushtia,Lakshmipur,Lalmonirhat,Madaripur,Magura,Manikganj,Meherpur,Moulvibazar,Munshiganj,Mymensingh,Naogaon,Narail,Narayanganj,Narsingdi,Natore,Netrokona,Nilphamari,Noakhali,Pabna,Panchagarh,Patuakhali,Pirojpur,Rajbari,Rajshahi,Rangamati,Rangpur,Satkhira,Shariatpur,Sherpur,Sirajganj,Sunamganj,Sylhet,Tangail,Thakurgaon".split(',');
+var KN={product:'Product',color:'Colour',district:'District'};
+function adm(){return !!(window.isAdmin&&window.isAdmin())}
+function el(t,txt,css){var e=document.createElement(t);if(txt!=null)e.textContent=txt;if(css)e.style.cssText=css;return e}
+function btn(txt,fn,cls){var b=el('button',txt,'margin:0 6px 6px 0');b.type='button';if(cls)b.className=cls;b.onclick=fn;return b}
+function uniq(a){var s={};return a.filter(function(x){x=String(x||'').trim();var k=x.toLowerCase();if(!x||s[k])return false;s[k]=1;return true}).sort()}
+function day(t){var d=new Date(t),n=new Date(),y=new Date(n-864e5);return d.toDateString()===n.toDateString()?'Today':d.toDateString()===y.toDateString()?'Yesterday':d.toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'})}
+async function load(){
+ var r=await sb.from('umb_unknown_words').select('*').order('last_seen',{ascending:false}).limit(500);
+ if(r.error){box.textContent='Could not load words: '+r.error.message;return}
+ W.rows=r.data||[];
+ var p=await sb.from('umb_ai_products').select('*').limit(1000),v=await sb.from('umb_ai_variants').select('*').limit(1000);
+ W.opts={product:uniq((p.data||[]).map(function(x){return x.name||x.product_name})),color:uniq((v.data||[]).map(function(x){return x.color||x.colour})),district:DIST};
+ draw()}
+async function save(x,status,kind,meaning,out){
+ out.textContent='Saving...';
+ var r=await sb.rpc('umb_unknown_review',{p_id:x.id,p_status:status,p_kind:kind||null,p_meaning:meaning||null});
+ if(r.error){out.textContent=r.error.message;return}
+ W.open=null;load()}
+function detail(x){
+ var d=el('div',null,'padding:8px 0');
+ d.append(el('div','Message: '+(x.sample||'-'),'opacity:.75;font-size:13px;margin-bottom:8px'));
+ var out=el('div',null,'font-size:13px;color:#fb7185'),k=el('select',null,'width:100%;margin-bottom:6px'),m=el('select',null,'width:100%;margin-bottom:8px');
+ Object.keys(KN).forEach(function(c){k.append(new Option(KN[c],c))});
+ k.value=x.kind||'product';
+ function fill(){m.textContent='';m.append(new Option('Choose what it means',''));W.opts[k.value].forEach(function(o){m.append(new Option(o,o))});if(x.meaning&&k.value===x.kind)m.value=x.meaning}
+ k.onchange=fill;fill();
+ d.append(k,m,btn('Approve',function(){if(!m.value){out.textContent='Choose what the word means.';return}save(x,'approved',k.value,m.value,out)}));
+ if(x.status!=='ignored')d.append(btn('Ignore',function(){save(x,'ignored',null,null,out)},'gh'));
+ if(x.status!=='new')d.append(btn('Move back to New',function(){save(x,'new',null,null,out)},'gh'));
+ d.append(out);return d}
+function draw(){
+ box.textContent='';
+ box.append(el('div','Unknown words','font-weight:700;font-size:17px'),el('div','Words the agent could not match. Nothing is learned until you approve it.','opacity:.7;font-size:13px;margin:4px 0 8px'));
+ [['new','New'],['approved','Approved'],['ignored','Ignored']].forEach(function(t){
+  var c=W.rows.filter(function(x){return x.status===t[0]}).length;
+  box.append(btn(t[1]+' ('+c+')',function(){W.tab=t[0];W.n=15;W.open=null;draw()},W.tab===t[0]?'':'gh'))});
+ var list=W.rows.filter(function(x){return x.status===W.tab}),last='';
+ if(!list.length)box.append(el('div','No words here.','opacity:.7;padding:8px 0'));
+ list.slice(0,W.n).forEach(function(x){
+  var h=day(x.last_seen);if(h!==last){last=h;box.append(el('div',h,'opacity:.6;font-size:12px;margin-top:8px'))}
+  var row=el('div',null,'display:flex;justify-content:space-between;gap:8px;padding:9px 0;border-bottom:1px solid rgba(127,127,127,.25);cursor:pointer');
+  row.append(el('span',x.word+(x.meaning?' \u2192 '+x.meaning:'')),el('span',x.hits+'\u00D7','opacity:.6'));
+  row.onclick=function(){W.open=W.open===x.id?null:x.id;draw()};
+  box.append(row);if(W.open===x.id)box.append(detail(x))});
+ if(list.length>W.n)box.append(btn('Show more ('+(list.length-W.n)+')',function(){W.n+=15;draw()},'gh'))}
+var prev=window.RIX&&window.RIX.pill;
+window.RIX=window.RIX||{};
+window.RIX.pill=function(pill,b,edit){
+ var r=prev?prev(pill,b,edit):false;
+ if(pill==='qlab'&&adm()){box=el('div',null,'margin:0 0 14px');box.className='p';box.textContent='Loading words...';var at=b.querySelector('#qltb');if(at)b.insertBefore(box,at);else b.append(box);W.open=null;load()}
+ return r};
+})();
 </script>
 </body>
 </html>
