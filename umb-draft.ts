@@ -9,6 +9,9 @@
 // v3.5: order check in code (product, colours, sizes, pieces: asks only what the customer has not said), delivery charge and days from Settings at order time (muted when the Win-Win offer gives free delivery; optional in the first reply with umb_settings.delivery_first), Win-Win offer line in price / stock / discount replies (once per chat).
 // v3.3 (audit): broken-word and placeholder guard, out-of-stock reply built in code, price check per product, phone / address numbers no longer read as sizes, product name aliases, lower temperature.
 // v10 Phase 1 (shadow): a new order engine (read, order, decide, say) runs beside the old rules and only adds a note like v10:ASK_REPLACE_OR_ADD[...] to the log; no reply changes.
+// v10.22 (23 Dec): after an order, a price question or "is there Grey too?" is answered instead of repeating the order.
+// v10.21 (23 Dec): many more ways to say replace / add / both after an order; a new colour or size with unclear words is asked about, never ignored.
+// v10.20 (23 Dec): after an order, "Navy bad (diye) Grey 32" replaces; "আরও Grey 32 দিন" reads 32 as the size; a short colour typo is checked against the colours of the product being discussed.
 // v10.19 (23 Dec): short typos are read next to number sizes too (gre 36 hobe); a number size we do not have is said even in the middle of an order, never swapped for the earlier size.
 // v10.18 (23 Dec): short typos (3-4 letters) read from the live catalogue when only one item fits (asks between two); joined product names (tshirtt = T-Shirt); addresses recognised after we ask for one.
 // v10.17 (23 Dec): unknown words are found in capital letters too ("Kaptan Ase!").
@@ -1435,7 +1438,11 @@ function spShort(low: string, V: Map<string, SpW>): { canons: string[]; kind: st
         if (oneOut || w.startsWith(low)) found.push(v);
     });
     const canons = Array.from(new Set(found.map((f) => f.canon)));
-    return canons.length && canons.length <= 2 ? { canons, kind: found[0].kind } : null;
+    // v10.20: several colours fit: keep the one the product being discussed actually has
+    const pref = (V as any).pref as Set<string> | undefined;
+    const mine = canons.length > 1 && pref && found.every((f) => f.kind === 'col') ? canons.filter((c) => pref.has(c.toLowerCase())) : [];
+    const fit = mine.length === 1 ? mine : canons;
+    return fit.length && fit.length <= 2 ? { canons: fit, kind: found[0].kind } : null;
 }
 function spScan(text: string, V: Map<string, SpW>, asked = false): SpHit[] {
     const out: SpHit[] = [];
@@ -1815,6 +1822,9 @@ if (!template && !follow) {
             if (q.error) console.log('WORDS read error', q.error.message);
         }
         const ukFx = ukApply(msgs, ukRows, V);
+        // v10.20: the colours of the product last named (by the customer or by us), used to settle a short colour typo
+        const lastP = msgs.map((x) => namedProds(String(x.content), prods)).filter((a) => a.length === 1).pop()?.[0];
+        if (lastP) (V as any).pref = new Set((va.data ?? []).filter((x: any) => x.product_id === lastP.product_id).map((x: any) => String(x[vck0] ?? '').trim().toLowerCase()));
         const lastAu = msgs.map((x) => x.role).lastIndexOf('assistant');
         const fromU = msgs.map((x, k) => (x.role === 'user' && k > lastAu ? String(x.content) : '')).filter(Boolean);
         const sp = spPass(msgs, V);
@@ -2300,17 +2310,18 @@ if (!follow && !template) {
       const txt = (i: { c: string; z: string }) => [i.c, i.z].filter(Boolean).join(' ');
       const has = (s: string) => coloursNamed(s, realC).length > 0 || sizesNamed(s, sizes, priceSet, realC).length > 0 || namedProds(s, prods).length > 0;
       const all = fresh.split('\n').map((s: string) => s.trim()).filter(Boolean);
-      const line: string = all.slice().reverse().find(has) ?? all[all.length - 1] ?? '';
+      // v10.21: "Grey 32 টাও দিন" means size 32 too, not 32 pieces
+const line: string = String(all.slice().reverse().find(has) ?? all[all.length - 1] ?? '').replace(/([0-9০-৯]{2})\s*টাও/g, (s0: string, z: string) => (realZ.includes(toEn(z)) ? z + ' ও' : s0));
       const m = toEn(line).toLowerCase();
       const lastA = String(msgs.filter((x) => x.role === 'assistant').slice(-1)[0]?.content ?? '');
       const asked = /এর বদলে (.+?), নাকি দুটোই/.exec(lastA)?.[1] ? /এর বদলে (.+?), নাকি দুটোই/.exec(lastA) : /(?:^|[.?!] )([^.?!\n]+?) instead of [^\n]+?, or both\?/.exec(lastA);
       const QUESTION = /[?？]|\b(koto|kto|ase|ache|achhe|dam|daam|price|chobi|photo|picture|pic|available|stock|kemon|kobe|kokhon)\b|কত|আছে|দাম|ছবি|কেমন|কবে|কখন/i;
       const DROP = /\b(cancel|return|exchange|ferot)\b|(lagbe|nibo|nebo|chai)\s*na\b|বাতিল|ফেরত|(লাগবে|নিব|নেব|চাই)\s*না(?![\u0980-\u09FF])/i;
-      const BOTH = /\b(dutoi|duitoi|duitai|dutai|duita|both|2 ?tai?|dui ?ta)\b|দুটোই|দুটো|দুইটাই|দুইটা/i;
+      const BOTH = /\b(dono|donoi|dutoi|duitoi|duitai|dutai|duita|both|2 ?tai?|dui ?ta)\b|দুটোই|দুটো|দুইটাই|দুইটা/i;
       const SWAP = /\b(tahole|tahle|tahola|bodle|bodol|bodole|poriborte|instead|change|shudh?u|shudho|sudh?[uo]|only)\b|^\s*(na+h?|no)(?=[\s,.!])|\bna\s*,|\b(size|colour|color)\s*ta\b|বদলে|পরিবর্তে|তাহলে|শুধু|^\s*না[\s,।]|(সাইজ|কালার)\s*টা/i;
-      const ADD = /\b(o|aro|arekta|arek|sathe|saathe|also|add|ar)\b|আরো|আরও|সাথে|(^|\s)আর(?=\s)/i;
+      const ADD = /টাও|আরেকটা|এটাও|\b(plus|extra|eitao|oitao|tao|ektao|o|aro|arekta|arek|sathe|saathe|also|add|ar)\b|আরো|আরও|সাথে|(^|\s)আর(?=\s)/i;
       const CUE = /\b(den|dien|din|dao|diben|diyen|nibo|nebo|nibe|nebe|lagbe|chai|pathan|pathaben|koren|korun|korben|korden|kore|give|want|take|change|instead|add)\b|দেন|দিন|দিবেন|নিব|নেব|লাগবে|চাই|পাঠান|করুন|করেন|করে দ/i;
-      const skip = QUESTION.test(m) || DROP.test(m) || /01\d{9}/.test(m);
+      let skip = QUESTION.test(m) || DROP.test(m) || /01\d{9}/.test(m);
       const received = /তথ্যগুলো যাচাই|check the details and confirm|অ্যাডভান্স লাগবে|taka is needed first/.test(saidAll);
       const reply = (tx: string, note: string | null) => J({ text: addGreeting(tx), language: cBn ? 'bn' : 'en', intent: 'order', needs_human: !!note, reason: null, staff_note: note, model: 'rules', left: t.data, script_ok: true, fixes: ['code_more', 'order_change'], session: sess });
       const team = () => reply(L('ঠিক আছে, আপনার বার্তা পেয়েছি। অর্ডারের পরিবর্তনটি আমাদের টিম দেখে কনফার্ম করবে।', 'Okay. Our team will check this change to your order and confirm it.'), 'Customer wants to change the order: "' + line.slice(0, 160) + '". Check the draft order.');
@@ -2324,7 +2335,15 @@ if (!follow && !template) {
       };
       const late = () => J({ text: 'x', language: cBn ? 'bn' : 'en', intent: 'order', needs_human: true, reason: 'unknown_detail', model: 'rules', left: t.data, script_ok: true, fixes: ['order_change_late'], session: sess });
       const nc: string[] = coloursNamed(line, realC), nz: string[] = sizesNamed(line, sizes, priceSet, realC);
-      const other = namedProds(all.join(' '), prods).filter((p: any) => String(p.name) !== keepPn); // v10.14: the whole new message, not only its last line ("Hoodie ase" + "Navy M den" is about the Hoodie)
+      // v10.20: "আরও Grey 32 দিন" = size 32 (not 32 days), and "X bad" next to a new colour / size = instead of X
+if (nc.length && !nz.length) { const mz = /(?:^|\s)(\d{2})\s*(?:দিন|দেন|দিবেন)/.exec(toEn(line)); if (mz && realZ.includes(mz[1])) nz.push(mz[1]); }
+// v10.21: the old choice is turned down ("Navy na / noy / lagbe na / er jaygay ... Grey") or called a mistake: that is a replace
+const NEG = /(?<![a-z])(na|naa|nah|noy|not|cancel|remove|replace|bad|baad|bade|jaygay|jaigay|jaygate)(?![a-z])|না(?![\u0980-\u09FF])|নয়|নয়|বাদ|সরিয়ে|সরাই|জায়গা|জায়গা|বাতিল/i;
+const newThing = nc.some((c) => !items.some((i) => i.c === c)) || nz.some((z) => !items.some((i) => i.z === z));
+const oldNamed = nc.some((c) => items.some((i) => i.c === c));
+const badSwap = newThing && !ADD.test(m) && ((oldNamed && NEG.test(m)) || /(?<![a-z])(vul|bhul)(?![a-z])|ভুল/i.test(m));
+if (badSwap && !QUESTION.test(m) && !/01\d{9}/.test(m)) skip = false;
+const other = namedProds(all.join(' '), prods).filter((p: any) => String(p.name) !== keepPn); // v10.14: the whole new message, not only its last line ("Hoodie ase" + "Navy M den" is about the Hoodie)
       const words = m.split(/\s+/).filter(Boolean).length;
       let result: { c: string; z: string; q: number }[] | null = null;
       orderNow = { pn9: keepPn, items, realC, realZ, rows, price: Number(P.price), named: nc.length + nz.length > 0 };
@@ -2396,14 +2415,24 @@ const more9 = qT9 - have9;
 return reply(L(`আপনার অর্ডার এখন: ${keepPn} — ${cur9}। মোট ${toBn(qT9)}টি নিতে হলে বাকি ${toBn(more9)}টি কোন কালার ও সাইজে নেবেন?${items.length === 1 ? ` একই (${txt(items[0])}) নিলে "${txt(items[0])} ${toBn(qT9)}টি" লিখুন।` : ''}`, `Your order now: ${keepPn} — ${cur9e}. For ${qT9} pieces in all, which colour and size for the other ${more9}?${items.length === 1 ? ` If you want the same (${txt(items[0])}), write "${txt(items[0])} × ${qT9}".` : ''}`), null);
 }
 }
+// v10.22: a short question about price or another colour, sent after an order: answer it (the order stays as it is)
+const otherAsk = /deliver|charge|ডেলিভারি|চার্জ|(?<![a-z])(din|kobe|kokhon|offer|discount|total|mot|advance|kom|komano)(?![a-z])|কবে|দিন|অফার|মোট|কম/i.test(m) || /01\d{9}/.test(m);
+if (!result && !other.length && !otherAsk && !DROP.test(m) && words <= 6 && QUESTION.test(m)) {
+const still = L(`আপনার অর্ডার আগের মতোই আছে।`, `Your order is unchanged.`);
+if (/(?<![a-z])(dam|daam|price)(?![a-z])|দাম/i.test(m) && Number(P.price) > 0) return reply(L(`${keepPn} এর দাম ${toBn(Number(P.price))} টাকা। `, `${keepPn} is ${Number(P.price)} taka. `) + still, null);
+if (nc.length === 1 && !nz.length && /(?<![a-z])(ase|ace|ache|achhe|available|stock|naki)(?![a-z])|আছে|নাকি/i.test(m)) {
+const zs = uniq(rows.filter((v: any) => String(v[vck] ?? '').trim() === nc[0] && v.in_stock !== false).map((v: any) => String(v[vsk] ?? '').trim())).filter(Boolean).sort(sizeCmp);
+return reply(zs.length ? L(`জি, ${nc[0]} কালার আছে।\n\nস্টকে আছে:\n${nc[0]} - ${zs.join(', ')}\n\nনিতে চাইলে সাইজ লিখুন।`, `Yes, ${nc[0]} is available.\n\nIn stock:\n${nc[0]} - ${zs.join(', ')}\n\nTell us the size if you would like it.`) : L(`দুঃখিত, ${keepPn} ${nc[0]} কালার এখন স্টকে নেই। `, `Sorry, ${keepPn} in ${nc[0]} is out of stock. `) + still, null);
+}
+}
 if (!result && !skip && other.length && (CUE.test(m) || SWAP.test(m) || ADD.test(m))) {
         // another product after the order was received: staff edit the draft. Before that the usual order flow handles it.
         if (received) return (await lateCheck()) ? late() : team();
         keepPn = '';
-      } else if (!result && !skip && !other.length && (nc.length || nz.length) && (CUE.test(m) || SWAP.test(m) || ADD.test(m) || words <= 3)) {
+      } else if (!result && !skip && !other.length && (nc.length || nz.length) && (CUE.test(m) || SWAP.test(m) || ADD.test(m) || badSwap || newThing || words <= 3)) {
         const newC = nc.filter((c) => !items.some((i) => i.c === c)), newZ = nz.filter((z) => !items.some((i) => i.z === z));
         const only = /\b(shudh?u|shudho|sudh?[uo]|only)\b|শুধু/i.test(m);
-        const swap = SWAP.test(m), add = ADD.test(m) && !/\b(instead|bodle|bodol|bodole|poriborte|shudh?u|shudho|only)\b|বদলে|পরিবর্তে|শুধু/i.test(m);
+        const swap = SWAP.test(m) || badSwap, add = !badSwap && ADD.test(m) && !/\b(instead|bodle|bodol|bodole|poriborte|shudh?u|shudho|only)\b|বদলে|পরিবর্তে|শুধু/i.test(m);
         const wantC = newC[0] ?? (nc.length === 1 ? nc[0] : ''), wantZ = newZ[0] ?? (nz.length === 1 ? nz[0] : '');
         const oldRef = items.find((i) => (nc.includes(i.c) && i.c !== wantC) || (!nc.length && nz.includes(i.z) && i.z !== wantZ));
         const target = oldRef ?? (items.length === 1 ? items[0] : null);
