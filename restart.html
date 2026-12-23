@@ -5857,7 +5857,7 @@ var DIST="Bagerhat,Bandarban,Barguna,Barishal,Bhola,Bogura,Brahmanbaria,Chandpur
 var KN={product:'Product',color:'Colour',district:'District'};
 function adm(){return !!(window.isAdmin&&window.isAdmin())}
 function el(t,txt,css){var e=document.createElement(t);if(txt!=null)e.textContent=txt;if(css)e.style.cssText=css;return e}
-function btn(txt,fn,cls){var b=el('button',txt,'margin:0 6px 6px 0');b.type='button';if(cls)b.className=cls;b.onclick=fn;return b}
+function btn(txt,fn,cls){var b=el('button',txt,'margin:0 6px 6px 0');b.type='button';b.className=cls||'pri';b.onclick=fn;return b}
 function uniq(a){var s={};return a.filter(function(x){x=String(x||'').trim();var k=x.toLowerCase();if(!x||s[k])return false;s[k]=1;return true}).sort()}
 function day(t){var d=new Date(t),n=new Date(),y=new Date(n-864e5);return d.toDateString()===n.toDateString()?'Today':d.toDateString()===y.toDateString()?'Yesterday':d.toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'})}
 async function load(){

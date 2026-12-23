@@ -9,6 +9,7 @@
 // v3.5: order check in code (product, colours, sizes, pieces: asks only what the customer has not said), delivery charge and days from Settings at order time (muted when the Win-Win offer gives free delivery; optional in the first reply with umb_settings.delivery_first), Win-Win offer line in price / stock / discount replies (once per chat).
 // v3.3 (audit): broken-word and placeholder guard, out-of-stock reply built in code, price check per product, phone / address numbers no longer read as sizes, product name aliases, lower temperature.
 // v10 Phase 1 (shadow): a new order engine (read, order, decide, say) runs beside the old rules and only adds a note like v10:ASK_REPLACE_OR_ADD[...] to the log; no reply changes.
+// v10.18 (23 Dec): short typos (3-4 letters) read from the live catalogue when only one item fits (asks between two); joined product names (tshirtt = T-Shirt); addresses recognised after we ask for one.
 // v10.17 (23 Dec): unknown words are found in capital letters too ("Kaptan Ase!").
 // v10.16 (23 Dec): log lines starting with WORDS show why a word was or was not saved.
 // v10.15 (22 Dec): spelling Part 4 - approved word meanings (umb_unknown_words) are applied to customer messages, ignored words are never asked about, unmatched words are saved for admin review (code only, no AI call).
@@ -1408,23 +1409,53 @@ function spVocab(prods: any[], colours: string[]): Map<string, SpW> {
     const add = (word: string, kind: SpW['kind']) => { const k = word.toLowerCase(); if (/^[a-z]{4,}$/.test(k) && !w.has(k)) w.set(k, { canon: word, kind }); };
     for (const p of prods) for (const x of String(p.name ?? '').split(/[^A-Za-z]+/)) add(x, 'prod');
     for (const c of colours) for (const x of String(c ?? '').split(/[^A-Za-z]+/)) if (!COLOUR_SKIP.has(x.toLowerCase())) add(x, 'col');
+    // v10.18: a name of several parts is also known written as one word (T-Shirt = tshirt)
+    for (const p of prods) { const parts = String(p.name ?? '').split(/[^A-Za-z]+/).filter(Boolean); if (parts.length > 1) { const k = parts.join('').toLowerCase(); if (k.length >= 4 && !w.has(k)) w.set(k, { canon: String(p.name).trim(), kind: 'prod' }); } }
     for (const [n] of DIST_ROWS) if (!/\s/.test(n)) add(n, 'dist');
     return w;
 }
-function spScan(text: string, V: Map<string, SpW>): SpHit[] {
+// v10.18: short typos. A 3-4 letter word is compared with the LIVE product / colour words: one letter missing (nvy = navy, pnt = pant) or the start of the word (blac = black).
+// Only where a product or colour belongs. One match = read silently, two = ask, more = leave it.
+const SP_REAL = new Set<string>(('back bad bag ban bar pin can cam cap car cat she sir her him his get got man men nay nai nei net new now one own out put set six ten top two use way who why win yes yet you all and any are big box but buy day did end far few for has had how its job key let lot may not off old our per pay see try van was goo too sob gula ager koto kobe koro kore hobe dibo den din nibo chai ase ache eta ota ami apni ar ek dui tin pic vai bro pls plz tho thx hmm size dam cod bai bye hoi hoy asi jabe lage nite dile dine diye kemon taka code call send same more less best good nice hand home work time shop item list each only also just then than them this that what when will with from have here your mine some such very much many most').split(' '));
+const SP_AFTER = /^\s*(?:er\s+(?:dam|price)|ase|ace|ache|asey|achey|nibo|nebo|lagbe|chai|den|din|dao|dam|price|color|colour|kalar|size|ta|ti|gula|xxl|xl|xs|s|m|l)(?![A-Za-z'])/i;
+const SP_SIZE_BEFORE = /(?:^|[^A-Za-z'])(?:xxl|xl|xs|s|m|l)\s+$/i;
+function spPos(t: string, at: number, len: number, V: Map<string, SpW>): boolean {
+    const before = t.slice(0, at), after = t.slice(at + len);
+    const prev = /([A-Za-z]+)\s+$/.exec(before)?.[1]?.toLowerCase() ?? '', next = /^\s+([A-Za-z]+)/.exec(after)?.[1]?.toLowerCase() ?? '';
+    return SP_AFTER.test(after) || SP_SIZE_BEFORE.test(before) || V.get(prev)?.kind === 'prod' || V.get(next)?.kind === 'prod';
+}
+function spShort(low: string, V: Map<string, SpW>): { canons: string[]; kind: string } | null {
+    const found: { canon: string; kind: string }[] = [];
+    V.forEach((v, w) => {
+        const more = w.length - low.length;
+        if ((v.kind !== 'prod' && v.kind !== 'col') || w[0] !== low[0] || more < 1 || more > 2) return;
+        let oneOut = false;
+        for (let i = 1; more === 1 && i < w.length; i++) if (w.slice(0, i) + w.slice(i + 1) === low) oneOut = true;
+        if (oneOut || w.startsWith(low)) found.push(v);
+    });
+    const canons = Array.from(new Set(found.map((f) => f.canon)));
+    return canons.length && canons.length <= 2 ? { canons, kind: found[0].kind } : null;
+}
+function spScan(text: string, V: Map<string, SpW>, asked = false): SpHit[] {
     const out: SpHit[] = [];
     const t = String(text ?? '');
     const known = spKnownBase();
     const nWords = t.split(/\s+/).filter(Boolean).length;
-    const addrCtx = (ADDR_RE.test(t) || PHONE_RE.test(toEn(t))) && !districtOf(t);
+    const addrCtx = (asked || ADDR_RE.test(t) || PHONE_RE.test(toEn(t)) || /\b(address|adress|addres|thikana|thikanna|sadar|sador)\b/i.test(t)) && !districtOf(t);
     const re = /[A-Za-z]+/g;
     let m: RegExpExecArray | null;
     while ((m = re.exec(t))) {
         const tok = m[0], low = tok.toLowerCase();
-        if (low.length < 5 || low.length > 14) continue;
+        if (low.length < 3 || low.length > 14) continue;
         const prev = t[m.index - 1] ?? '', next = t[m.index + tok.length] ?? '';
         if (/[0-9_@#\/]/.test(prev) || /[0-9_@\/]/.test(next)) continue; // trx ids, links, house numbers
         if (known.has(low) || V.has(low)) continue;
+        if (low.length < 5) {
+            if (SP_REAL.has(low) || UN_BUY.has(low) || !spPos(t, m.index, tok.length, V)) continue;
+            const s = spShort(low, V);
+            if (s) out.push({ tok, opts: s.canons, mode: s.canons.length === 1 ? 'auto' : 'ask', kind: s.kind });
+            continue;
+        }
         const maxd = low.length >= 7 ? 2 : 1; // two slips only from 7 letters up, and then the last letter must match (asked, never silent)
         const found: { canon: string; kind: string; d: number; len: number }[] = [];
         V.forEach((v, w) => {
@@ -1441,7 +1472,7 @@ function spScan(text: string, V: Map<string, SpW>): SpHit[] {
         const canons = Array.from(new Set(top.map((f) => f.canon)));
         if (canons.length > 2) continue;
         const kind = top[0].kind;
-        const auto = canons.length === 1 && low.length >= 6 && dmin === 1 && top[0].len >= 6 && kind !== 'dist';
+        const auto = canons.length === 1 && dmin === 1 && kind !== 'dist' && ((low.length >= 6 && top[0].len >= 6) || (!SP_REAL.has(low) && spPos(t, m.index, tok.length, V)));
         if (!auto && low.length === 5 && nWords > 8) continue; // 5-letter guesses only in short messages
         out.push({ tok, opts: canons, mode: auto ? 'auto' : 'ask', kind });
     }
@@ -1470,6 +1501,11 @@ function spAnswer(ans: string, qo: string[], V: Map<string, SpW>): { kind: 'yes'
     if (qo.length === 1 && carry && !/[?？]/.test(a)) return { kind: 'carry', chosen: qo[0] };
     return { kind: 'other', chosen: '' };
 }
+// v10.18: did our last message before this one ask for the address?
+const spAsked = (msgs: { role: string; content: string }[], k: number): boolean => {
+    for (let i = k - 1; i >= 0; i--) if (msgs[i].role === 'assistant') return /ঠিকানা|address|thikana/i.test(msgs[i].content);
+    return false;
+};
 // changes the messages in place; returns the question to ask (or null) and notes for the Auto Log
 function spPass(msgs: { role: string; content: string }[], V: Map<string, SpW>): { ask: string[] | null; fx: string[] } {
     const fx: string[] = [];
@@ -1482,7 +1518,7 @@ function spPass(msgs: { role: string; content: string }[], V: Map<string, SpW>):
                 const ans = String(msgs[k + 2].content);
                 const r = spAnswer(ans, qo, V);
                 if (r.chosen) {
-                    const h = spScan(msgs[k].content, V).find((x) => x.mode === 'ask' && x.opts.includes(r.chosen));
+                    const h = spScan(msgs[k].content, V, spAsked(msgs, k)).find((x) => x.mode === 'ask' && x.opts.includes(r.chosen));
                     if (h) {
                         const fixed = String(msgs[k].content).replace(spRe(h.tok), r.chosen);
                         msgs[k].content = r.kind === 'yes' && ans.trim().split(/\s+/).length <= 3 ? fixed : fixed.replace(/[?？]/g, '') + '\n' + ans;
@@ -1499,7 +1535,7 @@ function spPass(msgs: { role: string; content: string }[], V: Map<string, SpW>):
     // 2. sure fixes (every customer message, the same way each turn)
     msgs.forEach((m, k) => {
         if (m.role !== 'user') return;
-        for (const h of spScan(m.content, V)) {
+        for (const h of spScan(m.content, V, spAsked(msgs, k))) {
             if (h.mode !== 'auto') continue;
             m.content = String(m.content).replace(spRe(h.tok), h.opts[0]);
             if (k > lastA) fx.push('spell_auto:' + h.tok + '>' + h.opts[0]);
@@ -1509,7 +1545,7 @@ function spPass(msgs: { role: string; content: string }[], V: Map<string, SpW>):
     let ask: string[] | null = null;
     for (let k = lastA + 1; k < msgs.length && !ask; k++) {
         if (msgs[k].role !== 'user') continue;
-        const h = spScan(msgs[k].content, V).find((x) => x.mode === 'ask');
+        const h = spScan(msgs[k].content, V, spAsked(msgs, k)).find((x) => x.mode === 'ask');
         if (h) { ask = h.opts; fx.push('spell_ask:' + h.tok + '>' + h.opts.join('/')); }
     }
     if (ask && lastA >= 0 && spQOpts(msgs[lastA].content).join('|') === ask.join('|')) ask = null;
@@ -1787,6 +1823,7 @@ if (!template && !follow) {
             for (const u of fromU) for (const w of ukFind(u, V)) notes.set(w, u);
             for (const f of sp.fx) { const mm = /^spell_ask:([^>]+)>/.exec(f); if (mm) notes.set(mm[1].toLowerCase(), fromU.find((u) => spRe(mm[1]).test(u)) ?? ''); }
             console.log('WORDS found', JSON.stringify([...notes.keys()]), 'new messages', fromU.length);
+            for (const f of sp.fx) { const am = /^spell_auto:([^>]+)>/.exec(f); if (am) notes.delete(am[1].toLowerCase()); }
             for (const [w, s] of notes) {
                 const r: any = await ukDb.rpc('umb_unknown_note', { p_business_id: biz, p_word: w, p_sample: s });
                 console.log('WORDS save', w, r?.error ? r.error.message : 'ok');
