@@ -9,6 +9,7 @@
 // v3.5: order check in code (product, colours, sizes, pieces: asks only what the customer has not said), delivery charge and days from Settings at order time (muted when the Win-Win offer gives free delivery; optional in the first reply with umb_settings.delivery_first), Win-Win offer line in price / stock / discount replies (once per chat).
 // v3.3 (audit): broken-word and placeholder guard, out-of-stock reply built in code, price check per product, phone / address numbers no longer read as sizes, product name aliases, lower temperature.
 // v10 Phase 1 (shadow): a new order engine (read, order, decide, say) runs beside the old rules and only adds a note like v10:ASK_REPLACE_OR_ADD[...] to the log; no reply changes.
+// v10.16 (23 Dec): log lines starting with WORDS show why a word was or was not saved.
 // v10.15 (22 Dec): spelling Part 4 - approved word meanings (umb_unknown_words) are applied to customer messages, ignored words are never asked about, unmatched words are saved for admin review (code only, no AI call).
 // v10.14 (22 Dec): (1) a confirmed spelling guess stays repaired in the next turns, and the customer's answer is read in many ways (yes in any form, the right word typed, carrying on with the order, no); (2) SEVERAL PRODUCTS IN ONE ORDER: the order list is read back from our last order summary, the summary shows every product, the offer / delivery / total work on the whole order and the order draft carries every product (umb-auto expands it).
 // v10.13 (22 Dec): spelling Part 3 - a misspelled product / colour / district word is matched against the LIVE catalogue: sure = read as the right word, unsure = ONE question to the customer ("Did you mean Navy?"); code only, no AI call (see SPELL block above handleReq).
@@ -1769,9 +1770,11 @@ if (!template && !follow) {
         // v10.15: the word list is read and written by the server only, and only for a real chat
         const ukDb = svcKey && b.conversation_id ? createClient(Deno.env.get('SUPABASE_URL')!, svcKey) : null;
         let ukRows: UkRow[] = [];
+        console.log('WORDS start', JSON.stringify({ serviceKey: !!svcKey, chat: !!b.conversation_id }));
         if (ukDb) {
             const q: any = await ukDb.from('umb_unknown_words').select('word,status,meaning').eq('business_id', biz).neq('status', 'new').order('last_seen', { ascending: false }).limit(500);
             ukRows = q.data ?? [];
+            if (q.error) console.log('WORDS read error', q.error.message);
         }
         const ukFx = ukApply(msgs, ukRows, V);
         const lastAu = msgs.map((x) => x.role).lastIndexOf('assistant');
@@ -1782,7 +1785,11 @@ if (!template && !follow) {
             const notes = new Map<string, string>();
             for (const u of fromU) for (const w of ukFind(u, V)) notes.set(w, u);
             for (const f of sp.fx) { const mm = /^spell_ask:([^>]+)>/.exec(f); if (mm) notes.set(mm[1].toLowerCase(), fromU.find((u) => spRe(mm[1]).test(u)) ?? ''); }
-            for (const [w, s] of notes) await ukDb.rpc('umb_unknown_note', { p_business_id: biz, p_word: w, p_sample: s });
+            console.log('WORDS found', JSON.stringify([...notes.keys()]), 'new messages', fromU.length);
+            for (const [w, s] of notes) {
+                const r: any = await ukDb.rpc('umb_unknown_note', { p_business_id: biz, p_word: w, p_sample: s });
+                console.log('WORDS save', w, r?.error ? r.error.message : 'ok');
+            }
         }
         // v10.14 CART: a message that takes a product out of the order is turned into what is left of it, the same way on every turn
         const vsk0 = pickKey(va.data ?? [], /size/i, ['size']);
@@ -1815,7 +1822,7 @@ if (!template && !follow) {
                 else if (k > lastAq() && !qo.length) prodAsk = fits;
             }
         }
-    } catch (_e) { /* spelling help must never stop a reply */ }
+    } catch (e) { console.log('WORDS failed', String((e as any)?.stack ?? e)); /* spelling help must never stop a reply */ }
 }
         // Show the 5 approved examples closest to what the customer just wrote.
         const lastUser = [...msgs].reverse().find((m) => m.role === 'user')?.content ?? '';
