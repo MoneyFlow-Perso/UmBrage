@@ -657,7 +657,7 @@ function render(){var sf=$("#sf");if(sf)sf.hidden=!!sb;var pl=$(".pill");if(pl)p
  var avg=convs.length?Math.round(convs.reduce(function(a,c){return a+c.score},0)/convs.length):0;
  $("#m").replaceChildren.apply($("#m"),[["Chats",convs.length],["Open leads",open],["Won",convs.filter(function(c){return c.stage==="Won"}).length],["Avg lead score",avg],["Need a human",convs.filter(function(c){return c.human}).length]].map(function(a){return h("div",{class:"k"},h("b",{},String(a[1])),h("span",{},a[0]))}));
  $("#st").textContent=sb?"Live data from your Supabase project. Approving a reply saves it as approved; nothing reaches customers until a channel is connected. Simulated messages create test customers. "+(AI.msg?AI.msg+" ":"")+usageText():KB.url?"Drafts come from your backend and fall back to local rules if it fails. Sent replies stay in this browser until a channel is connected.":"Demo mode: drafts use local rules, and sent replies stay in this browser until a channel is connected.";
- var CL=(FLT==="fu"&&sb?convs.filter(function(c){return FU[c.id]}):convs),CN=CL.length>INBN?CL.slice(0,INBN):CL;
+ var CL=(FLT==="fu"&&sb?convs.filter(function(c){return FU[c.id]}):FLT==="hu"&&sb?convs.filter(function(c){return c.human}):convs),CN=CL.length>INBN?CL.slice(0,INBN):CL;
  if(CL.length>INBN){var cc=CL.filter(function(c){return c.id===cur})[0];if(cc&&CN.indexOf(cc)<0)CN=CN.concat([cc])}
  var rows=CN.map(function(c){var last=c.msgs[c.msgs.length-1];
   return h("button",{class:"row"+(c.id===cur?" on":""),onclick:function(){cur=c.id;c.unread=0;persist();document.body.classList.add("chat");render()}},
@@ -665,7 +665,7 @@ function render(){var sf=$("#sf");if(sf)sf.hidden=!!sb;var pl=$(".pill");if(pl)p
    h("div",{class:"r2"},last?last.t:""),
      h("div",{},tg(c.stage),c.src?tg("From ad: "+c.src.slice(0,30)):null,c.intent?tg(c.intent):null,tg("Score "+c.score),c.human?tg(c.hr==='payment'?"Payment - check":"Needs a human","wn"):null,c.unread?tg("New reply","ok"):null,(sb&&(c.draft||"").trim()?tg("Draft waiting","wn"):null),FU[c.id]?tg("Follow-up due, "+Math.max(0,Math.floor(Number(FU[c.id].hours_left)))+"h left","wn"):null))}); 
  if(CL.length>CN.length&&rows.length)rows.push(h("button",{class:"gh",style:"width:100%;margin:8px 0",onclick:function(){INBN+=40;render()}},"Show more chats ("+(CL.length-CN.length)+" left)"));
- var fl=$("#flt");if(fl){fl.style.display=sb?"flex":"none";fl.replaceChildren.apply(fl,[["all","All"],["fu","Follow-ups ("+Object.keys(FU).length+")"]].map(function(o){return h("button",{class:"gh"+(FLT===o[0]?" on":""),onclick:function(){FLT=o[0];render()}},o[1])}))}
+ var fl=$("#flt");if(fl){fl.style.display=sb?"flex":"none";fl.replaceChildren.apply(fl,[["all","All"],["hu","Needs a human ("+convs.filter(function(c){return c.human}).length+")"],["fu","Follow-ups ("+Object.keys(FU).length+")"]].map(function(o){return h("button",{class:"gh"+(FLT===o[0]?" on":""),onclick:function(){FLT=o[0];render()}},o[1])}))}
  $("#lst").replaceChildren.apply($("#lst"),rows.length?rows:[h("div",{class:"em"},FLT==="fu"&&sb?"No chats are due for a follow-up.":"No conversations yet. Use Simulate message to add one.")]);
  renderChat()}
 

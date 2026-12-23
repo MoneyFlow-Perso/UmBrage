@@ -9,6 +9,7 @@
 // v3.5: order check in code (product, colours, sizes, pieces: asks only what the customer has not said), delivery charge and days from Settings at order time (muted when the Win-Win offer gives free delivery; optional in the first reply with umb_settings.delivery_first), Win-Win offer line in price / stock / discount replies (once per chat).
 // v3.3 (audit): broken-word and placeholder guard, out-of-stock reply built in code, price check per product, phone / address numbers no longer read as sizes, product name aliases, lower temperature.
 // v10 Phase 1 (shadow): a new order engine (read, order, decide, say) runs beside the old rules and only adds a note like v10:ASK_REPLACE_OR_ADD[...] to the log; no reply changes.
+// v10.23 (23 Dec): unclear answer after our one question -> hold for staff; claim check on AI replies (free delivery, discount, out-of-stock colour / size)
 // v10.22 (23 Dec): after an order, a price question or "is there Grey too?" is answered instead of repeating the order.
 // v10.21 (23 Dec): many more ways to say replace / add / both after an order; a new colour or size with unclear words is asked about, never ignored.
 // v10.20 (23 Dec): after an order, "Navy bad (diye) Grey 32" replaces; "আরও Grey 32 দিন" reads 32 as the size; a short colour typo is checked against the colours of the product being discussed.
@@ -96,6 +97,43 @@ return [
 { info: bn ? `${pN} পাবেন ${lst} কালারে।` : `${pN} comes in ${lst}.`, q: bn ? 'কোনটি নেবেন?' : 'Which one would you like?' },
 ];
 }
+// v10.23 CLAIM CHECK: an AI reply must not promise free delivery, a discount or stock that the live data does not show (code only, no AI call)
+function claimCheck(text: string, B: any): string[] {
+  const bad: string[] = [];
+  const num = (x: string) => x.replace(/[০-৯]/g, (d) => String('০১২৩৪৫৬৭৮৯'.indexOf(d))).replace(/,/g, '');
+  const src = num(String(B.offerSrc ?? ''));
+  const NEG = /নেই|নাই|শেষ|পাবেন না|যাবে না|হবে না|নয়|(^|[^a-z])(no|not|never|sold out|out of stock|unavailable)([^a-z]|$)|n['’]t\b/i;
+  const sents = String(text).split(/(?<=[।!?\n])|(?<=\.)\s+/).map((x) => x.trim()).filter(Boolean);
+  const colours = B.colourKey ? [...new Set<string>(B.va.map((v: any) => String(v[B.colourKey] ?? '').trim()).filter(Boolean))] : [];
+  const sizeKey = Object.keys(B.va[0] ?? {}).find((k) => /size/i.test(k));
+  const whole = namedProds(text, B.prods);
+  for (const s of sents) {
+    if (NEG.test(s) || /[?？]\s*$/.test(s)) continue;
+    if (!B.freeOk && /ফ্রি\s*ডেলিভারি|ডেলিভারি[^।]{0,20}ফ্রি|free\s+delivery|delivery[^.]{0,20}\bfree\b/i.test(s)) bad.push('free delivery');
+    if (/ছা(ড়|ড়)|ডিসকাউন্ট|discount|\boff\b/i.test(s)) {
+      const n = num(s);
+      for (const m of n.matchAll(/(\d+)\s*(%|শতাংশ|percent)|(\d+)\s*(?:টাকা|tk\.?|taka)\s*(?:ছা|ডিসকাউন্ট|discount|off)/gi)) {
+        const v = m[1] ?? m[3];
+        if (!new RegExp('(^|\\D)' + v + '(\\D|$)').test(src)) bad.push('discount ' + v);
+      }
+    }
+    if (!sizeKey || !/আছে|পাবেন|পাওয়া যাবে|available|in stock|we have/i.test(s)) continue;
+    const here = namedProds(s, B.prods);
+    const P: any = here.length === 1 ? here[0] : !here.length ? (whole.length === 1 ? whole[0] : !whole.length ? B.sprod : null) : null;
+    if (!P) continue;
+    const rows = B.va.filter((v: any) => v.product_id === P.product_id);
+    if (!rows.length) continue;
+    const cs = coloursNamed(s, colours as string[]);
+    const zs = (s.match(/(?<![A-Za-z'’])(?:XXS|XS|S|M|L|XL|XXL|XXXL|2XL|3XL)(?![A-Za-z'’0-9])/g) ?? []).concat([...num(s).matchAll(/(?:সাইজ|size)\s*(\d{2})(?!\d)/gi)].map((m) => m[1]));
+    const has = (c: string | null, z: string | null) => rows.some((v: any) => v.in_stock === true && (!c || String(v[B.colourKey] ?? '').trim().toLowerCase() === c.toLowerCase()) && (!z || sizeNorm(String(v[sizeKey] ?? '')) === sizeNorm(z)));
+    if (cs.length === 1 && zs.length) zs.forEach((z) => { if (!has(cs[0], z)) bad.push('stock ' + P.name + ' ' + cs[0] + ' ' + z); });
+    else {
+      cs.forEach((c: string) => { if (!has(c, null)) bad.push('stock ' + P.name + ' ' + c); });
+      zs.forEach((z) => { if (!has(null, z)) bad.push('stock ' + P.name + ' size ' + z); });
+    }
+  }
+  return [...new Set(bad)];
+}
                                                                                                     // Applied to every answer of this function. Pre-decided answers carry o.result already; the rest are judged here.
                                                                                                     function brainFinish(o: any): any {
                                                                                                         const B = BRAIN;
@@ -122,6 +160,7 @@ return [
                                                                                                                                                                                                                                     B.clarify = clarify; B.handover = handover;
                                                                                                                                                                                                                                         if (fx.includes('spell_q') || fx.includes('prod_q')) return mk('CLARIFY', o.text, 'spell', 'asked the customer which word they meant (spelling)', false, null);
 // decided before the AI was asked (payment, complaint, no product named)
+    if (fx.includes('pre:confused')) return handover('answer to our question was still not clear', 'unknown_detail');
                                                                                                                                                                                                                                             if (fx.includes('pre:payment')) return handover('payment message - staff checks it', 'other');
                                                                                                                                                                                                                                                 if (fx.includes('pre:complaint')) return handover('complaint or refund', 'complaint');
         if (fx.includes('size_chart_none')) return handover('asks for measurements - no numbers in the Size chart for this', 'unknown_detail');
@@ -138,10 +177,12 @@ if (fx.includes('empty') || !String(o.text).trim()) return handover('the AI gave
                                                                                                                                                                                                                                                                                 const reason = String(o.reason ?? '');
                                                                                                                                                                                                                                                                                     if (reason === 'complaint') return handover('complaint or refund', 'complaint');
                                                                                                                                                                                                                                                                                         if (reason === 'language_unclear') return handover('language not clear', 'language_unclear');
-                                                                                                                                                                                                                                                                                            // fact guard: a reply that fails is never given out
+    // fact guard: a reply that fails is never given out
                                                                                                                                                                                                                                                                                                 const text = String(o.text);
 if (claimsDone(text)) return handover('reply claimed an order was confirmed or cancelled - please check', 'unknown_detail');
-                                                                                                                                                                                                                                                                                                    const fail: string[] = [];
+                                                                                                                                                                                                                                                                                                    const lie = claimCheck(text, B);
+    if (lie.length) return handover('reply failed the claim check (' + lie.join(', ') + ')', 'unknown_detail');
+    const fail: string[] = [];
                                                                                                                                                                                                                                                                                                         if (fx.includes('price_flagged')) fail.push('price');
                                                                                                                                                                                                                                                                                                             if (fx.includes('size_flagged')) fail.push('size');
                                                                                                                                                                                                                                                                                                                 if (fx.includes('qa_handover') || fx.includes('repeat_handover')) fail.push('wording');
@@ -1801,6 +1842,23 @@ return J({ error: 'could not read products or variants (' + String((pr.error ?? 
         // Placeholder texts such as "Not yet" in pitch / description are hidden from the AI.
         const prods: any[] = (pr.data ?? []).map((p: any) => ({ ...p, pitch: clean(p.pitch), description: clean(p.description) }));
         const priceSet = new Set<number>(prods.map((p: any) => Number(p.price)).filter((n: number) => n > 0));
+  // v10.23 CONFUSED: we asked "Did you mean X?" or "Which product?" and the answer is still unclear -> hold for staff (read before the messages are repaired)
+  let confused = false;
+  {
+    const la = msgs.map((x) => x.role).lastIndexOf('assistant');
+    const q = la >= 0 ? String(msgs[la].content) : '';
+    const sq = spQOpts(q), pq = pqOpts(q);
+    const ans = msgs.slice(la + 1).filter((x) => x.role === 'user').map((x) => x.content).join(' ').trim();
+    if (ans && (sq.length || pq.length) && !ASKY_RE.test(ans) && !PAY_RE.test(ans) && !COMPLAINT_RE.test(ans) && !THANKS_RE.test(ans) && !/^\[[^\]]+\]$/.test(ans)) {
+      const k = unReply(ans), prodSaid = namedProds(ans, prods).length > 0;
+      if (pq.length) confused = !prodSaid && k !== 'cancel' && k !== 'later';
+      else {
+        const said = sq.some((o) => spRe(o).test(ans)) || prodSaid;
+        const other = /(^|[^a-z])(xs|s|m|l|xl|xxl|xxxl|[2-4]xl)([^a-z]|$)|\d|black|white|navy|blue|red|green|gr[ae]y|কালো|সাদা|নিবো|নেবো|লাগবে|দিন/i.test(ans);
+        confused = !said && !other && k !== 'yes' && k !== 'nomore' && k !== 'cancel' && k !== 'later' && k !== 'change';
+      }
+    }
+  }
 // v10.13 SPELL: repair misspelled product / colour / district words (sure ones silently, an answer to our question applied) before anything reads the messages
 let spellAsk: string[] | null = null;
 let spellFx: string[] = [];
@@ -2057,6 +2115,9 @@ const holdStock = () => J({ text: '', language: cBn ? 'bn' : 'en', intent: 'stoc
                                                                                                     cBn, prods, va: va.data ?? [], colourKey: vck, sess, sprod, hours: st.data?.hours, greet: addGreeting, prevA,
                                                                                                                     assistant: msgs.filter((x) => x.role === 'assistant').map((x) => x.content), custText: custAll, fresh, lastUser,
                                                                                                                                     mediaOnly, allowedProducts: sessNames,
+      // v10.23 CLAIM CHECK: what the shop really offers
+      freeOk: !!offerSet && [null, ...prods].some((p: any) => { const x: any = offerSet.of(p); return !!x && (x.fd > 0 || x.fdMin > 0); }),
+      offerSrc: JSON.stringify(st.data ?? {}) + ' ' + prods.map((p: any) => { const x: any = offerSet ? offerSet.of(p) : null; return String(p.pitch ?? '') + ' ' + String(p.description ?? '') + (x ? ' ' + offerText(x, false) + ' ' + offerText(x, true) : ''); }).join(' '),
                                                                                                                                                 };
                                                                                                                                                // v4.6: "I paid" without proof = ask once for the transaction ID / last digits / screenshot; proof (text, or a photo right after our request) = "team will verify", flagged for staff
                                                                                                                                                if (BRAIN) {
@@ -2079,6 +2140,7 @@ const holdStock = () => J({ text: '', language: cBn ? 'bn' : 'en', intent: 'stoc
 if (prodAsk && !mediaOnly && !follow && !template) {
     return J({ text: addGreeting(L(PQ_BN(prodAsk), PQ_EN(prodAsk))), language: cBn ? 'bn' : 'en', intent: 'order', needs_human: false, reason: null, model: 'rules', left: t.data, script_ok: true, fixes: ['prod_q'].concat(prodFx), session: sess });
 }
+  if (confused && BRAIN) return J({ text: '', language: cBn ? 'bn' : 'en', intent: 'general', needs_human: true, reason: 'unknown_detail', model: 'rules', left: t.data, script_ok: true, fixes: ['pre:confused'], session: sess });
 // v10.13 SPELL: one question when a word is not clear (code only, no AI call)
 if (spellAsk && !mediaOnly && !follow && !template) {
     return J({ text: addGreeting(L(SP_QBN(spellAsk), SP_QEN(spellAsk))), language: cBn ? 'bn' : 'en', intent: 'order', needs_human: false, reason: null, model: 'rules', left: t.data, script_ok: true, fixes: ['spell_q'].concat(spellFx), session: sess });
