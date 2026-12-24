@@ -9,6 +9,7 @@
 // v3.5: order check in code (product, colours, sizes, pieces: asks only what the customer has not said), delivery charge and days from Settings at order time (muted when the Win-Win offer gives free delivery; optional in the first reply with umb_settings.delivery_first), Win-Win offer line in price / stock / discount replies (once per chat).
 // v3.3 (audit): broken-word and placeholder guard, out-of-stock reply built in code, price check per product, phone / address numbers no longer read as sizes, product name aliases, lower temperature.
 // v10 Phase 1 (shadow): a new order engine (read, order, decide, say) runs beside the old rules and only adds a note like v10:ASK_REPLACE_OR_ADD[...] to the log; no reply changes.
+// v10.24 (24 Dec): all spellings of "ase"; an AI availability answer is rebuilt into the approved layout
 // v10.23 (23 Dec): unclear answer after our one question -> hold for staff; claim check on AI replies (free delivery, discount, out-of-stock colour / size)
 // v10.22 (23 Dec): after an order, a price question or "is there Grey too?" is answered instead of repeating the order.
 // v10.21 (23 Dec): many more ways to say replace / add / both after an order; a new colour or size with unclear words is asked about, never ignored.
@@ -1842,6 +1843,8 @@ return J({ error: 'could not read products or variants (' + String((pr.error ?? 
         // Placeholder texts such as "Not yet" in pitch / description are hidden from the AI.
         const prods: any[] = (pr.data ?? []).map((p: any) => ({ ...p, pitch: clean(p.pitch), description: clean(p.description) }));
         const priceSet = new Set<number>(prods.map((p: any) => Number(p.price)).filter((n: number) => n > 0));
+  // v10.24: every spelling of "ase" (is there?) is read as "ase", so the fixed availability layout answers it
+  for (const x of msgs) if (x.role === 'user') x.content = String(x.content).replace(/(^|[^A-Za-z])(?:asa|ace|asse|asey|asay|aase|aace|achey|achhe|acche|asce|aache)(?![A-Za-z])(?!\s*(?:kor|rakh))/gi, '$1ase').replace(/আচে/g, 'আছে');
   // v10.23 CONFUSED: we asked "Did you mean X?" or "Which product?" and the answer is still unclear -> hold for staff (read before the messages are repaired)
   let confused = false;
   {
@@ -3676,6 +3679,19 @@ fixes.push('details_known');
                                                                                 }
             o.text = addGreeting(String(o.text));
         }
+  // v10.24: an availability answer the AI wrote in its own words is rebuilt into the approved layout (intro, price, question, blank line, stock list)
+  if (sess && sess.product && !sess.colour && !sess.size && ['stock', 'price', 'order'].includes(String(o.intent))) {
+    const cs: string[] = sess.colours_in_stock ?? [], by: Record<string, string[]> = sess.sizes_in_stock_by_colour ?? {}, raw = String(o.text);
+    if (cs.length > 1 && cs.filter((c) => raw.includes(c)).length > 1 && /কোন (কালার|সাইজ)|which (colou?r|size)/i.test(raw) && !/\n(?:স্টকে আছে:|In stock:)\n/.test(raw)) {
+      const sized = cs.some((c) => (by[c] ?? []).length > 1), pr = Number(sess.product.price) || 0, nm = String(sess.product.name);
+      let nt = L(`জি, ${nm} আছে।${pr ? ` দাম ${toBn(pr)} টাকা।` : ''} ${sized ? 'কোন কালার ও সাইজটি নিতে চান?' : 'কোন কালারটি নিতে চান?'}`, `Yes, ${nm} is available.${pr ? ` Price is ${pr} taka.` : ''} ${sized ? 'Which colour and size would you like?' : 'Which colour would you like?'}`)
+        + '\n\n' + L('স্টকে আছে:\n', 'In stock:\n') + cs.map((c) => c + ((by[c] ?? []).length ? ' - ' + by[c].join(', ') : '')).join('\n');
+      const x: any = offerSet ? offerSet.of(sprod) : null, ol = x ? offerText(x, !cBn) : '';
+      if (ol && (!x.once || /Special offer|বিশেষ অফার/.test(raw) || !msgs.some((m) => m.role === 'assistant' && m.content.includes(ol)))) nt = withLine(nt, ol);
+      o.text = addGreeting(nt);
+      fixes.push('layout_rebuilt');
+    }
+  }
         return J({
             text: String(o.text).trim(), language: o.language ?? 'unclear', intent: o.intent ?? 'general',
             needs_human: !!o.needs_human, reason: o.reason ?? null, model, left: t.data,
