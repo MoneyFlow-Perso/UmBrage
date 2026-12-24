@@ -9,6 +9,8 @@
 // v3.5: order check in code (product, colours, sizes, pieces: asks only what the customer has not said), delivery charge and days from Settings at order time (muted when the Win-Win offer gives free delivery; optional in the first reply with umb_settings.delivery_first), Win-Win offer line in price / stock / discount replies (once per chat).
 // v3.3 (audit): broken-word and placeholder guard, out-of-stock reply built in code, price check per product, phone / address numbers no longer read as sizes, product name aliases, lower temperature.
 // v10 Phase 1 (shadow): a new order engine (read, order, decide, say) runs beside the old rules and only adds a note like v10:ASK_REPLACE_OR_ADD[...] to the log; no reply changes.
+// v10.29 (24 Dec): more pieces than are left are never accepted - the bot says what there is and asks
+// v10.28 (24 Dec): no bundle discount when stock does not cover the pieces (same rule as the Create order box)
 // v10.27 (24 Dec): how are you / first "Ok" / "colour X hobe na?" answered by code
 // v10.26 (24 Dec): a confirmed / cancelled order is closed - a new product starts fresh, saved name/phone/address reused
 // v10.25 (24 Dec): name, 11-digit phone and address are all collected and shown in the summary; short addresses accepted
@@ -213,6 +215,16 @@ function claimCheck(text: string, B: any): string[] {
                                                                                                                                                                                                                                     B.clarify = clarify; B.handover = handover;
                                                                                                                                                                                                                                         if (fx.includes('spell_q') || fx.includes('prod_q')) return mk('CLARIFY', o.text, 'spell', 'asked the customer which word they meant (spelling)', false, null);
 // decided before the AI was asked (payment, complaint, no product named)
+    if (String(o.text ?? '').trim() && !o.needs_human) {
+      const sh = shortStock(String(o.text), B);
+      if (sh) {
+        const bn = o.language !== 'en', list = bn ? toBn(sh.list) : sh.list.replace(/টি/g, ' pcs');
+        o.text = bn ? `দুঃখিত, এতগুলো স্টকে নেই। তাহলে দেবো: ${list}?` : `Sorry, we do not have that many in stock. Shall I give: ${list}?`;
+        if (B.greet) o.text = B.greet(o.text);
+        o.order_draft = null; o.fixes = [...fx, 'qty_short'];
+        return { ...o, needs_human: false, result: 'OK' };
+      }
+    }
     if (fx.includes('pre:confused')) return handover('answer to our question was still not clear', 'unknown_detail');
                                                                                                                                                                                                                                             if (fx.includes('pre:payment')) return handover('payment message - staff checks it', 'other');
                                                                                                                                                                                                                                                 if (fx.includes('pre:complaint')) return handover('complaint or refund', 'complaint');
@@ -1167,7 +1179,7 @@ async function loadOffer(sbx: any, biz: string, today: string): Promise<null | {
                 const bd = own ? n(r.bundle_discount) : n(c.bundle_discount);
                 const hasB = bp > 0 && bd > 0;
                 if (!fd && !fdMin && !hasB) return null;
-                return { fd, fdMin, bp: hasB ? bp : 0, bd: hasB ? bd : 0, same: own ? true : c.bundle_scope === 'same', once: c.once_per_chat !== false, wbn: String(c.wording_bn ?? '').trim(), wen: String(c.wording_en ?? '').trim() };
+                return { fd, fdMin, bp: hasB ? bp : 0, bd: hasB ? bd : 0, same: own ? true : c.bundle_scope === 'same', cs: c.check_stock !== false, once: c.once_per_chat !== false, wbn: String(c.wording_bn ?? '').trim(), wen: String(c.wording_en ?? '').trim() };
             },
         };
     } catch { return null; }
@@ -1781,7 +1793,35 @@ function cartFits(text: string, cart: CartP[], prods: any[], vrows: { pid: any; 
     return any ? fits : [];
 }
 // the offer on the WHOLE order (settings decide: pieces of the same product or of any product, order amount, bundle discount)
-function cartMoney(items: { p: any; pieces: number }[], offerSet: any): { gross: number; pieces: number; free: boolean; disc: number } {
+// v10.29 QUANTITY: never accept more pieces than are left - say how many there are and ask
+const SHORT_RE = /(তাহলে দেবো|Shall I give):\s*([^?？]+)[?？]/;
+function shortStock(text: string, B: any): { list: string; rest: number } | null {
+  if (!B || !B.va || !/ — /.test(text)) return null;
+  const ck = B.colourKey, zk = pickKey(B.va, /size/i, ['size']);
+  const V = B.va.map((v: any) => ({ pid: v.product_id, color: String(ck ? v[ck] ?? '' : ''), size: String(zk ? v[zk] ?? '' : '') }));
+  const cart = cartRead([{ role: 'assistant', content: text }], B.prods, V);
+  let short = false;
+  const parts = cart.map((c: any) => `${c.name} ` + c.lines.map((l: any) => {
+    const rows = B.va.filter((v: any) => String(v.product_id) === c.pid && (!l.c || String(v[ck] ?? '') === l.c) && (!l.z || (zk && sizeNorm(String(v[zk] ?? '')) === sizeNorm(l.z))));
+    const known = rows.length && rows.every((v: any) => v.left_qty !== null && v.left_qty !== undefined);
+    const left = known ? rows.reduce((a: number, v: any) => a + (Number(v.left_qty) || 0), 0) : l.q;
+    if (left < l.q) short = true;
+    return { t: [l.c, l.z].filter(Boolean).join(' '), q: Math.min(l.q, Math.max(0, left)) };
+  }).filter((x: any) => x.q > 0).map((x: any) => `${x.t} ${x.q}টি`).join(', '));
+  return short ? { list: parts.join('; '), rest: 0 } : null;
+}
+// v10.28: the same stock rule as the Create order box - with "Bundle only if stock covers the pieces" on, no discount when a line asks for more than is left
+function stockCovers(lines: { c: string; z: string; q: number }[], pid: any, va: any[]): boolean {
+  const ck = pickKey(va, /colou?r/i, ['color', 'colour']), zk = pickKey(va, /size/i, ['size']);
+  const low = (x: any) => String(x ?? '').trim().toLowerCase(), want = new Map<string, { c: string; z: string; q: number }>();
+  for (const l of lines) { const k = low(l.c) + '|' + low(l.z); want.set(k, { c: l.c, z: l.z, q: (want.get(k)?.q ?? 0) + l.q }); }
+  return [...want.values()].every((l) => {
+    const rows = va.filter((v: any) => String(v.product_id) === String(pid) && (!l.c || !ck || low(v[ck]) === low(l.c)) && (!l.z || !zk || sizeNorm(String(v[zk] ?? '')) === sizeNorm(l.z)));
+    if (!rows.length || rows.some((v: any) => v.left_qty === null || v.left_qty === undefined)) return true; // no count kept: nothing to compare
+    return rows.reduce((a: number, v: any) => a + (Number(v.left_qty) || 0), 0) >= l.q;
+  });
+}
+function cartMoney(items: { p: any; pieces: number; lines?: any[] }[], offerSet: any, va: any[] = []): { gross: number; pieces: number; free: boolean; disc: number } {
     const pieces = items.reduce((a, x) => a + x.pieces, 0);
     const gross = items.reduce((a, x) => a + (Number(x.p?.price) || 0) * x.pieces, 0);
     let free = false, disc = 0;
@@ -1791,7 +1831,7 @@ function cartMoney(items: { p: any; pieces: number }[], offerSet: any): { gross:
         const cnt = o.same ? x.pieces : pieces;
         if (o.fd > 0 && cnt >= o.fd) free = true;
         if (o.fdMin > 0 && gross >= o.fdMin) free = true;
-        if (o.bp > 0 && o.bd > 0 && cnt >= o.bp) disc = Math.max(disc, o.bd);
+        if (o.bp > 0 && o.bd > 0 && cnt >= o.bp && (!o.cs || (o.same ? [x] : items).every((y) => stockCovers(y.lines ?? [], y.p?.product_id, va)))) disc = Math.max(disc, o.bd);
     }
     return { gross, pieces, free, disc };
 }
@@ -1915,6 +1955,21 @@ return J({ error: 'could not read products or variants (' + String((pr.error ?? 
         const saved = n && p && a ? [{ ...msgs[0], role: 'user', content: `নাম: ${n}\nফোন: ${p}\nঠিকানা: ${a}` }, { ...msgs[0], role: 'assistant', content: 'জি।' }] : [];
         msgs.splice(0, msgs.length, ...(saved as any[]), ...after);
       }
+    }
+  }
+  // v10.29: "yes" to "only this many - shall I give them?" replaces the earlier, larger quantity
+  {
+    for (let k = msgs.length - 2; k >= 0; k--) {
+      const m = msgs[k].role === 'assistant' ? SHORT_RE.exec(String(msgs[k].content)) : null;
+      if (!m || msgs[k + 1].role !== 'user') continue;
+      const ans = toEn(String(msgs[k + 1].content)).trim(), one = /^[^;,]+?\s\d+\s*(টি|pcs)$/.test(toEn(m[2]).trim());
+      const num = one ? /^(?:tahole |তাহলে )?(\d+)\s*(ta|টা|টি|pcs|piece)?\s*(den|dao|din|দিন|দেন|দাও)?[.!।]*$/i.exec(ans) : null; // "1 ta den": fewer of the one line we offered
+      if (!num && unReply(ans) !== 'yes') continue;
+      const keep = msgs.slice(0, k).filter((x) => x.role === 'user' && (PHONE_RE.test(toEn(x.content)) || ADDR_RE.test(x.content)));
+      const offer = num ? toEn(m[2]).trim().replace(/\d+(?=\s*(টি|pcs)$)/, String(Math.max(1, Math.min(Number(num[1]), Number(/(\d+)\s*(টি|pcs)$/.exec(toEn(m[2]).trim())![1]))))) : toEn(m[2]);
+      const order = offer.replace(/\s*(টি|pcs)/g, ' ta').replace(/;/g, ',').trim() + ' nibo';
+      msgs.splice(0, k + 2, ...(keep as any[]), { ...msgs[k], content: 'জি।' }, { ...msgs[k + 1], content: order });
+      break;
     }
   }
   // v10.23 CONFUSED: we asked "Did you mean X?" or "Which product?" and the answer is still unclear -> hold for staff (read before the messages are repaired)
@@ -2451,8 +2506,8 @@ if (rp) { const a9 = rp.act; const tx9 = (x: EItem[]) => x.map((i) => eTxt(i) + 
         let bodyD = '';
         if (!left.length) bodyD = L(' আপনার অর্ডারে এখন কোনো পণ্য নেই। অন্য কোন পণ্য নিতে চান?', ' Your order is empty now. Would you like to see something else?');
         else {
-            const itD = left.map((c) => ({ p: prods.find((p: any) => String(p.product_id) === c.pid), pieces: c.lines.reduce((a, l) => a + l.q, 0) })).filter((x) => x.p);
-            const cmD = cartMoney(itD, offerSet);
+            const itD = left.map((c) => ({ p: prods.find((p: any) => String(p.product_id) === c.pid), pieces: c.lines.reduce((a, l) => a + l.q, 0), lines: c.lines })).filter((x) => x.p);
+            const cmD = cartMoney(itD, offerSet, va.data ?? []);
             const lt = (l: CartLine) => `${[l.c, l.z].filter(Boolean).join(' ')} ${cBn ? toBn(l.q) + 'টি' : '× ' + l.q}`;
             const recD = (ls: CartLine[]) => ls.map(lt).join(', ') + (ls.length > 1 ? (cBn ? ` — মোট ${toBn(ls.reduce((a, l) => a + l.q, 0))}টি` : ` — ${ls.reduce((a, l) => a + l.q, 0)} in total`) : '');
             const segD = left.map((c) => c.name + ' — ' + recD(c.lines)).join(cBn ? '। ' : '. ');
@@ -3260,10 +3315,10 @@ if (what4) { const stkL = Object.entries(byCol).filter(([c, a]) => a.length && (
                         const ofr = offerSet && sprod ? offerSet.of(sprod) : null;
                         // v8.0: does THIS order already earn the offer? (same rules as the order box: pieces of the product, or the order amount; bundle discount by pieces)
                         const cartIt = cartOrd.map((c) => ({ p: c.mine ? sprod : prods.find((p: any) => String(p.product_id) === c.pid), pieces: c.mine ? total : c.lines.reduce((a, l) => a + l.q, 0), lines: c.mine ? os.lines : c.lines })).filter((x) => x.p);
-const cm = multi ? cartMoney(cartIt, offerSet) : null;
+const cm = multi ? cartMoney(cartIt, offerSet, va.data ?? []) : null;
 const gross = cm ? cm.gross : price * total;
                         const freeNow = cm ? cm.free : !!(ofr && ((ofr.fd > 0 && total >= ofr.fd) || (ofr.fdMin > 0 && gross >= ofr.fdMin)));
-                        const discNow = cm ? cm.disc : ofr && ofr.bp > 0 && ofr.bd > 0 && total >= ofr.bp ? ofr.bd : 0;
+                        const discNow = cm ? cm.disc : ofr && ofr.bp > 0 && ofr.bd > 0 && total >= ofr.bp && (!ofr.cs || stockCovers(os.lines, sprod.product_id, va.data ?? [])) ? ofr.bd : 0;
                         const won = freeNow || discNow > 0;
                         const area = areaOf(msgs);
                         const dc = area === 'Dhaka' ? DC_IN : DC_OUT;
