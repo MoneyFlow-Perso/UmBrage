@@ -9,6 +9,7 @@
 // v3.5: order check in code (product, colours, sizes, pieces: asks only what the customer has not said), delivery charge and days from Settings at order time (muted when the Win-Win offer gives free delivery; optional in the first reply with umb_settings.delivery_first), Win-Win offer line in price / stock / discount replies (once per chat).
 // v3.3 (audit): broken-word and placeholder guard, out-of-stock reply built in code, price check per product, phone / address numbers no longer read as sizes, product name aliases, lower temperature.
 // v10 Phase 1 (shadow): a new order engine (read, order, decide, say) runs beside the old rules and only adds a note like v10:ASK_REPLACE_OR_ADD[...] to the log; no reply changes.
+// v10.27 (24 Dec): how are you / first "Ok" / "colour X hobe na?" answered by code
 // v10.26 (24 Dec): a confirmed / cancelled order is closed - a new product starts fresh, saved name/phone/address reused
 // v10.25 (24 Dec): name, 11-digit phone and address are all collected and shown in the summary; short addresses accepted
 // v10.24 (24 Dec): all spellings of "ase"; an AI availability answer is rebuilt into the approved layout
@@ -2219,6 +2220,33 @@ const holdStock = () => J({ text: '', language: cBn ? 'bn' : 'en', intent: 'stoc
 if (prodAsk && !mediaOnly && !follow && !template) {
     return J({ text: addGreeting(L(PQ_BN(prodAsk), PQ_EN(prodAsk))), language: cBn ? 'bn' : 'en', intent: 'order', needs_human: false, reason: null, model: 'rules', left: t.data, script_ok: true, fixes: ['prod_q'].concat(prodFx), session: sess });
 }
+  // v10.27: small talk and "will colour X be there?" are answered by code (no AI call)
+  if (BRAIN) {
+    const say = (text: string, bn: boolean) => J({ text: addGreeting(text), language: bn ? 'bn' : 'en', intent: 'general', needs_human: false, reason: null, model: 'rules', left: t.data, script_ok: true, fixes: ['code_more', 'small_talk'], session: sess });
+    const q = fresh.trim().replace(/^(hi|hello|hey|salam|assalamu ?alaikum|আসসালামু আলাইকুম)[,!. ]*/i, '');
+    if (/^(vai |bhai |apu |ভাই |আপু )?(how are you|how r u|how are u|kemon (asen|achen|aso|acho|asan)|valo (asen|achen)|bhalo (asen|achen)|ki obostha|কেমন আছেন|কেমন আছো|কেমন আছ|ভালো আছেন|কি অবস্থা)( vai| bhai| apu| ভাই| আপু)?[?.! ।]*$/i.test(q)) {
+      const en = /how/i.test(q);
+      return say(en ? 'I am fine, thank you! How can I help you?' : 'ভালো আছি, ধন্যবাদ! কীভাবে সাহায্য করতে পারি?', !en);
+    }
+    if (/^(ok|oke|okk|okay|accha|acha|hmm+|আচ্ছা|ওকে|ঠিক আছে)[.! ।]*$/i.test(q) && !msgs.some((x) => x.role === 'assistant')) return say('জি, কীভাবে সাহায্য করতে পারি? কোন পণ্যটি দেখতে চান?', true);
+    const prod: any = namedProds(fresh, prods).length === 1 ? namedProds(fresh, prods)[0] : prods.find((p: any) => p.name === (sess?.product as any)?.name);
+    if (prod && /(hobe|hbe|হবে|pabo|পাবো|\base\b|আছে|available)/i.test(fresh) && (/[?？]/.test(fresh) || /(^|\s)(na|naki|ki|না|নাকি|কি)(\s|$|[?])/i.test(fresh)) && !/nibo|nebo|lagbe|নিব|নেব|লাগবে|\bden\b|দিন|দাম|dam|price|delivery|ডেলিভারি/i.test(fresh) && qtyIn(fresh) === null) {
+      const V = vSorted.filter((v: any) => v.product_id === prod.product_id);
+      const all = [...new Set<string>(V.map((v: any) => String(v.color ?? '')).filter(Boolean))];
+      const cs = coloursNamed(fresh, all);
+      if (cs.length === 1 && !/(^|[^a-z])(xs|s|m|l|xl|xxl)([^a-z]|$)|\d/i.test(fresh)) {
+        const c = cs[0], sizes = [...new Set<string>(V.filter((v: any) => v.color === c && v.in_stock === true).map((v: any) => String(v.size ?? '')).filter(Boolean))];
+        const have = all.filter((x) => V.some((v: any) => v.color === x && v.in_stock === true));
+        if (!V.some((v: any) => v.color === c && v.in_stock === true)) return say(L(`দুঃখিত, ${c} কালার এখন স্টকে নেই। আছে: ${have.join(', ')}। কোনটি নিতে চান?`, `Sorry, ${c} is out of stock right now. In stock: ${have.join(', ')}. Which would you like?`), cBn);
+        const lastSum = [...msgs].reverse().find((x) => x.role === 'assistant' && /(আপনার অর্ডার:|your order:)/i.test(x.content));
+        const had = lastSum ? coloursNamed(lastSum.content, all).filter((x: string) => x !== c) : [];
+        const z = sizes.length ? ` (${sizes.join(', ')})` : '', ex = sizes[0] ? ` ${sizes[0]}` : '';
+        return say(had.length
+          ? L(`জি, ${c} কালার আছে${z}। বদলাতে চাইলে লিখুন "${had[0]} বাদ দিয়ে ${c}${ex} দিন", আর দুটোই নিতে চাইলে "আরও ${c}${ex} দিন"।`, `Yes, ${c} is in stock${z}. To change, write "instead of ${had[0]} give ${c}${ex}". To take both, write "add ${c}${ex}".`)
+          : L(`জি, ${c} কালার আছে${z}। ${sizes.length > 1 ? 'কোন সাইজটি নিতে চান?' : 'নিতে চান?'}`, `Yes, ${c} is in stock${z}. ${sizes.length > 1 ? 'Which size would you like?' : 'Would you like it?'}`), cBn);
+      }
+    }
+  }
   if (oldChange && BRAIN) return J({ text: 'x', language: cBn ? 'bn' : 'en', intent: 'order', needs_human: true, reason: 'unknown_detail', model: 'rules', left: t.data, script_ok: true, fixes: ['order_change_late'], session: sess });
   // v10.25: we asked for the order details: say what came in and ask only for what is still missing; a wrong-length number is said; after repeated asks, staff
   if (BRAIN && sess && (sess as any).wants_to_order) {
