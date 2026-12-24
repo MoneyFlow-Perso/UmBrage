@@ -1971,24 +1971,52 @@ return J({ error: 'could not read products or variants (' + String((pr.error ?? 
     }
   }
   // null = not about the rest; number = ask what to take for that many; 'hold' = staff; otherwise the full order
-  function restRead(offered: string, k: number): null | number | 'hold' | { order: string; used: number } {
+  function restRead(offered: string, k: number): null | number | 'hold' | 'yes' | { ask: string[] } | { order: string; used: number } {
     const WORD = /(বাকি|(^|[^a-z])(baki|rest|remaining)([^a-z]|$))/i;
-    let used = k + 1;
-    if (/^বাকি .*কোন কালারের কোন সাইজ/.test(String(msgs[k + 2]?.content ?? '')) && msgs[k + 3]?.role === 'user') used = k + 3;
-    const ans = toEn(String(msgs[used].content)).trim(), off = toEn(offered).trim();
-    if ((ASKY_RE.test(ans) && !WORD.test(ans)) || /[?？]/.test(ans) || PHONE_RE.test(ans)) return null;
+    let used = k + 1, asked1 = false, typo = -1; // typo: the message we asked "Did you mean ...?" about
+    // the newest answer counts: step over our "which colour / size?" question and over holding replies sent while staff are awaited
+    for (;;) {
+      const a = String(msgs[used + 1]?.content ?? ''), q = /বাকি .*কোন কালারের কোন সাইজ|for the other \d+ pcs/.test(a);
+      const sq = /বোঝাচ্ছেন\?|Did you mean/.test(a);
+      if (msgs[used + 2]?.role !== 'user' || !(q || sq || /শীঘ্রই|আপনার মেসেজটি আমরা পেয়েছি|get back to you|will (let you know|reply)/i.test(a))) break;
+      if (sq) typo = used;
+      asked1 = asked1 || q; used += 2;
+    }
+    let ans = toEn(String(msgs[used].content)).trim();
+    const off = toEn(offered).trim();
+    if ((ASKY_RE.test(ans.replace(/colou?r|size|কালার|সাইজ/gi, ' ')) && !WORD.test(ans)) || /[?？]/.test(ans) || PHONE_RE.test(ans)) return null;
     const rows = (va.data ?? []) as any[];
     const ck = pickKey(rows, /colou?r/i, ['color', 'colour']), zk = pickKey(rows, /size/i, ['size']);
     const P = prods.filter((p: any) => off.toLowerCase().startsWith(String(p.name).toLowerCase() + ' ')).sort((a: any, b: any) => String(b.name).length - String(a.name).length)[0];
     if (!P) return null;
     const mine = rows.filter((v: any) => v.product_id === P.product_id);
     const cols: string[] = uniq(mine.map((v: any) => String(v[ck] ?? '').trim()).filter(Boolean)), szs: string[] = uniq(mine.map((v: any) => String(v[zk] ?? '').trim()).filter(Boolean));
-    const read = (t: string) => ({ c: coloursNamed(t, cols), z: sizesNamed(t, szs, new Set<number>(), cols), n: /(\d+)\s*(?:ta|টা|টি|pcs|pieces?)/i.exec(t)?.[1] });
+    // a misspelled colour ("Gre") is repaired first, as everywhere else
+    const voc = spVocab(prods, rows.map((x: any) => String(x[ck] ?? '')));
+    (voc as any).pref = new Set(cols.map((c) => c.toLowerCase()));
+    const fixed = [{ role: 'user', content: ans }];
+    const two = spPass(fixed, voc).ask; // two colours fit ("Gre": Grey or Green) -> ask; one fits -> read it
+    const NW: Record<string, number> = { ek: 1, dui: 2, tin: 3, char: 4, pach: 5, panch: 5, choy: 6, sat: 7, noy: 9, dosh: 10, 'এক': 1, 'দুই': 2, 'তিন': 3, 'চার': 4, 'পাঁচ': 5, 'ছয়': 6, 'সাত': 7, 'আট': 8, 'নয়': 9, 'দশ': 10 };
+    const words = (t: string) => t
+      .replace(/(^|\s)(ek|dui|tin|char|pach|panch|choy|sat|noy|dosh|এক|দুই|তিন|চার|পাঁচ|ছয়|সাত|আট|নয়|দশ)\s*(?=(?:ta(?![a-z])|টা|টি))/gi, (_m, a, w) => a + NW[w.toLowerCase()] + ' ')
+      .replace(/(?<![a-z])(?:double\s*(?:xl|extra large)|ডাবল এক্সেল)(?![a-z])/gi, 'XXL')
+      .replace(/(?<![a-z])(?:extra[\s-]*large|এক্সট্রা লার্জ)(?![a-z])/gi, 'XL')
+      .replace(/(?<![a-z])large(?![a-z])|লার্জ/gi, 'L').replace(/(?<![a-z])medium(?![a-z])|মিডিয়াম/gi, 'M').replace(/(?<![a-z])small(?![a-z])|স্মল/gi, 'S');
+    ans = words(String(fixed[0].content));
+    // a size this product does not have (XXL, 38 ...) is never swapped for another one
+    if (szs.every((z) => !/^\d+$/.test(z)) && (ans.match(/(?<![a-z\d])(?:\d?x{1,4}[sl]|[sml])(?![a-z\d])/gi) ?? []).some((z) => !szs.some((y) => y.toLowerCase() === z.toLowerCase()))) return 'hold';
+    if (typo >= 0) {
+      const picked = coloursNamed(ans, cols);
+      if (picked.length !== 1) return 'hold';
+      ans = picked[0] + ' ' + toEn(String(msgs[typo].content));
+    } else if (two) return { ask: two };
+    const read = (t: string) => ({ c: coloursNamed(t, cols), z: sizesNamed(t, szs, new Set<number>(), cols), n: /(\d+)\s*(?:ta|টা|টি|pcs|pieces?)/i.exec(t)?.[1] ?? (szs.every((z) => !/^\d+$/.test(z)) ? /(?<![a-z\d])(\d+)(?![a-z\d])/i.exec(t)?.[1] : undefined) });
     const parts = ans.split(/,|\+|;|(?<![a-z])(?:ar|and|r)(?![a-z])|\sআর\s|\sও\s|\sএবং\s/i).map(read).filter((x) => x.c.length || x.z.length);
     const rest = WORD.test(ans);
     if (!parts.length && !rest) return null;
     const one = /^([^;,]+?)\s(\d+)\s*(?:টি|pcs)$/.exec(off);
     if (!one) return 'hold';
+    if (rest && /lagbe\s*na|dorkar\s*(na|nai|nei)|লাগবে না|দরকার (নেই|নাই)/i.test(ans) && parts.every((x) => !x.c.length && !x.z.length)) return 'yes';
     if (/(^|\s)(na|না|noy|নয়|bad|বাদ|instead|cancel)(\s|[.,!।]|$)|bodol|বদল/i.test(ans)) return 'hold';
     const have = read(one[1].slice(String(P.name).length)), given = Number(one[2]);
     const before = toEn(String(msgs[k - 1]?.content ?? ''));
@@ -1996,8 +2024,8 @@ return J({ error: 'could not read products or variants (' + String((pr.error ?? 
     const left = asked - given;
     const same = (x: any) => (!x.c.length || x.c[0] === have.c[0]) && (!x.z.length || x.z[0] === have.z[0]);
     if (parts.length && !rest && parts.every(same)) return null; // "Black L 15 ta den": the offered line itself
-    if (!parts.length) return used === k + 1 && left > 0 ? left : 'hold';
-    if (parts.some((x) => x.c.length > 1 || x.z.length > 1) || (parts.length > 1 && parts.some((x) => !x.n))) return used === k + 1 && left > 0 ? left : 'hold';
+    if (!parts.length) return !asked1 && left > 0 ? left : 'hold';
+    if (parts.some((x) => x.c.length > 1 || x.z.length > 1) || (parts.length > 1 && parts.some((x) => !x.n))) return !asked1 && left > 0 ? left : 'hold';
     const lines: string[] = [];
     for (const x of parts) {
       const c = x.c[0] ?? have.c[0] ?? '', z = x.z[0] ?? have.z[0] ?? '', q = Number(x.n ?? (left > 0 ? left : 0));
@@ -2007,22 +2035,24 @@ return J({ error: 'could not read products or variants (' + String((pr.error ?? 
     }
     return { order: `${one[1]} ${given} ta, ${lines.join(', ')} nibo`, used };
   }
-  let restAsk = 0, restHold = false; // v10.30: what the customer wants instead of the pieces we do not have
+  const FILL = /^\s*(?:(?:thik ache|thik ase|accha|acha|hmm+|ok|okay|ji|jee|আচ্ছা|ঠিক আছে|হুম|জি)(?![a-z])[,.!।\s]*)+/i;
+  let restAsk = 0, restHold = false, restSpell: string[] | null = null; // v10.30: what the customer wants instead of the pieces we do not have
   // v10.29: "yes" to "only this many - shall I give them?" replaces the earlier, larger quantity
   {
     for (let k = msgs.length - 2; k >= 0; k--) {
       const offered = msgs[k].role === 'assistant' ? shortOffer(String(msgs[k].content)) : null;
       if (!offered || msgs[k + 1].role !== 'user') continue;
       const ans = toEn(String(msgs[k + 1].content)).trim(), one = /^[^;,]+?\s\d+\s*(টি|pcs)$/.test(toEn(offered).trim());
-      const num = one ? /^(?:tahole |তাহলে )?(\d+)\s*(ta|টা|টি|pcs|piece)?\s*(?:i|ই)?\s*(den|dao|din|nibo|nebo|দিন|দেন|দাও|নিব|নিবো|নেবো)?[.!।]*$/i.exec(ans) : null; // "1 ta den": fewer of the one line we offered
+      const num = one ? /^(?:tahole |তাহলে )?(\d+)\s*(ta|টা|টি|pcs|piece)?\s*(?:i|ই)?\s*(den|dao|din|nibo|nebo|দিন|দেন|দাও|নিব|নিবো|নেবো)?[.!।]*$/i.exec(ans.replace(FILL, '')) : null; // "1 ta den": fewer of the one line we offered
       const R = restRead(offered, k);
       if (R === 'hold') { restHold = true; break; }
       if (typeof R === 'number') { restAsk = R; break; }
-      if (!R && !num && unReply(ans) !== 'yes') continue;
+      if (R && typeof R === 'object' && 'ask' in R) { restSpell = R.ask; break; }
+      if (!R && !num && unReply(ans) !== 'yes' && !(FILL.test(ans) && /^(den|dao|din|দিন|দেন|দাও)?[.!।]*$/i.test(ans.replace(FILL, '')))) continue;
       const keep = msgs.slice(0, k).filter((x) => x.role === 'user' && (PHONE_RE.test(toEn(x.content)) || ADDR_RE.test(x.content)));
       const offer = num ? toEn(offered).trim().replace(/\d+(?=\s*(টি|pcs)$)/, String(Math.max(1, Math.min(Number(num[1]), Number(/(\d+)\s*(টি|pcs)$/.exec(toEn(offered).trim())![1]))))) : toEn(offered);
-      const order = R ? R.order : offer.replace(/\s*(টি|pcs)/g, ' ta').replace(/;/g, ',').trim() + ' nibo';
-      const j = R ? R.used : k + 1;
+      const order = R && R !== 'yes' ? R.order : offer.replace(/\s*(টি|pcs)/g, ' ta').replace(/;/g, ',').trim() + ' nibo';
+      const j = R && R !== 'yes' ? R.used : k + 1;
       msgs.splice(0, j + 1, ...(keep as any[]), { ...msgs[k], content: 'জি।' }, { ...msgs[j], content: order });
       break;
     }
@@ -2377,6 +2407,7 @@ if (prodAsk && !mediaOnly && !follow && !template) {
       return J({ text: addGreeting((have + bad + ask).trim()), language: cBn ? 'bn' : 'en', intent: 'order', needs_human: false, reason: null, model: 'rules', left: t.data, script_ok: true, fixes: ['code_more', 'details_ask'], session: sess });
     }
   }
+  if (restSpell) return J({ text: addGreeting(L(SP_QBN(restSpell), SP_QEN(restSpell))), language: cBn ? 'bn' : 'en', intent: 'order', needs_human: false, reason: null, model: 'rules', left: t.data, script_ok: true, fixes: ['rest_spell_q'], session: sess });
   if (restAsk) return J({ text: addGreeting(L(`বাকি ${toBn(String(restAsk))}টি কোন কালারের কোন সাইজ কয়টি করে নেবেন?`, `Which colour and size, and how many of each, for the other ${restAsk} pcs?`)), language: cBn ? 'bn' : 'en', intent: 'order', needs_human: false, reason: null, model: 'rules', left: t.data, script_ok: true, fixes: ['rest_q'], session: sess });
   if ((confused || restHold) && BRAIN) return J({ text: '', language: cBn ? 'bn' : 'en', intent: 'general', needs_human: true, reason: 'unknown_detail', model: 'rules', left: t.data, script_ok: true, fixes: ['pre:confused'], session: sess });
 // v10.13 SPELL: one question when a word is not clear (code only, no AI call)
