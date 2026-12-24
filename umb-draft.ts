@@ -9,6 +9,7 @@
 // v3.5: order check in code (product, colours, sizes, pieces: asks only what the customer has not said), delivery charge and days from Settings at order time (muted when the Win-Win offer gives free delivery; optional in the first reply with umb_settings.delivery_first), Win-Win offer line in price / stock / discount replies (once per chat).
 // v3.3 (audit): broken-word and placeholder guard, out-of-stock reply built in code, price check per product, phone / address numbers no longer read as sizes, product name aliases, lower temperature.
 // v10 Phase 1 (shadow): a new order engine (read, order, decide, say) runs beside the old rules and only adds a note like v10:ASK_REPLACE_OR_ADD[...] to the log; no reply changes.
+// v10.25 (24 Dec): name, 11-digit phone and address are all collected and shown in the summary; short addresses accepted
 // v10.24 (24 Dec): all spellings of "ase"; an AI availability answer is rebuilt into the approved layout
 // v10.23 (23 Dec): unclear answer after our one question -> hold for staff; claim check on AI replies (free delivery, discount, out-of-stock colour / size)
 // v10.22 (23 Dec): after an order, a price question or "is there Grey too?" is answered instead of repeating the order.
@@ -98,6 +99,42 @@ return [
 { info: bn ? `${pN} পাবেন ${lst} কালারে।` : `${pN} comes in ${lst}.`, q: bn ? 'কোনটি নেবেন?' : 'Which one would you like?' },
 ];
 }
+// v10.25 ORDER DETAILS: name, phone (11 digits) and address, read by code from the whole chat (no AI call)
+const NOT_ADDR = /[?？]|\b(koto|deliver\w*|charge|inside|outside|thaki|baire|vitore|bhitore?)\b|কত|ডেলিভারি|চার্জ|থাকি|বাইরে|ভিতরে/i;
+// a short place such as "Dhamrai, Dhaka" is a full enough address; a district name alone is not
+const shortAddr = (u: string) => !NOT_ADDR.test(u) && tokensOf(u).filter((w) => !/^\d+$/.test(w)).length >= 2 && tokensOf(u).length <= 8 && !!areaOf([{ role: 'user', content: u }]);
+const NOT_NAME = /(^|\s)(ok|okay|ji|jee|yes|no|na|nai|hmm+|thanks?|thank you|dhonnobad|order|confirm|nibo|nebo|lagbe|den|din|dao|diben|pathan|pathaben|koto|dam|price|ase|ache|vai|bhai|apu|sir|hello|hi|salam|assalamualaikum|delivery|cash|bkash|nagad|cancel|change|size|colou?r|ar|aro|same|ager|age|pore|kobe|kokhon)(\s|$)|ধন্যবাদ|অর্ডার|কনফার্ম|নিব|নেব|দিন|দেন|কত|আছে|ঠিক|আচ্ছা|জি|হ্যাঁ|লাগবে|পাঠান|ভাই|আপু|আগের|একই/i;
+function nameIn(msgs: { role: string; content: string }[], prods: any[]): string {
+  let found = '', asked = false;
+  for (const m of msgs) {
+    if (m.role !== 'user') { if (/(নাম|name)/i.test(m.content) && /(পাঠিয়ে|পাঠান|দিন|send)/i.test(m.content)) asked = true; continue; }
+    const u = String(m.content).trim();
+    const said = /(?:(?:amar|my)\s+(?:nam|name)(?:\s+is)?|name|nam|আমার নাম|নাম)\s*[:\-ঃ]?\s+([A-Za-z\u0980-\u09FF. ]{2,40})/i.exec(u);
+    const hasPhone = PHONE_RE.test(toEn(u));
+    if (!said && !hasPhone && !asked) continue;
+    const parts = said ? [said[1]] : toEn(u).split(PHONE_RE).join('\n').split(/[\n,।;|]+/);
+    for (let c of parts) {
+      c = c.replace(/^\s*(name|nam|নাম)\s*[:\-ঃ]?\s*/i, '').trim().replace(/[.।]+$/, '');
+      if (!/^[A-Za-z\u0980-\u09FF][A-Za-z\u0980-\u09FF. ]{1,39}$/.test(c) || c.split(/\s+/).length > 4) continue;
+      if (NOT_NAME.test(c) || ADDR_RE.test(c) || areaOf([{ role: 'user', content: c }]) || namedProds(c, prods).length || /^(black|white|navy|blue|red|green|gr[ae]y|phone|number|mobile|address|কালো|সাদা|ফোন|ঠিকানা)/i.test(c)) continue;
+      found = c; break;
+    }
+  }
+  return found;
+}
+const phoneIn = (us: string[]) => { for (let i = us.length - 1; i >= 0; i--) { const m = PHONE_RE.exec(toEn(us[i])); if (m) return m[0].trim(); } return ''; };
+const isAddr = (u: string) => !NOT_ADDR.test(u) && (ADDR_RE.test(u) || shortAddr(u));
+const addrIn = (us: string[], name: string) => {
+  for (let i = us.length - 1; i >= 0; i--) {
+    const rest = toEn(us[i]).replace(PHONE_G, '\n');
+    if (!isAddr(rest.replace(/\n/g, ' ')) && !(PHONE_RE.test(toEn(us[i])) && shortAddr(rest.replace(/\n/g, ' ')))) continue;
+    const lab = /(?:address|thikana|ঠিকানা)\s*[:\-ঃ]\s*([\s\S]+)$/i.exec(rest);
+    return (lab ? lab[1] : rest).split(/[\n,;|]+/).map((x) => (name ? x.split(name).join(' ') : x).replace(/^\s*(name|nam|নাম|phone|mobile|ফোন|মোবাইল)\s*[:\-ঃ]?\s*/i, '').replace(/\s+/g, ' ').trim()).filter((x) => /[A-Za-z\u0980-\u09FF0-9]/.test(x)).join(', ');
+  }
+  return '';
+};
+const DET_LABEL: Record<string, [string, string]> = { name: ['নাম', 'name'], 'phone number': ['ফোন নম্বর', 'phone number'], address: ['সম্পূর্ণ ঠিকানা', 'full address'] };
+const detList = (miss: string[], bn: boolean) => { const w = miss.map((x) => DET_LABEL[x][bn ? 0 : 1]); return w.length < 2 ? w.join('') : w.slice(0, -1).join(', ') + (bn ? ' ও ' : ' and ') + w[w.length - 1]; };
 // v10.23 CLAIM CHECK: an AI reply must not promise free delivery, a discount or stock that the live data does not show (code only, no AI call)
 function claimCheck(text: string, B: any): string[] {
   const bad: string[] = [];
@@ -403,8 +440,8 @@ const COLOR_ALIAS: Record<string, string[]> = {
 const SIZE_WORD = /\b(size|siz|saiz|sz)\b|সাইজ/i;
 const QTY_NEXT = new Set(['ta', 'ti', 'pis', 'pcs', 'piece', 'pieces', 'pic', 'টা', 'টি', 'পিস', 'টাকা', 'tk', 'taka', 'din', 'dine', 'ghonta', 'দিন', 'ঘন্টা', 'jon', 'জন']);
 // Bangladesh mobile number: 01[3-9] + 8 digits, spaces or hyphens allowed. Tested one message at a time (never across messages).
-const PHONE_G = /(?:\+?88[ -]?)?0?1[3-9](?:[ -]?\d){8}/g;
-const PHONE_RE = /(?:\+?88[ -]?)?0?1[3-9](?:[ -]?\d){8}/;
+const PHONE_G = /(?<!\d)(?:\+?88[ -]?)?0?1[3-9](?:[ -]?\d){8}(?!\d)/g;
+const PHONE_RE = /(?<!\d)(?:\+?88[ -]?)?0?1[3-9](?:[ -]?\d){8}(?!\d)/;
 const stripPhone = (s: string) => toEn(s).replace(PHONE_G, ' ');
 const ADDR_RE = /\b(road|rd|house|village|vill|gram|post|thana|upazila|upozila|district|zila|jela|flat|block|sector|ward|holding|bazar|bazaar)\b|ঠিকানা|বাড়ি|রোড|গ্রাম|থানা|উপজেলা|জেলা|পোস্ট|বাজার|ঢাকা|চট্টগ্রাম|সিলেট|খুলনা|রাজশাহী|বরিশাল|রংপুর|ময়মনসিংহ|কুমিল্লা|গাজীপুর|নারায়ণগঞ্জ/i;
 const ORDER_RE = /\border\b|\boder\b|\bnibo\b|\bnebo\b|\bnibo\b|nite chai|\bkinbo\b|\bkinte chai\b|confirm|কনফার্ম|অর্ডার|নিব|নেব|কিনব|নিতে চাই|নিতে চাচ্ছি/i;
@@ -774,7 +811,7 @@ const wants = (ORDER_RE.test(allU) || yesOrder || picked || pickedAns || HOBE_OR
             miss.push('phone number');
         // an address is a statement (not a question about delivery) with a place word, or a message with a phone number and several words
         const addr = users.some((u) => !/[?？]|\bkoto\b|কত|deliver|ডেলিভারি|charge|চার্জ/i.test(u) && (ADDR_RE.test(u) || (PHONE_RE.test(toEn(u)) && (tokensOf(u).length >= 7 || u.split(/\n|,/).filter((x) => /[A-Za-z\u0980-\u09FF]/.test(x)).length >= 2)) || (PHONE_RE.test(toEn(u)) && tokensOf(u).length >= 4 && !!areaOf([{ role: 'user', content: u }]))));
-        if (!addr)
+        if (!addr && !users.some(shortAddr))
             miss.push('address');
         S.missing_for_order = miss;
         S.details_received = !miss.includes('phone number') && !miss.includes('address'); // v9.8: phone and address are already in the chat
@@ -1956,6 +1993,11 @@ if (!template && !follow) {
         numsIn(JSON.stringify(st.data?.delivery ?? '') + ' ' + JSON.stringify(st.data?.hours ?? '')).forEach((n) => allowedNums.add(n));
         const showSizesOn = st.data?.show_sizes !== false;
         const sess = template ? null : buildSession(withoutSizeAsks(msgs, prods), prods, vSorted, priceSet, allowedNums, showSizesOn);
+  // v10.25: the name is needed too
+  if (sess && (sess as any).wants_to_order && !nameIn(msgs, prods)) {
+    (sess as any).missing_for_order = ['name', ...((sess as any).missing_for_order ?? [])];
+    (sess as any).details_received = false;
+  }
         const todayD = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Dhaka' });
         const offerSet = template ? null : await loadOffer(sb, biz, todayD);
         let deliveryFirst = false;
@@ -2143,6 +2185,25 @@ const holdStock = () => J({ text: '', language: cBn ? 'bn' : 'en', intent: 'stoc
 if (prodAsk && !mediaOnly && !follow && !template) {
     return J({ text: addGreeting(L(PQ_BN(prodAsk), PQ_EN(prodAsk))), language: cBn ? 'bn' : 'en', intent: 'order', needs_human: false, reason: null, model: 'rules', left: t.data, script_ok: true, fixes: ['prod_q'].concat(prodFx), session: sess });
 }
+  // v10.25: we asked for the order details: say what came in and ask only for what is still missing; a wrong-length number is said; after repeated asks, staff
+  if (BRAIN && sess && (sess as any).wants_to_order) {
+    const miss: string[] = (sess as any).missing_for_order ?? [];
+    const DET_Q = /(পাঠিয়ে দিন|send your|আবার দিন|send the 11)/i;
+    const asks = msgs.filter((x) => x.role === 'assistant' && DET_Q.test(x.content) && /(ফোন|ঠিকানা|নাম|phone|address|name|ডিজিট|digit)/i.test(x.content)).length;
+    const txt = toEn(fresh).replace(/[\s-]/g, '');
+    const long = /(?<!\d)(?:\+?88)?(01[3-9]\d*)/.exec(txt), badPhone = !!long && !PHONE_RE.test(toEn(fresh)) && long[1].length >= 9;
+    const got = [nameIn(msgs, prods) && fresh.includes(nameIn(msgs, prods)) ? 'name' : '', PHONE_RE.test(toEn(fresh)) ? 'phone number' : '', isAddr(toEn(fresh).replace(PHONE_G, ' ')) ? 'address' : ''].filter(Boolean);
+    const onlyArea = !got.length && !badPhone && tokensOf(fresh).length === 1 && !!areaOf([{ role: 'user', content: fresh }]);
+    if (asks > 0 && !/[?？]/.test(fresh) && (badPhone || got.length || onlyArea) && miss.length && miss.every((x) => x in DET_LABEL)) {
+      if (asks >= 3 && !got.length) return J({ text: '', language: cBn ? 'bn' : 'en', intent: 'order', needs_human: true, reason: 'unknown_detail', model: 'rules', left: t.data, script_ok: true, fixes: ['pre:confused'], session: sess });
+      const have = got.length ? L(`ধন্যবাদ, ${got.map((x) => DET_LABEL[x][0]).join(', ')} পেয়েছি। `, `Thank you, we have your ${got.map((x) => DET_LABEL[x][1]).join(', ')}. `) : '';
+      const bad = badPhone ? L(`নম্বরটি ${toBn(long![1].length)} ডিজিট হয়েছে, ১১ ডিজিটের নম্বরটি আবার দিন। `, `That number has ${long![1].length} digits, please send the 11-digit number. `) : '';
+      const rest = miss.filter((x) => !(badPhone && x === 'phone number'));
+      if (onlyArea) return J({ text: addGreeting(L(`${fresh.trim()}-এর কোন এলাকা? গ্রাম বা রোডসহ ঠিকানা দিন।`, `Which area in ${fresh.trim()}? Please send the address with the village or road.`)), language: cBn ? 'bn' : 'en', intent: 'order', needs_human: false, reason: null, model: 'rules', left: t.data, script_ok: true, fixes: ['code_more', 'details_ask'], session: sess });
+      const ask = rest.length ? L(`${bad ? '' : 'এবার '}আপনার ${detList(rest, true)} পাঠিয়ে দিন।`, `${bad ? 'Please also' : 'Now please'} send your ${detList(rest, false)}.`) : '';
+      return J({ text: addGreeting((have + bad + ask).trim()), language: cBn ? 'bn' : 'en', intent: 'order', needs_human: false, reason: null, model: 'rules', left: t.data, script_ok: true, fixes: ['code_more', 'details_ask'], session: sess });
+    }
+  }
   if (confused && BRAIN) return J({ text: '', language: cBn ? 'bn' : 'en', intent: 'general', needs_human: true, reason: 'unknown_detail', model: 'rules', left: t.data, script_ok: true, fixes: ['pre:confused'], session: sess });
 // v10.13 SPELL: one question when a word is not clear (code only, no AI call)
 if (spellAsk && !mediaOnly && !follow && !template) {
@@ -2335,8 +2396,8 @@ if (rp) { const a9 = rp.act; const tx9 = (x: EItem[]) => x.map((i) => eTxt(i) + 
             const areaD = areaOf(msgs), dcD = areaD === 'Dhaka' ? DC_IN : DC_OUT, netD = Math.max(0, cmD.gross - cmD.disc);
             const pbD = itD.length > 1 ? L('পণ্যের দাম: ', 'Product total: ') + itD.map((x) => x.p.name + ' ' + (cBn ? toBn((Number(x.p.price) || 0) * x.pieces) : (Number(x.p.price) || 0) * x.pieces)).join(' + ') + ' = ' + (cBn ? toBn(cmD.gross) : cmD.gross) + L(' টাকা।', ' taka.') : L('পণ্যের মোট দাম ' + toBn(cmD.gross) + ' টাকা।', 'Product total: ' + cmD.gross + ' taka.');
             const tlD = cmD.free ? L('সব মিলিয়ে ' + toBn(netD) + ' টাকা (ডেলিভারি ফ্রি)।', 'Total to pay: ' + netD + ' taka (free delivery).') : areaD ? L('সব মিলিয়ে ' + toBn(netD + dcD) + ' টাকা (ডেলিভারি চার্জ ' + toBn(dcD) + ' টাকা সহ)।', 'Total to pay: ' + (netD + dcD) + ' taka (including ' + dcD + ' taka delivery).') : '';
-            const missD: string[] = (sess?.missing_for_order ?? []).filter((x: string) => x === 'phone number' || x === 'address');
-            const whatD = L(missD.length === 2 ? 'নাম, ফোন নম্বর ও সম্পূর্ণ ঠিকানা' : missD[0] === 'address' ? 'সম্পূর্ণ ঠিকানা' : 'ফোন নম্বর', missD.length === 2 ? 'name, phone number and full address' : missD[0] === 'address' ? 'full address' : 'phone number');
+            const missD: string[] = (sess?.missing_for_order ?? []).filter((x: string) => x in DET_LABEL);
+            const whatD = L(detList(missD, true), detList(missD, false));
             bodyD = ' ' + [L('আপনার অর্ডার: ' + segD + '।', 'Your order: ' + segD + '.'), pbD, tlD, missD.length ? L('অর্ডার কনফার্ম করতে আপনার ' + whatD + ' পাঠিয়ে দিন।', 'To confirm your order, please send your ' + whatD + '.') : ''].filter(Boolean).join(' ');
         }
         return J({ text: addGreeting(leadD + bodyD), language: cBn ? 'bn' : 'en', intent: 'order', needs_human: false, reason: null, model: 'rules', left: t.data, script_ok: true, fixes: ['order_check', 'cart_drop'], session: sess });
@@ -3050,7 +3111,7 @@ if (sess && sess.product && sprod && lzMiss && cO.length && cO.every((c) => (bO[
               os = { ...(os ?? {}), lines: keepItems, qty: q9, total: q9, need: [], allOk: true };
               if (keepForce) {
                 sess.choice_status = 'in_stock';
-                if (!(sess.missing_for_order ?? []).length && !msgs.some((x) => x.role === 'user' && PHONE_RE.test(toEn(String(x.content))))) sess.missing_for_order = ['phone number', 'address'];
+                if (!(sess.missing_for_order ?? []).length && !msgs.some((x) => x.role === 'user' && PHONE_RE.test(toEn(String(x.content))))) sess.missing_for_order = ['name', 'phone number', 'address'].filter((x) => x !== 'name' || !nameIn(msgs, prods));
               }
             }
             // v9.1: a question written without a question mark ("delivery charge koto", "kapor ta kemon") is not an answer to our order question: the order check steps aside and the rest of the flow (or the AI) answers it. A message that also carries an order detail (colour, size, pieces, phone) stays with the order check.
@@ -3130,7 +3191,7 @@ if (what4) { const stkL = Object.entries(byCol).filter(([c, a]) => a.length && (
                 }
                 else {
                     // everything about the items is known: now name, phone and address, plus delivery and the offer
-                    const miss4: string[] = (sess.missing_for_order ?? []).filter((x: string) => x === 'phone number' || x === 'address');
+                    const miss4: string[] = (sess.missing_for_order ?? []).filter((x: string) => x in DET_LABEL);
                     if (miss4.length || os.lines.length > 0) {
                         const total = os.total || os.qty || 1;
                         const ofr = offerSet && sprod ? offerSet.of(sprod) : null;
@@ -3191,8 +3252,7 @@ const recapAll = multi ? segAll.join(cBn ? '। ' : '. ') : `${pn} — ${recap}`
 const priceBreak = multi ? L('পণ্যের দাম: ', 'Product total: ') + cartIt.map((x) => x.p.name + ' ' + (cBn ? toBn((Number(x.p.price) || 0) * x.pieces) : (Number(x.p.price) || 0) * x.pieces)).join(' + ') + (cartIt.length > 1 ? ' = ' + (cBn ? toBn(gross) : gross) : '') + L(' টাকা।', ' taka.') : '';
 const swapNm = uniq(cartDrops.filter((d) => d.k > msgs.map((x) => x.role).lastIndexOf('assistant')).flatMap((d) => d.names));
 const addLead = swapNm.length && !cartMine ? L('জি, ' + swapNm.join(' ও ') + '-এর বদলে ' + pn + ' ' + os.lines.map((l: any) => [l.c, l.z].filter(Boolean).join(' ') + (l.q > 1 ? ' ' + toBn(l.q) + 'টি' : '')).join(' ও ') + ' করে দিলাম। ', 'Sure, I have replaced ' + swapNm.join(' and ') + ' with ' + pn + ' ' + os.lines.map((l: any) => [l.c, l.z].filter(Boolean).join(' ') + (l.q > 1 ? ' × ' + l.q : '')).join(' and ') + '. ') : cartNew ? L('জি, ' + pn + ' ' + os.lines.map((l: any) => [l.c, l.z].filter(Boolean).join(' ') + (l.q > 1 ? ' ' + toBn(l.q) + 'টি' : '')).join(' ও ') + ' যোগ করে দিলাম। ', 'Sure, I have added ' + pn + ' ' + os.lines.map((l: any) => [l.c, l.z].filter(Boolean).join(' ') + (l.q > 1 ? ' × ' + l.q : '')).join(' and ') + '. ') : '';
-                        const nameAsk = miss4.length === 2;
-                        const what = cBn ? (nameAsk ? 'নাম, ফোন নম্বর ও সম্পূর্ণ ঠিকানা' : miss4[0] === 'address' ? 'সম্পূর্ণ ঠিকানা' : 'ফোন নম্বর') : (nameAsk ? 'name, phone number and full address' : miss4[0] === 'address' ? 'full address' : 'phone number');
+                        const what = detList(miss4, cBn);
                         const parts4 = [
                         cBn ? `${addLead || 'জি, '}আপনার অর্ডার: ${recapAll}।` : `${addLead || 'Sure, '}your order: ${recapAll}.`,
                         multi ? priceBreak : price && !(won && !showWl) ? (cBn ? `পণ্যের মোট দাম ${toBn(gross)} টাকা।` : `Product total: ${gross} taka.`) : '',
@@ -3208,8 +3268,8 @@ const addLead = swapNm.length && !cartMine ? L('জি, ' + swapNm.join(' ও ')
                         let ph = pmx ? toEn(pmx[0]).replace(/\D/g, '') : '';
                         if (ph.startsWith('88')) ph = ph.slice(2);
                         if (/^1[3-9]\d{8}$/.test(ph)) ph = '0' + ph;
-                        const addrMsg = usersT.slice().reverse().find((u) => !/[?？]|\bkoto\b|কত|deliver|ডেলিভারি|charge|চার্জ/i.test(u) && (ADDR_RE.test(u) || (PHONE_RE.test(toEn(u)) && (tokensOf(u).length >= 7 || (tokensOf(u).length >= 4 && /dhaka|ঢাকা|mirpur|মিরপুর|uttara|উত্তরা|dhanmondi|savar|সাভার|dhamrai|ধামরাই|gazipur|chattogram|chittagong|sylhet|khulna|rajshahi|barisal|barishal|rangpur|mymensingh|comilla|cumilla/i.test(u) || districtOf(u) !== '') || u.split(/\n|,/).filter((x) => /[A-Za-z\u0980-\u09FF]/.test(x)).length >= 2)))) ?? '';
-                        const addrTxt = stripPhone(addrMsg).replace(/\s*[,;\n]\s*/g, ', ').replace(/(,\s*){2,}/g, ', ').replace(/\s+/g, ' ').replace(/^[,\s]+|[,\s]+$/g, '').trim();
+                        const addrMsg = usersT.slice().reverse().find((u) => !/[?？]|\bkoto\b|কত|deliver|ডেলিভারি|charge|চার্জ/i.test(u) && (ADDR_RE.test(u) || shortAddr(u) || (PHONE_RE.test(toEn(u)) && (tokensOf(u).length >= 7 || (tokensOf(u).length >= 4 && /dhaka|ঢাকা|mirpur|মিরপুর|uttara|উত্তরা|dhanmondi|savar|সাভার|dhamrai|ধামরাই|gazipur|chattogram|chittagong|sylhet|khulna|rajshahi|barisal|barishal|rangpur|mymensingh|comilla|cumilla/i.test(u) || districtOf(u) !== '') || u.split(/\n|,/).filter((x) => /[A-Za-z\u0980-\u09FF]/.test(x)).length >= 2)))) ?? '';
+                        const addrTxt = addrIn(usersT, nameIn(msgs, prods)) || stripPhone(addrMsg).replace(/\s*[,;\n]\s*/g, ', ').replace(/(,\s*){2,}/g, ', ').replace(/\s+/g, ' ').replace(/^[,\s]+|[,\s]+$/g, '').trim();
                                                    // v8.4: the customer's own name, typed in the same message as the phone (name / phone / address on separate lines, "Name: ...", or "Name, phone, address"). Only when it clearly looks like a name; otherwise empty and the profile name stays.
                         let custName = '';
                         {
@@ -3219,6 +3279,7 @@ const addLead = swapNm.length && !cartMine ? L('জি, ' + swapNm.join(' ও ')
                         const nCand = nLbl ? nLbl[1].trim() : (nSegs[0] ?? '');
                         const nOk = nCand.length >= 2 && nCand.length <= 40 && !/[\d@:?？]/.test(nCand) && !ADDR_RE.test(nCand) && nCand.split(/\s+/).length <= 4 && /[A-Za-z\u0980-\u09FF]/.test(nCand);
                         if (nOk) custName = nCand.replace(/\s+/g, ' ');
+                                    custName = nameIn(msgs, prods) || custName; // v10.25: the name may have come in its own message
                         } 
                         const dist = districtOf(addrTxt);
                         const pidD = String(sprod?.product_id ?? '');
@@ -3271,7 +3332,8 @@ const addLead = swapNm.length && !cartMine ? L('জি, ' + swapNm.join(' ও ')
                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         const sumL = (freeNow || dist) ? totLine : [grossL, dl].filter(Boolean).join(' ');
                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         text4 = reuseAsk ? [recapL, discNow > 0 ? wl : '', sumL, L('আগের অর্ডারের নাম, ফোন নম্বর ও ঠিকানাই কি ব্যবহার করব? অন্য হলে নতুন করে পাঠিয়ে দিন।', 'Shall we use the same name, phone number and address as your earlier order? If they are different, please send the new ones.')].filter(Boolean).join(' ') : [
                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             recapL, sumL, discNow > 0 && showWl ? wl : '', advTxt || pl,
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            advTxt ? '' : cBn ? 'আমাদের টিম তথ্যগুলো যাচাই করে দ্রুত অর্ডার কনফার্ম করে আপনাকে জানাবে।' : 'Our team will check the details and confirm your order shortly.',
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            (() => { const us = msgs.filter((x) => x.role === 'user').map((x) => String(x.content)); const n = nameIn(msgs, prods), p = phoneIn(us), a = addrIn(us, n); return n && p && a ? '\n' + L(`নাম: ${n}\nফোন: ${p}\nঠিকানা: ${a}\n`, `Name: ${n}\nPhone: ${p}\nAddress: ${a}\n`) : ''; })(),
+                            advTxt ? '' : cBn ? 'আমাদের টিম তথ্যগুলো যাচাই করে দ্রুত অর্ডার কনফার্ম করে আপনাকে জানাবে।' : 'Our team will check the details and confirm your order shortly.',
                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         ].filter(Boolean).join(' ');
                         }
                         }
@@ -3326,9 +3388,9 @@ if (text4 && os.lines.length && !os.need.length) {
 if (text4 && prevA.some((pv) => similar(pv, text4) && pv.includes(pn)) && /তথ্যগুলো যাচাই|check the details and confirm/.test(msgs.filter((x) => x.role === 'assistant').map((x) => String(x.content)).join('\n')) && /01\d{9}/.test(toEn(String(fresh)).replace(/[\s-]/g, ''))) {
 return J({ text: addGreeting(L('ধন্যবাদ, আপনার তথ্য আমরা পেয়েছি। আমাদের টিম যাচাই করে দ্রুত অর্ডার কনফার্ম করে আপনাকে জানাবে।', 'Thank you, we have your details. Our team will check them and confirm your order soon.')), language: cBn ? 'bn' : 'en', intent: 'order', needs_human: false, reason: null, model: 'rules', left: t.data, script_ok: true, fixes: ['order_check', 'details_again'], session: sess });
 }
-const miss9: string[] = (sess.missing_for_order ?? []).filter((x: string) => x === 'phone number' || x === 'address');
+const miss9: string[] = (sess.missing_for_order ?? []).filter((x: string) => x in DET_LABEL);
 if (text4 && !os.need.length && miss9.length && os.lines.length) {
-  const what9 = miss9.map((x) => (x === 'address' ? L('সম্পূর্ণ ঠিকানা', 'full address') : L('ফোন নম্বর', 'phone number'))).join(L(' ও ', ' and '));
+  const what9 = detList(miss9, cBn);
   const t9 = L('ধন্যবাদ! আপনার অর্ডার: ', 'Thank you! Your order: ') + (multi ? recapMulti : os.lines.map(lineTxt).join(', ')) + L('। এবার আপনার ' + what9 + ' পাঠিয়ে দিন।', '. Now please send your ' + what9 + '.');
   if (!prevA.some((pv) => pv.includes(t9)))
     return J({ text: addGreeting(t9), language: cBn ? 'bn' : 'en', intent: 'order', needs_human: false, reason: null, model: 'rules', left: t.data, script_ok: true, fixes: ['code_more'], session: sess });
