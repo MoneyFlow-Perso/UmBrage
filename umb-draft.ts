@@ -9,6 +9,7 @@
 // v3.5: order check in code (product, colours, sizes, pieces: asks only what the customer has not said), delivery charge and days from Settings at order time (muted when the Win-Win offer gives free delivery; optional in the first reply with umb_settings.delivery_first), Win-Win offer line in price / stock / discount replies (once per chat).
 // v3.3 (audit): broken-word and placeholder guard, out-of-stock reply built in code, price check per product, phone / address numbers no longer read as sizes, product name aliases, lower temperature.
 // v10 Phase 1 (shadow): a new order engine (read, order, decide, say) runs beside the old rules and only adds a note like v10:ASK_REPLACE_OR_ADD[...] to the log; no reply changes.
+// v10.26 (24 Dec): a confirmed / cancelled order is closed - a new product starts fresh, saved name/phone/address reused
 // v10.25 (24 Dec): name, 11-digit phone and address are all collected and shown in the summary; short addresses accepted
 // v10.24 (24 Dec): all spellings of "ase"; an AI availability answer is rebuilt into the approved layout
 // v10.23 (23 Dec): unclear answer after our one question -> hold for staff; claim check on AI replies (free delivery, discount, out-of-stock colour / size)
@@ -99,6 +100,19 @@ return [
 { info: bn ? `${pN} পাবেন ${lst} কালারে।` : `${pN} comes in ${lst}.`, q: bn ? 'কোনটি নেবেন?' : 'Which one would you like?' },
 ];
 }
+// v10.26 FINISHED ORDER: after a confirmed or cancelled order, a new product starts a fresh order (old items are not carried over)
+const OLD_ORDER_RE = /cancel|ক্যান্সেল|ক্যানসেল|বাতিল|change|বদল|bodol|বদলে|ager|আগের|(oi|ওই|সেই|sei|amar|আমার)\s*(order|অর্ডার)|order\s*(ta|টা|er|এর)|অর্ডার(টা|টি|ের)|kobe|কবে|kothay|কোথায়|status|parcel|পার্সেল|refund|return|ফেরত/i;
+const ADD_OLD_RE = /(^|\s)(aro|arekta|add|sathe|songe)(\s|$)|আরো|আরও|আরেক|সাথে|সঙ্গে/i;
+function closedAt(msgs: { role: string; content: string }[]): number {
+  let at = -1;
+  msgs.forEach((m, i) => {
+    if (m.role !== 'assistant') return;
+    const c = String(m.content);
+    if (/ORD-\d{3,}/.test(c) && /(কনফার্ম হয়েছে|is confirmed)/i.test(c)) at = i;
+    else if (at >= 0 && /(অর্ডারের বিষয়টি|about your order|your order)/i.test(c) && i > 0 && /cancel|ক্যান্সেল|ক্যানসেল|বাতিল/i.test(msgs[i - 1].content)) at = i;
+  });
+  return at;
+}
 // v10.25 ORDER DETAILS: name, phone (11 digits) and address, read by code from the whole chat (no AI call)
 const NOT_ADDR = /[?？]|\b(koto|deliver\w*|charge|inside|outside|thaki|baire|vitore|bhitore?)\b|কত|ডেলিভারি|চার্জ|থাকি|বাইরে|ভিতরে/i;
 // a short place such as "Dhamrai, Dhaka" is a full enough address; a district name alone is not
@@ -124,12 +138,12 @@ function nameIn(msgs: { role: string; content: string }[], prods: any[]): string
 }
 const phoneIn = (us: string[]) => { for (let i = us.length - 1; i >= 0; i--) { const m = PHONE_RE.exec(toEn(us[i])); if (m) return m[0].trim(); } return ''; };
 const isAddr = (u: string) => !NOT_ADDR.test(u) && (ADDR_RE.test(u) || shortAddr(u));
-const addrIn = (us: string[], name: string) => {
+const addrIn = (us: string[], name: string, prods: any[] = []) => {
   for (let i = us.length - 1; i >= 0; i--) {
     const rest = toEn(us[i]).replace(PHONE_G, '\n');
     if (!isAddr(rest.replace(/\n/g, ' ')) && !(PHONE_RE.test(toEn(us[i])) && shortAddr(rest.replace(/\n/g, ' ')))) continue;
     const lab = /(?:address|thikana|ঠিকানা)\s*[:\-ঃ]\s*([\s\S]+)$/i.exec(rest);
-    return (lab ? lab[1] : rest).split(/[\n,;|]+/).map((x) => (name ? x.split(name).join(' ') : x).replace(/^\s*(name|nam|নাম|phone|mobile|ফোন|মোবাইল)\s*[:\-ঃ]?\s*/i, '').replace(/\s+/g, ' ').trim()).filter((x) => /[A-Za-z\u0980-\u09FF0-9]/.test(x)).join(', ');
+    return (lab ? lab[1] : rest).split(/[\n,;|]+/).map((x) => (name ? x.split(name).join(' ') : x).replace(/^\s*(name|nam|নাম|phone|mobile|ফোন|মোবাইল)\s*[:\-ঃ]?\s*/i, '').replace(/\s+/g, ' ').trim()).filter((x) => /[A-Za-z\u0980-\u09FF0-9]/.test(x) && !namedProds(x, prods).length && !/(^|\s)(nibo|nebo|lagbe|order)(\s|$)|নিবো|নেবো|লাগবে|অর্ডার/i.test(x)).join(', ');
   }
   return '';
 };
@@ -1882,6 +1896,26 @@ return J({ error: 'could not read products or variants (' + String((pr.error ?? 
         const priceSet = new Set<number>(prods.map((p: any) => Number(p.price)).filter((n: number) => n > 0));
   // v10.24: every spelling of "ase" (is there?) is read as "ase", so the fixed availability layout answers it
   for (const x of msgs) if (x.role === 'user') x.content = String(x.content).replace(/(^|[^A-Za-z])(?:asa|ace|asse|asey|asay|aase|aace|achey|achhe|acche|asce|aache)(?![A-Za-z])(?!\s*(?:kor|rakh))/gi, '$1ase').replace(/আচে/g, 'আছে');
+  // v10.26: cut the chat at the last finished order when the customer has moved on to a new product
+  let oldChange = false; // asks to add to / change the finished order -> staff
+  {
+    const at = closedAt(msgs);
+    if (at >= 0) {
+      const after = msgs.slice(at + 1), lastA = after.map((x) => x.role).lastIndexOf('assistant');
+      const startsNew = (u: string, first: boolean) => namedProds(u, prods).length > 0 && !OLD_ORDER_RE.test(u) && !(first && ADD_OLD_RE.test(u));
+      const already = after.slice(0, lastA + 1).some((x) => x.role === 'user' && startsNew(x.content, true));
+      const said = after.slice(lastA + 1).filter((x) => x.role === 'user').map((x) => x.content).join(' ');
+      const now = startsNew(said, true);
+      oldChange = !already && !now && (/change|বদল|bodol|instead|(^|\s)(na|না)\s*,/i.test(said) || ADD_OLD_RE.test(said))
+        && (namedProds(said, prods).length > 0 || /black|white|navy|blue|red|green|gr[ae]y|কালো|সাদা|size|সাইজ|colou?r|কালার|(^|\s)(ekta|একটা|xl|xxl|s|m|l)(\s|$)/i.test(said));
+      if (already || now) {
+        const us = msgs.slice(0, at + 1).filter((x) => x.role === 'user').map((x) => String(x.content));
+        const n = nameIn(msgs.slice(0, at + 1), prods), p = phoneIn(us), a = addrIn(us, n, prods);
+        const saved = n && p && a ? [{ ...msgs[0], role: 'user', content: `নাম: ${n}\nফোন: ${p}\nঠিকানা: ${a}` }, { ...msgs[0], role: 'assistant', content: 'জি।' }] : [];
+        msgs.splice(0, msgs.length, ...(saved as any[]), ...after);
+      }
+    }
+  }
   // v10.23 CONFUSED: we asked "Did you mean X?" or "Which product?" and the answer is still unclear -> hold for staff (read before the messages are repaired)
   let confused = false;
   {
@@ -2185,6 +2219,7 @@ const holdStock = () => J({ text: '', language: cBn ? 'bn' : 'en', intent: 'stoc
 if (prodAsk && !mediaOnly && !follow && !template) {
     return J({ text: addGreeting(L(PQ_BN(prodAsk), PQ_EN(prodAsk))), language: cBn ? 'bn' : 'en', intent: 'order', needs_human: false, reason: null, model: 'rules', left: t.data, script_ok: true, fixes: ['prod_q'].concat(prodFx), session: sess });
 }
+  if (oldChange && BRAIN) return J({ text: 'x', language: cBn ? 'bn' : 'en', intent: 'order', needs_human: true, reason: 'unknown_detail', model: 'rules', left: t.data, script_ok: true, fixes: ['order_change_late'], session: sess });
   // v10.25: we asked for the order details: say what came in and ask only for what is still missing; a wrong-length number is said; after repeated asks, staff
   if (BRAIN && sess && (sess as any).wants_to_order) {
     const miss: string[] = (sess as any).missing_for_order ?? [];
@@ -3269,7 +3304,7 @@ const addLead = swapNm.length && !cartMine ? L('জি, ' + swapNm.join(' ও ')
                         if (ph.startsWith('88')) ph = ph.slice(2);
                         if (/^1[3-9]\d{8}$/.test(ph)) ph = '0' + ph;
                         const addrMsg = usersT.slice().reverse().find((u) => !/[?？]|\bkoto\b|কত|deliver|ডেলিভারি|charge|চার্জ/i.test(u) && (ADDR_RE.test(u) || shortAddr(u) || (PHONE_RE.test(toEn(u)) && (tokensOf(u).length >= 7 || (tokensOf(u).length >= 4 && /dhaka|ঢাকা|mirpur|মিরপুর|uttara|উত্তরা|dhanmondi|savar|সাভার|dhamrai|ধামরাই|gazipur|chattogram|chittagong|sylhet|khulna|rajshahi|barisal|barishal|rangpur|mymensingh|comilla|cumilla/i.test(u) || districtOf(u) !== '') || u.split(/\n|,/).filter((x) => /[A-Za-z\u0980-\u09FF]/.test(x)).length >= 2)))) ?? '';
-                        const addrTxt = addrIn(usersT, nameIn(msgs, prods)) || stripPhone(addrMsg).replace(/\s*[,;\n]\s*/g, ', ').replace(/(,\s*){2,}/g, ', ').replace(/\s+/g, ' ').replace(/^[,\s]+|[,\s]+$/g, '').trim();
+                        const addrTxt = addrIn(usersT, nameIn(msgs, prods), prods) || stripPhone(addrMsg).replace(/\s*[,;\n]\s*/g, ', ').replace(/(,\s*){2,}/g, ', ').replace(/\s+/g, ' ').replace(/^[,\s]+|[,\s]+$/g, '').trim();
                                                    // v8.4: the customer's own name, typed in the same message as the phone (name / phone / address on separate lines, "Name: ...", or "Name, phone, address"). Only when it clearly looks like a name; otherwise empty and the profile name stays.
                         let custName = '';
                         {
@@ -3332,7 +3367,7 @@ const addLead = swapNm.length && !cartMine ? L('জি, ' + swapNm.join(' ও ')
                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         const sumL = (freeNow || dist) ? totLine : [grossL, dl].filter(Boolean).join(' ');
                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         text4 = reuseAsk ? [recapL, discNow > 0 ? wl : '', sumL, L('আগের অর্ডারের নাম, ফোন নম্বর ও ঠিকানাই কি ব্যবহার করব? অন্য হলে নতুন করে পাঠিয়ে দিন।', 'Shall we use the same name, phone number and address as your earlier order? If they are different, please send the new ones.')].filter(Boolean).join(' ') : [
                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             recapL, sumL, discNow > 0 && showWl ? wl : '', advTxt || pl,
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            (() => { const us = msgs.filter((x) => x.role === 'user').map((x) => String(x.content)); const n = nameIn(msgs, prods), p = phoneIn(us), a = addrIn(us, n); return n && p && a ? '\n' + L(`নাম: ${n}\nফোন: ${p}\nঠিকানা: ${a}\n`, `Name: ${n}\nPhone: ${p}\nAddress: ${a}\n`) : ''; })(),
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            (() => { const us = msgs.filter((x) => x.role === 'user').map((x) => String(x.content)); const n = nameIn(msgs, prods), p = phoneIn(us), a = addrIn(us, n, prods); return n && p && a ? '\n' + L(`নাম: ${n}\nফোন: ${p}\nঠিকানা: ${a}\n`, `Name: ${n}\nPhone: ${p}\nAddress: ${a}\n`) : ''; })(),
                             advTxt ? '' : cBn ? 'আমাদের টিম তথ্যগুলো যাচাই করে দ্রুত অর্ডার কনফার্ম করে আপনাকে জানাবে।' : 'Our team will check the details and confirm your order shortly.',
                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         ].filter(Boolean).join(' ');
                         }
