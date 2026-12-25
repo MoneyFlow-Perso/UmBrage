@@ -724,6 +724,30 @@ const CASES = [
    "Assalamualaikum! জি, Trouser অর্ডার করতে পারবেন। দাম ১০৫০ টাকা। এখন একটি বিশেষ অফার চলছে: একই পণ্যের ২টি বা তার বেশি নিলে ডেলিভারি চার্জ ফ্রি এবং মোট দামে ৩০০ টাকা ছাড়। কোন কালারের কোন সাইজ কয়টি করে নিতে চান?\n\nস্টকে আছে:\nBlack - S, M, L, XL\nGrey - S, M, L, XL\nNavy - S, M, L, XL",
    "বিকাশ: 01XXXXXXXXX। ডেলিভারি সাধারণত ২ থেকে ৪ দিনের মধ্যে পাবেন।"
   ]
+ },
+ {
+  "name": "price question uses the layout",
+  "offer": true,
+  "green": false,
+  "full": false,
+  "say": [
+   "Trousers koto"
+  ],
+  "expect": [
+   "Assalamualaikum! জি, Trouser অর্ডার করতে পারবেন। দাম ১০৫০ টাকা। এখন একটি বিশেষ অফার চলছে: একই পণ্যের ২টি বা তার বেশি নিলে ডেলিভারি চার্জ ফ্রি এবং মোট দামে ৩০০ টাকা ছাড়। কোন কালারের কোন সাইজ কয়টি করে নিতে চান?\n\nস্টকে আছে:\nBlack - S, M, L, XL\nGrey - S, M, L, XL\nNavy - S, M, L, XL"
+  ]
+ },
+ {
+  "name": "price question with offer off",
+  "offer": false,
+  "green": false,
+  "full": false,
+  "say": [
+   "Trousers er dam koto"
+  ],
+  "expect": [
+   "Assalamualaikum! জি, Trouser অর্ডার করতে পারবেন। দাম ১০৫০ টাকা। কোন কালারের কোন সাইজ কয়টি করে নিতে চান?\n\nস্টকে আছে:\nBlack - S, M, L, XL\nGrey - S, M, L, XL\nNavy - S, M, L, XL"
+  ]
  }
 ];
 const record = process.argv.includes('--record');
