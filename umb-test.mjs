@@ -1,0 +1,402 @@
+// UmBrage saved chat tests. Runs before every deploy; if any saved reply changes, the deploy stops.
+// Shop data here is made up. Run: node --experimental-strip-types umb-test.mjs
+import fs from 'fs';
+const src = fs.readFileSync('umb-draft.ts', 'utf8');
+const code = src.replace(/^import \{ createClient \} from .*$/m, 'const createClient:any=()=>(globalThis as any).mkdb();');
+if (code === src) throw new Error('import line of umb-draft.ts not found');
+fs.writeFileSync('.umb-test-tmp.ts', code);
+let chat = [], offer = false, green = false, handler, n = 0;
+const shop = () => {
+  const v = [];
+  for (const c of green ? ['Black', 'Grey', 'Navy', 'Green'] : ['Black', 'Grey', 'Navy']) for (const z of ['S', 'M', 'L', 'XL'])
+    v.push({ business_id: 'b', product_id: 1, variant_id: c + z, color: c, size: z, in_stock: true, left_qty: c === 'Black' && z === 'L' ? 15 : c === 'Grey' && z === 'M' ? 5 : 100 });
+  return { umb_ai_products: [{ business_id: 'b', product_id: 1, name: 'Trouser', price: 1050, in_stock: true }], umb_ai_variants: v,
+    umb_settings: { show_sizes: true, show_stock: false, delivery_dhaka: 60, delivery_outside: 120, delivery: '' },
+    umb_compromise: offer ? { enabled: true, product_scope: 'all', bundle_scope: 'same', free_delivery_pieces: 2, bundle_pieces: 2, bundle_discount: 300 } : null,
+    umb_product_compromise: [], umb_messages: [...chat].reverse(), umb_conversations: { business_id: 'b', last_inbound_at: new Date().toISOString() } };
+};
+globalThis.mkdb = () => ({ rpc: async () => ({ data: 100, error: null }), from(table) {
+  let single = false;
+  const q = new Proxy({}, { get(_, k) {
+    if (k === 'then') { let d = shop()[table] ?? []; if (single && Array.isArray(d)) d = d[0] ?? null; return (done) => done({ data: d, error: null, count: 0 }); }
+    return () => { if (k === 'single' || k === 'maybeSingle') single = true; return q; };
+  } });
+  return q;
+} });
+globalThis.Deno = { env: { get: (k) => (k === 'SUPABASE_URL' ? 'http://x' : 'k') }, serve: (f) => (handler = f) };
+globalThis.fetch = async () => new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: '{"text":"AI","intent":"general"}' }] } }] }));
+const print = console.log;
+console.log = console.warn = console.error = () => {};
+await import('./.umb-test-tmp.ts');
+const add = (direction, body) => chat.push({ id: chat.length, direction, body, created_at: new Date(Date.now() + n++).toISOString() });
+const turn = async (text) => {
+  add('in', text);
+  const res = await handler(new Request('http://x', { method: 'POST', headers: { Authorization: 'Bearer k' }, body: JSON.stringify({ conversation_id: 'c' }) }));
+  const j = await res.json();
+  add('out', j.text ?? '');
+  return j.text ?? 'ERROR: ' + (j.error ?? 'empty');
+};
+const CASES = [
+ {
+  "name": "available: ase",
+  "offer": true,
+  "green": false,
+  "say": [
+   "Trousers ase"
+  ],
+  "expect": [
+   "Assalamualaikum! জি, Trouser অর্ডার করতে পারবেন। দাম ১০৫০ টাকা। এখন একটি বিশেষ অফার চলছে: একই পণ্যের ২টি বা তার বেশি নিলে ডেলিভারি চার্জ ফ্রি এবং মোট দামে ৩০০ টাকা ছাড়। কোন কালারের কোন সাইজ কয়টি করে নিতে চান?\n\nস্টকে আছে:\nBlack - S, M, L, XL\nGrey - S, M, L, XL\nNavy - S, M, L, XL"
+  ]
+ },
+ {
+  "name": "available: hobe",
+  "offer": true,
+  "green": false,
+  "say": [
+   "Trousers hobe"
+  ],
+  "expect": [
+   "Assalamualaikum! জি, Trouser অর্ডার করতে পারবেন। দাম ১০৫০ টাকা। এখন একটি বিশেষ অফার চলছে: একই পণ্যের ২টি বা তার বেশি নিলে ডেলিভারি চার্জ ফ্রি এবং মোট দামে ৩০০ টাকা ছাড়। কোন কালারের কোন সাইজ কয়টি করে নিতে চান?\n\nস্টকে আছে:\nBlack - S, M, L, XL\nGrey - S, M, L, XL\nNavy - S, M, L, XL"
+  ]
+ },
+ {
+  "name": "available, no offer",
+  "offer": false,
+  "green": false,
+  "say": [
+   "Trousers ase"
+  ],
+  "expect": [
+   "Assalamualaikum! জি, Trouser অর্ডার করতে পারবেন। দাম ১০৫০ টাকা। কোন কালারের কোন সাইজ কয়টি করে নিতে চান?\n\nস্টকে আছে:\nBlack - S, M, L, XL\nGrey - S, M, L, XL\nNavy - S, M, L, XL"
+  ]
+ },
+ {
+  "name": "stock limit then baki Navy",
+  "offer": true,
+  "green": false,
+  "say": [
+   "Trousers hobe",
+   "Black L 25 pcs",
+   "Baki gula nvy L diye den"
+  ],
+  "expect": [
+   "Assalamualaikum! জি, Trouser অর্ডার করতে পারবেন। দাম ১০৫০ টাকা। এখন একটি বিশেষ অফার চলছে: একই পণ্যের ২টি বা তার বেশি নিলে ডেলিভারি চার্জ ফ্রি এবং মোট দামে ৩০০ টাকা ছাড়। কোন কালারের কোন সাইজ কয়টি করে নিতে চান?\n\nস্টকে আছে:\nBlack - S, M, L, XL\nGrey - S, M, L, XL\nNavy - S, M, L, XL",
+   "দুঃখিত, Trouser Black L সর্বোচ্চ ১৫টি দিতে পারবো। ১৫টি নেবেন, নাকি বাকিগুলো অন্য কালার বা সাইজে নিতে চান?",
+   "জি, আপনার অর্ডার: Trouser — Black L ১৫টি, Navy L ১০টি — মোট ২৫টি। পণ্যের মোট দাম ২৬২৫০ টাকা। আপনার অর্ডারে আমাদের অফার প্রযোজ্য: ডেলিভারি চার্জ ফ্রি এবং মোট দামে ৩০০ টাকা ছাড়। সব মিলিয়ে ২৫৯৫০ টাকা (ডেলিভারি ফ্রি)। অর্ডার কনফার্ম করতে আপনার নাম, ফোন নম্বর ও সম্পূর্ণ ঠিকানা পাঠিয়ে দিন।"
+  ]
+ },
+ {
+  "name": "typo Gre read as Grey",
+  "offer": true,
+  "green": false,
+  "say": [
+   "Trousers hobe",
+   "Black L 25 pcs",
+   "Baki gula Gre L den"
+  ],
+  "expect": [
+   "Assalamualaikum! জি, Trouser অর্ডার করতে পারবেন। দাম ১০৫০ টাকা। এখন একটি বিশেষ অফার চলছে: একই পণ্যের ২টি বা তার বেশি নিলে ডেলিভারি চার্জ ফ্রি এবং মোট দামে ৩০০ টাকা ছাড়। কোন কালারের কোন সাইজ কয়টি করে নিতে চান?\n\nস্টকে আছে:\nBlack - S, M, L, XL\nGrey - S, M, L, XL\nNavy - S, M, L, XL",
+   "দুঃখিত, Trouser Black L সর্বোচ্চ ১৫টি দিতে পারবো। ১৫টি নেবেন, নাকি বাকিগুলো অন্য কালার বা সাইজে নিতে চান?",
+   "জি, আপনার অর্ডার: Trouser — Black L ১৫টি, Grey L ১০টি — মোট ২৫টি। পণ্যের মোট দাম ২৬২৫০ টাকা। আপনার অর্ডারে আমাদের অফার প্রযোজ্য: ডেলিভারি চার্জ ফ্রি এবং মোট দামে ৩০০ টাকা ছাড়। সব মিলিয়ে ২৫৯৫০ টাকা (ডেলিভারি ফ্রি)। অর্ডার কনফার্ম করতে আপনার নাম, ফোন নম্বর ও সম্পূর্ণ ঠিকানা পাঠিয়ে দিন।"
+  ]
+ },
+ {
+  "name": "typo Gre with Green asks",
+  "offer": true,
+  "green": true,
+  "say": [
+   "Trousers hobe",
+   "Black L 25 pcs",
+   "Baki gula Gre L den",
+   "Grey"
+  ],
+  "expect": [
+   "Assalamualaikum! জি, Trouser অর্ডার করতে পারবেন। দাম ১০৫০ টাকা। এখন একটি বিশেষ অফার চলছে: একই পণ্যের ২টি বা তার বেশি নিলে ডেলিভারি চার্জ ফ্রি এবং মোট দামে ৩০০ টাকা ছাড়। কোন কালারের কোন সাইজ কয়টি করে নিতে চান?\n\nস্টকে আছে:\nBlack - S, M, L, XL\nGreen - S, M, L, XL\nGrey - S, M, L, XL\nNavy - S, M, L, XL",
+   "দুঃখিত, Trouser Black L সর্বোচ্চ ১৫টি দিতে পারবো। ১৫টি নেবেন, নাকি বাকিগুলো অন্য কালার বা সাইজে নিতে চান?",
+   "আপনি কি Grey নাকি Green বোঝাচ্ছেন?",
+   "জি, আপনার অর্ডার: Trouser — Black L ১৫টি, Grey L ১০টি — মোট ২৫টি। পণ্যের মোট দাম ২৬২৫০ টাকা। আপনার অর্ডারে আমাদের অফার প্রযোজ্য: ডেলিভারি চার্জ ফ্রি এবং মোট দামে ৩০০ টাকা ছাড়। সব মিলিয়ে ২৫৯৫০ টাকা (ডেলিভারি ফ্রি)। অর্ডার কনফার্ম করতে আপনার নাম, ফোন নম্বর ও সম্পূর্ণ ঠিকানা পাঠিয়ে দিন।"
+  ]
+ },
+ {
+  "name": "medium means M",
+  "offer": true,
+  "green": false,
+  "say": [
+   "Trousers hobe",
+   "Black L 25 pcs",
+   "baki gula Navy medium den"
+  ],
+  "expect": [
+   "Assalamualaikum! জি, Trouser অর্ডার করতে পারবেন। দাম ১০৫০ টাকা। এখন একটি বিশেষ অফার চলছে: একই পণ্যের ২টি বা তার বেশি নিলে ডেলিভারি চার্জ ফ্রি এবং মোট দামে ৩০০ টাকা ছাড়। কোন কালারের কোন সাইজ কয়টি করে নিতে চান?\n\nস্টকে আছে:\nBlack - S, M, L, XL\nGrey - S, M, L, XL\nNavy - S, M, L, XL",
+   "দুঃখিত, Trouser Black L সর্বোচ্চ ১৫টি দিতে পারবো। ১৫টি নেবেন, নাকি বাকিগুলো অন্য কালার বা সাইজে নিতে চান?",
+   "জি, আপনার অর্ডার: Trouser — Black L ১৫টি, Navy M ১০টি — মোট ২৫টি। পণ্যের মোট দাম ২৬২৫০ টাকা। আপনার অর্ডারে আমাদের অফার প্রযোজ্য: ডেলিভারি চার্জ ফ্রি এবং মোট দামে ৩০০ টাকা ছাড়। সব মিলিয়ে ২৫৯৫০ টাকা (ডেলিভারি ফ্রি)। অর্ডার কনফার্ম করতে আপনার নাম, ফোন নম্বর ও সম্পূর্ণ ঠিকানা পাঠিয়ে দিন।"
+  ]
+ },
+ {
+  "name": "baki lagbe na",
+  "offer": true,
+  "green": false,
+  "say": [
+   "Trousers hobe",
+   "Black L 25 pcs",
+   "baki lagbe na"
+  ],
+  "expect": [
+   "Assalamualaikum! জি, Trouser অর্ডার করতে পারবেন। দাম ১০৫০ টাকা। এখন একটি বিশেষ অফার চলছে: একই পণ্যের ২টি বা তার বেশি নিলে ডেলিভারি চার্জ ফ্রি এবং মোট দামে ৩০০ টাকা ছাড়। কোন কালারের কোন সাইজ কয়টি করে নিতে চান?\n\nস্টকে আছে:\nBlack - S, M, L, XL\nGrey - S, M, L, XL\nNavy - S, M, L, XL",
+   "দুঃখিত, Trouser Black L সর্বোচ্চ ১৫টি দিতে পারবো। ১৫টি নেবেন, নাকি বাকিগুলো অন্য কালার বা সাইজে নিতে চান?",
+   "জি, আপনার অর্ডার: Trouser — Black L ১৫টি। পণ্যের মোট দাম ১৫৭৫০ টাকা। আপনার অর্ডারে আমাদের অফার প্রযোজ্য: ডেলিভারি চার্জ ফ্রি এবং মোট দামে ৩০০ টাকা ছাড়। সব মিলিয়ে ১৫৪৫০ টাকা (ডেলিভারি ফ্রি)। অর্ডার কনফার্ম করতে আপনার নাম, ফোন নম্বর ও সম্পূর্ণ ঠিকানা পাঠিয়ে দিন।"
+  ]
+ },
+ {
+  "name": "discount already applied",
+  "offer": true,
+  "green": false,
+  "say": [
+   "Trousers hobe",
+   "Grey L 3 ta",
+   "Discount Nei!"
+  ],
+  "expect": [
+   "Assalamualaikum! জি, Trouser অর্ডার করতে পারবেন। দাম ১০৫০ টাকা। এখন একটি বিশেষ অফার চলছে: একই পণ্যের ২টি বা তার বেশি নিলে ডেলিভারি চার্জ ফ্রি এবং মোট দামে ৩০০ টাকা ছাড়। কোন কালারের কোন সাইজ কয়টি করে নিতে চান?\n\nস্টকে আছে:\nBlack - S, M, L, XL\nGrey - S, M, L, XL\nNavy - S, M, L, XL",
+   "জি, আপনার অর্ডার: Trouser — Grey L ৩টি। সব মিলিয়ে ২৮৫০ টাকা (ডেলিভারি ফ্রি)। অর্ডার কনফার্ম করতে আপনার নাম, ফোন নম্বর ও সম্পূর্ণ ঠিকানা পাঠিয়ে দিন।",
+   "জি, আছে। আপনার অর্ডারে ৩০০ টাকা ছাড় ও ডেলিভারি ফ্রি ধরা হয়েছে। সব মিলিয়ে ২৮৫০ টাকা। অর্ডার কনফার্ম করতে আপনার নাম, ফোন নম্বর ও সম্পূর্ণ ঠিকানা পাঠিয়ে দিন।"
+  ]
+ },
+ {
+  "name": "discount, one piece, add one",
+  "offer": true,
+  "green": false,
+  "say": [
+   "Trousers hobe",
+   "Grey L 1 ta",
+   "discount ache?",
+   "Ji",
+   "Navy L"
+  ],
+  "expect": [
+   "Assalamualaikum! জি, Trouser অর্ডার করতে পারবেন। দাম ১০৫০ টাকা। এখন একটি বিশেষ অফার চলছে: একই পণ্যের ২টি বা তার বেশি নিলে ডেলিভারি চার্জ ফ্রি এবং মোট দামে ৩০০ টাকা ছাড়। কোন কালারের কোন সাইজ কয়টি করে নিতে চান?\n\nস্টকে আছে:\nBlack - S, M, L, XL\nGrey - S, M, L, XL\nNavy - S, M, L, XL",
+   "জি, আপনার অর্ডার: Trouser — Grey L ১টি। পণ্যের মোট দাম ১০৫০ টাকা। অর্ডার কনফার্ম করতে আপনার নাম, ফোন নম্বর ও সম্পূর্ণ ঠিকানা পাঠিয়ে দিন।",
+   "এই অর্ডারে এখনো ছাড় যোগ হয়নি। এখন একটি বিশেষ অফার চলছে: একই পণ্যের ২টি বা তার বেশি নিলে ডেলিভারি চার্জ ফ্রি এবং মোট দামে ৩০০ টাকা ছাড়। আরেকটি যোগ করবো?",
+   "কোন কালারের কোন সাইজটি যোগ করবো?",
+   "জি, Navy L যোগ করে দিলাম। আপনার অর্ডার: Trouser — Grey L ১টি, Navy L ১টি — মোট ২টি। সব মিলিয়ে ১৮০০ টাকা (ডেলিভারি ফ্রি)। অর্ডার কনফার্ম করতে আপনার নাম, ফোন নম্বর ও সম্পূর্ণ ঠিকানা পাঠিয়ে দিন।"
+  ]
+ },
+ {
+  "name": "discount, one piece, no",
+  "offer": true,
+  "green": false,
+  "say": [
+   "Trousers hobe",
+   "Grey L 1 ta",
+   "kono offer ase?",
+   "na"
+  ],
+  "expect": [
+   "Assalamualaikum! জি, Trouser অর্ডার করতে পারবেন। দাম ১০৫০ টাকা। এখন একটি বিশেষ অফার চলছে: একই পণ্যের ২টি বা তার বেশি নিলে ডেলিভারি চার্জ ফ্রি এবং মোট দামে ৩০০ টাকা ছাড়। কোন কালারের কোন সাইজ কয়টি করে নিতে চান?\n\nস্টকে আছে:\nBlack - S, M, L, XL\nGrey - S, M, L, XL\nNavy - S, M, L, XL",
+   "জি, আপনার অর্ডার: Trouser — Grey L ১টি। পণ্যের মোট দাম ১০৫০ টাকা। অর্ডার কনফার্ম করতে আপনার নাম, ফোন নম্বর ও সম্পূর্ণ ঠিকানা পাঠিয়ে দিন।",
+   "এই অর্ডারে এখনো ছাড় যোগ হয়নি। এখন একটি বিশেষ অফার চলছে: একই পণ্যের ২টি বা তার বেশি নিলে ডেলিভারি চার্জ ফ্রি এবং মোট দামে ৩০০ টাকা ছাড়। আরেকটি যোগ করবো?",
+   "ঠিক আছে। অর্ডার কনফার্ম করতে আপনার নাম, ফোন নম্বর ও সম্পূর্ণ ঠিকানা পাঠিয়ে দিন।"
+  ]
+ },
+ {
+  "name": "no offer: Discount Nei!",
+  "offer": false,
+  "green": false,
+  "say": [
+   "Trousers hobe",
+   "Discount Nei!"
+  ],
+  "expect": [
+   "Assalamualaikum! জি, Trouser অর্ডার করতে পারবেন। দাম ১০৫০ টাকা। কোন কালারের কোন সাইজ কয়টি করে নিতে চান?\n\nস্টকে আছে:\nBlack - S, M, L, XL\nGrey - S, M, L, XL\nNavy - S, M, L, XL",
+   "দুঃখিত, এই মুহূর্তে কোনো ডিসকাউন্ট অফার নেই। Trouser-এর দাম ১০৫০ টাকা।"
+  ]
+ },
+ {
+  "name": "offer: Discount Nei!",
+  "offer": true,
+  "green": false,
+  "say": [
+   "Trousers hobe",
+   "Discount Nei!"
+  ],
+  "expect": [
+   "Assalamualaikum! জি, Trouser অর্ডার করতে পারবেন। দাম ১০৫০ টাকা। এখন একটি বিশেষ অফার চলছে: একই পণ্যের ২টি বা তার বেশি নিলে ডেলিভারি চার্জ ফ্রি এবং মোট দামে ৩০০ টাকা ছাড়। কোন কালারের কোন সাইজ কয়টি করে নিতে চান?\n\nস্টকে আছে:\nBlack - S, M, L, XL\nGrey - S, M, L, XL\nNavy - S, M, L, XL",
+   "এখন একটি বিশেষ অফার চলছে: একই পণ্যের ২টি বা তার বেশি নিলে ডেলিভারি চার্জ ফ্রি এবং মোট দামে ৩০০ টাকা ছাড়। কোন কালারের কোন সাইজ কয়টি করে নিতে চান?"
+  ]
+ },
+ {
+  "name": "no offer: discout hobe na",
+  "offer": false,
+  "green": false,
+  "say": [
+   "Trousers hobe",
+   "discout hobe na"
+  ],
+  "expect": [
+   "Assalamualaikum! জি, Trouser অর্ডার করতে পারবেন। দাম ১০৫০ টাকা। কোন কালারের কোন সাইজ কয়টি করে নিতে চান?\n\nস্টকে আছে:\nBlack - S, M, L, XL\nGrey - S, M, L, XL\nNavy - S, M, L, XL",
+   "দুঃখিত, এই মুহূর্তে কোনো ডিসকাউন্ট অফার নেই। Trouser-এর দাম ১০৫০ টাকা।"
+  ]
+ },
+ {
+  "name": "offer: discout hobe na",
+  "offer": true,
+  "green": false,
+  "say": [
+   "Trousers hobe",
+   "discout hobe na"
+  ],
+  "expect": [
+   "Assalamualaikum! জি, Trouser অর্ডার করতে পারবেন। দাম ১০৫০ টাকা। এখন একটি বিশেষ অফার চলছে: একই পণ্যের ২টি বা তার বেশি নিলে ডেলিভারি চার্জ ফ্রি এবং মোট দামে ৩০০ টাকা ছাড়। কোন কালারের কোন সাইজ কয়টি করে নিতে চান?\n\nস্টকে আছে:\nBlack - S, M, L, XL\nGrey - S, M, L, XL\nNavy - S, M, L, XL",
+   "এখন একটি বিশেষ অফার চলছে: একই পণ্যের ২টি বা তার বেশি নিলে ডেলিভারি চার্জ ফ্রি এবং মোট দামে ৩০০ টাকা ছাড়। কোন কালারের কোন সাইজ কয়টি করে নিতে চান?"
+  ]
+ },
+ {
+  "name": "no offer: diskount den",
+  "offer": false,
+  "green": false,
+  "say": [
+   "Trousers hobe",
+   "diskount den"
+  ],
+  "expect": [
+   "Assalamualaikum! জি, Trouser অর্ডার করতে পারবেন। দাম ১০৫০ টাকা। কোন কালারের কোন সাইজ কয়টি করে নিতে চান?\n\nস্টকে আছে:\nBlack - S, M, L, XL\nGrey - S, M, L, XL\nNavy - S, M, L, XL",
+   "দুঃখিত, এই মুহূর্তে কোনো ডিসকাউন্ট অফার নেই। Trouser-এর দাম ১০৫০ টাকা।"
+  ]
+ },
+ {
+  "name": "offer: diskount den",
+  "offer": true,
+  "green": false,
+  "say": [
+   "Trousers hobe",
+   "diskount den"
+  ],
+  "expect": [
+   "Assalamualaikum! জি, Trouser অর্ডার করতে পারবেন। দাম ১০৫০ টাকা। এখন একটি বিশেষ অফার চলছে: একই পণ্যের ২টি বা তার বেশি নিলে ডেলিভারি চার্জ ফ্রি এবং মোট দামে ৩০০ টাকা ছাড়। কোন কালারের কোন সাইজ কয়টি করে নিতে চান?\n\nস্টকে আছে:\nBlack - S, M, L, XL\nGrey - S, M, L, XL\nNavy - S, M, L, XL",
+   "এখন একটি বিশেষ অফার চলছে: একই পণ্যের ২টি বা তার বেশি নিলে ডেলিভারি চার্জ ফ্রি এবং মোট দামে ৩০০ টাকা ছাড়। কোন কালারের কোন সাইজ কয়টি করে নিতে চান?"
+  ]
+ },
+ {
+  "name": "no offer: ছাড় আছে?",
+  "offer": false,
+  "green": false,
+  "say": [
+   "Trousers hobe",
+   "ছাড় আছে?"
+  ],
+  "expect": [
+   "Assalamualaikum! জি, Trouser অর্ডার করতে পারবেন। দাম ১০৫০ টাকা। কোন কালারের কোন সাইজ কয়টি করে নিতে চান?\n\nস্টকে আছে:\nBlack - S, M, L, XL\nGrey - S, M, L, XL\nNavy - S, M, L, XL",
+   "দুঃখিত, এই মুহূর্তে কোনো ডিসকাউন্ট অফার নেই। Trouser-এর দাম ১০৫০ টাকা।"
+  ]
+ },
+ {
+  "name": "offer: ছাড় আছে?",
+  "offer": true,
+  "green": false,
+  "say": [
+   "Trousers hobe",
+   "ছাড় আছে?"
+  ],
+  "expect": [
+   "Assalamualaikum! জি, Trouser অর্ডার করতে পারবেন। দাম ১০৫০ টাকা। এখন একটি বিশেষ অফার চলছে: একই পণ্যের ২টি বা তার বেশি নিলে ডেলিভারি চার্জ ফ্রি এবং মোট দামে ৩০০ টাকা ছাড়। কোন কালারের কোন সাইজ কয়টি করে নিতে চান?\n\nস্টকে আছে:\nBlack - S, M, L, XL\nGrey - S, M, L, XL\nNavy - S, M, L, XL",
+   "এখন একটি বিশেষ অফার চলছে: একই পণ্যের ২টি বা তার বেশি নিলে ডেলিভারি চার্জ ফ্রি এবং মোট দামে ৩০০ টাকা ছাড়। কোন কালারের কোন সাইজ কয়টি করে নিতে চান?"
+  ]
+ },
+ {
+  "name": "no offer: অফার কি?",
+  "offer": false,
+  "green": false,
+  "say": [
+   "Trousers hobe",
+   "অফার কি?"
+  ],
+  "expect": [
+   "Assalamualaikum! জি, Trouser অর্ডার করতে পারবেন। দাম ১০৫০ টাকা। কোন কালারের কোন সাইজ কয়টি করে নিতে চান?\n\nস্টকে আছে:\nBlack - S, M, L, XL\nGrey - S, M, L, XL\nNavy - S, M, L, XL",
+   "দুঃখিত, এই মুহূর্তে কোনো ডিসকাউন্ট অফার নেই। Trouser-এর দাম ১০৫০ টাকা।"
+  ]
+ },
+ {
+  "name": "offer: অফার কি?",
+  "offer": true,
+  "green": false,
+  "say": [
+   "Trousers hobe",
+   "অফার কি?"
+  ],
+  "expect": [
+   "Assalamualaikum! জি, Trouser অর্ডার করতে পারবেন। দাম ১০৫০ টাকা। এখন একটি বিশেষ অফার চলছে: একই পণ্যের ২টি বা তার বেশি নিলে ডেলিভারি চার্জ ফ্রি এবং মোট দামে ৩০০ টাকা ছাড়। কোন কালারের কোন সাইজ কয়টি করে নিতে চান?\n\nস্টকে আছে:\nBlack - S, M, L, XL\nGrey - S, M, L, XL\nNavy - S, M, L, XL",
+   "এখন একটি বিশেষ অফার চলছে: একই পণ্যের ২টি বা তার বেশি নিলে ডেলিভারি চার্জ ফ্রি এবং মোট দামে ৩০০ টাকা ছাড়। কোন কালারের কোন সাইজ কয়টি করে নিতে চান?"
+  ]
+ },
+ {
+  "name": "no offer: chhar nai?",
+  "offer": false,
+  "green": false,
+  "say": [
+   "Trousers hobe",
+   "chhar nai?"
+  ],
+  "expect": [
+   "Assalamualaikum! জি, Trouser অর্ডার করতে পারবেন। দাম ১০৫০ টাকা। কোন কালারের কোন সাইজ কয়টি করে নিতে চান?\n\nস্টকে আছে:\nBlack - S, M, L, XL\nGrey - S, M, L, XL\nNavy - S, M, L, XL",
+   "দুঃখিত, এই মুহূর্তে কোনো ডিসকাউন্ট অফার নেই। Trouser-এর দাম ১০৫০ টাকা।"
+  ]
+ },
+ {
+  "name": "offer: chhar nai?",
+  "offer": true,
+  "green": false,
+  "say": [
+   "Trousers hobe",
+   "chhar nai?"
+  ],
+  "expect": [
+   "Assalamualaikum! জি, Trouser অর্ডার করতে পারবেন। দাম ১০৫০ টাকা। এখন একটি বিশেষ অফার চলছে: একই পণ্যের ২টি বা তার বেশি নিলে ডেলিভারি চার্জ ফ্রি এবং মোট দামে ৩০০ টাকা ছাড়। কোন কালারের কোন সাইজ কয়টি করে নিতে চান?\n\nস্টকে আছে:\nBlack - S, M, L, XL\nGrey - S, M, L, XL\nNavy - S, M, L, XL",
+   "এখন একটি বিশেষ অফার চলছে: একই পণ্যের ২টি বা তার বেশি নিলে ডেলিভারি চার্জ ফ্রি এবং মোট দামে ৩০০ টাকা ছাড়। কোন কালারের কোন সাইজ কয়টি করে নিতে চান?"
+  ]
+ },
+ {
+  "name": "customer leaves",
+  "offer": true,
+  "green": false,
+  "say": [
+   "Trousers nebo",
+   "Black L 50 pcs",
+   "thak nebo na"
+  ],
+  "expect": [
+   "Assalamualaikum! জি, Trouser অর্ডার করতে পারবেন। দাম ১০৫০ টাকা। এখন একটি বিশেষ অফার চলছে: একই পণ্যের ২টি বা তার বেশি নিলে ডেলিভারি চার্জ ফ্রি এবং মোট দামে ৩০০ টাকা ছাড়। কোন কালারের কোন সাইজ কয়টি করে নিতে চান?\n\nস্টকে আছে:\nBlack - S, M, L, XL\nGrey - S, M, L, XL\nNavy - S, M, L, XL",
+   "দুঃখিত, Trouser Black L সর্বোচ্চ ১৫টি দিতে পারবো। ১৫টি নেবেন, নাকি বাকিগুলো অন্য কালার বা সাইজে নিতে চান?",
+   "ঠিক আছে, কোনো সমস্যা নেই। আমাদের পেজে বিভিন্ন বাজেটের আরও কালেকশন আছে, চাইলে দেখতে পারেন। ধন্যবাদ আপনাকে!"
+  ]
+ },
+ {
+  "name": "order details",
+  "offer": true,
+  "green": false,
+  "say": [
+   "Trousers hobe",
+   "Grey L 1 ta",
+   "নাম: Rahim\nফোন: 01712345678\nঠিকানা: Dhamrai, Dhaka"
+  ],
+  "expect": [
+   "Assalamualaikum! জি, Trouser অর্ডার করতে পারবেন। দাম ১০৫০ টাকা। এখন একটি বিশেষ অফার চলছে: একই পণ্যের ২টি বা তার বেশি নিলে ডেলিভারি চার্জ ফ্রি এবং মোট দামে ৩০০ টাকা ছাড়। কোন কালারের কোন সাইজ কয়টি করে নিতে চান?\n\nস্টকে আছে:\nBlack - S, M, L, XL\nGrey - S, M, L, XL\nNavy - S, M, L, XL",
+   "জি, আপনার অর্ডার: Trouser — Grey L ১টি। পণ্যের মোট দাম ১০৫০ টাকা। অর্ডার কনফার্ম করতে আপনার নাম, ফোন নম্বর ও সম্পূর্ণ ঠিকানা পাঠিয়ে দিন।",
+   "জি, Trouser — Grey L ১টি। সব মিলিয়ে ১১১০ টাকা (ডেলিভারি চার্জ ৬০ টাকা সহ)। \nনাম: Rahim\nফোন: 01712345678\nঠিকানা: Dhamrai, Dhaka\n আমাদের টিম তথ্যগুলো যাচাই করে দ্রুত অর্ডার কনফার্ম করে আপনাকে জানাবে।"
+  ]
+ }
+];
+const record = process.argv.includes('--record');
+let failed = 0;
+for (const c of CASES) {
+  chat = []; offer = !!c.offer; green = !!c.green;
+  const got = [];
+  for (const text of c.say) got.push(await turn(text));
+  if (record) c.expect = got;
+  else {
+    const i = got.findIndex((g, k) => g !== c.expect[k]);
+    if (i >= 0) { failed++; print(`FAIL: ${c.name}\n  customer: ${c.say[i]}\n  saved:    ${c.expect[i]}\n  now:      ${got[i]}\n`); }
+  }
+}
+fs.unlinkSync('.umb-test-tmp.ts');
+if (record) fs.writeFileSync('.recorded.json', JSON.stringify(CASES));
+else { print(failed ? `${failed} of ${CASES.length} chats changed - NOT deploying` : `All ${CASES.length} chats OK`); process.exit(failed ? 1 : 0); }
