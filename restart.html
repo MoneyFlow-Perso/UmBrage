@@ -5849,6 +5849,55 @@ if(on){fr.style.display='none';var pt=$('#pt');if(pt)pt.textContent='CRM Overvie
 })();
 /* Automation Center: the old demo page under the cards is hidden */
 (function(){var _ts=tab;tab=function(t){var x=_ts.apply(this,arguments),f=$('#crmf');if(f&&String(t)==='crm:automation')f.style.display='none';return x}})();
+/* ===== Exchange rule (v55): admin-only card on the Automation Center page. ON = customers who ask about exchange get this text (no AI); OFF = the question goes to staff ===== */
+(function(){
+var KEY='crm:automation',C=null,ON=false,TXT='',loaded=false,cur='',ERR='';
+var DEF='জি, এক্সচেঞ্জ করা যাবে। 😊\n• পণ্য হাতে পাওয়ার ৩ দিনের মধ্যে জানাবেন।\n• পণ্যটি অব্যবহৃত ও ট্যাগসহ থাকতে হবে।\n• সাইজ বা কালার বদলাতে ডেলিভারি চার্জ আপনাকে দিতে হবে।\n• ভুল বা ত্রুটিপূর্ণ পণ্য গেলে চার্জ আমরা দেবো।\n• পছন্দের সাইজ বা কালার স্টকে থাকা সাপেক্ষে।';
+function adm(){return !!(window.isAdmin&&window.isAdmin())}
+function ok(){return !!(typeof sb!=='undefined'&&sb&&typeof BIZ!=='undefined'&&BIZ)}
+function $i(id){return document.getElementById(id)}
+function esc(s){return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;')}
+var css=document.createElement('style');css.textContent='#excard:hover{transform:none!important}#excard .scr{display:flex;align-items:flex-start;gap:8px;margin-top:12px;font-size:13px}#excard .scr input[type=checkbox]{width:18px;height:18px;flex:none;padding:0;margin:1px 0 0}#excard .sch{font-size:11px;color:var(--muted);margin-top:3px;line-height:1.4}#excard textarea{width:100%;min-height:170px;margin-top:10px;box-sizing:border-box}';document.head.appendChild(css);
+function mk(){
+ if(C&&document.body.contains(C))return C;
+ var f=$i('crmf');if(!f||!f.parentNode)return null;
+ C=document.createElement('div');C.id='excard';C.className='rs-card p';C.style.cssText='display:none;margin:0 0 12px';
+ f.parentNode.insertBefore(C,f);
+ C.addEventListener('click',function(e){var t=e.target.closest&&e.target.closest('[data-ex]');if(!t)return;var a=t.getAttribute('data-ex');if(a==='tog'){keep();C.cmOpen=!C.cmOpen;draw()}else if(a==='save')save()});
+ return C}
+function keep(){var t=$i('ex_text'),c=$i('ex_on');if(t)TXT=t.value;if(c)ON=c.checked}
+function draw(){
+ if(!adm()){if(C){C.remove();C=null}return}
+ var c=mk();if(!c)return;
+ var op=!!c.cmOpen,h='<button type="button" data-ex="tog" style="all:unset;display:flex;width:100%;align-items:center;justify-content:space-between;gap:10px;cursor:pointer"><span><span class="rs-sub" style="display:block">EXCHANGE RULE</span><b style="font-size:16px;color:'+(ON?'#19f39b':'#fbbf24')+'">'+(ERR?'Could not load':(!loaded?'Checking...':(ON?'ON':'OFF')))+'</b></span><span style="color:var(--muted);font-size:12px">'+(op?'Close \u25B2':'Open \u25BC')+'</span></button>';
+ if(op&&loaded&&!ERR)h+='<div class="sch">ON: a customer who asks about exchange gets the message below. OFF: the question goes to your team. No AI call.</div><div class="scr"><input type="checkbox" id="ex_on"'+(ON?' checked':'')+'><label for="ex_on"><b>Answer exchange questions automatically</b></label></div><textarea id="ex_text">'+esc(TXT)+'</textarea><div style="margin-top:12px"><button type="button" class="pri" data-ex="save">Save</button></div><div id="exm" class="sch" style="margin-top:8px"></div>';
+ else if(op&&ERR)h+='<div class="sch" style="color:#fb7185;margin-top:8px">'+esc(ERR)+'</div>';
+ c.innerHTML=h}
+async function look(){
+ if(!ok()||!adm())return;
+ try{var r=await sb.from('umb_settings').select('exchange_on,exchange_text').eq('business_id',BIZ).maybeSingle();
+  if(r.error)throw r.error;
+  ON=!!(r.data&&r.data.exchange_on===true);TXT=(r.data&&r.data.exchange_text)||DEF;ERR='';loaded=true}
+ catch(e){ERR='Could not load: '+((e&&e.message)||e)}
+ draw()}
+async function save(){
+ if(!adm()||!ok())return;
+ keep();var v=ON,t=String(TXT).trim()||DEF,m=$i('exm');if(m){m.textContent='Saving...';m.style.color='var(--muted)'}
+ try{var r=await sb.from('umb_settings').update({exchange_on:v,exchange_text:t}).eq('business_id',BIZ).select('business_id');
+  if(r.error)throw r.error;
+  if(!r.data||!r.data.length){r=await sb.from('umb_settings').upsert({business_id:BIZ,exchange_on:v,exchange_text:t}).select('business_id');if(r.error)throw r.error}
+  TXT=t;draw();m=$i('exm');if(m){m.textContent='Saved.';m.style.color='#19f39b'}}
+ catch(e){m=$i('exm');if(m){m.textContent='Could not save: '+((e&&e.message)||e);m.style.color='#fb7185'}}}
+var _t=tab;
+tab=function(t){var x=_t.apply(this,arguments);cur=String(t);
+ if(cur===KEY&&adm()){var c=mk();if(c){c.style.display='';if(!loaded)look();else draw()}}
+ else if(C)C.style.display='none';return x};
+setInterval(function(){
+ if(cur!==KEY)return;
+ if(!adm()){if(C){C.remove();C=null}return}
+ if(!C||!document.body.contains(C)){var c=mk();if(c){c.style.display='';loaded=false;look()}}},2000);
+var cx=$i('cx');if(cx)cx.addEventListener('click',function(){setTimeout(function(){loaded=false;ON=false;TXT='';if(C){C.remove();C=null}},80)});
+})();
 
 /* ===== Quality Lab: Unknown words review (v54, spelling Part 4, admin only) ===== */
 (function(){
