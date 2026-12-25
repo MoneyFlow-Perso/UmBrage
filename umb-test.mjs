@@ -748,6 +748,120 @@ const CASES = [
   "expect": [
    "Assalamualaikum! জি, Trouser অর্ডার করতে পারবেন। দাম ১০৫০ টাকা। কোন কালারের কোন সাইজ কয়টি করে নিতে চান?\n\nস্টকে আছে:\nBlack - S, M, L, XL\nGrey - S, M, L, XL\nNavy - S, M, L, XL"
   ]
+ },
+ {
+  "name": "stock offer: Rahim, 01712345678, Dhamrai, Dhaka",
+  "full": true,
+  "say": [
+   "Trousers ase",
+   "Black L 50 pcs",
+   "Rahim, 01712345678, Dhamrai, Dhaka"
+  ],
+  "expect": [
+   "Assalamualaikum! জি, Trouser অর্ডার করতে পারবেন। দাম ১০৫০ টাকা। কোন কালারের কোন সাইজ কয়টি করে নিতে চান?\n\nস্টকে আছে:\nBlack - S, M, L, XL\nGrey - S, M, L, XL\nNavy - S, M, L, XL",
+   "দুঃখিত, Trouser Black L সর্বোচ্চ ১৫টি দিতে পারবো। ১৫টি নেবেন, নাকি বাকিগুলো অন্য কালার বা সাইজে নিতে চান?",
+   "জি, Trouser — Black L ১৫টি। সব মিলিয়ে ১৫৮১০ টাকা (ডেলিভারি চার্জ ৬০ টাকা সহ)। পেমেন্ট: ক্যাশ অন ডেলিভারি, পণ্য হাতে পেয়ে টাকা দেবেন। \nনাম: Rahim\nফোন: 01712345678\nঠিকানা: Dhamrai, Dhaka\n আমাদের টিম তথ্যগুলো যাচাই করে দ্রুত অর্ডার কনফার্ম করে আপনাকে জানাবে।"
+  ]
+ },
+ {
+  "name": "stock offer: Eigulai den",
+  "full": true,
+  "say": [
+   "Trousers ase",
+   "Black L 50 pcs",
+   "Eigulai den"
+  ],
+  "expect": [
+   "Assalamualaikum! জি, Trouser অর্ডার করতে পারবেন। দাম ১০৫০ টাকা। কোন কালারের কোন সাইজ কয়টি করে নিতে চান?\n\nস্টকে আছে:\nBlack - S, M, L, XL\nGrey - S, M, L, XL\nNavy - S, M, L, XL",
+   "দুঃখিত, Trouser Black L সর্বোচ্চ ১৫টি দিতে পারবো। ১৫টি নেবেন, নাকি বাকিগুলো অন্য কালার বা সাইজে নিতে চান?",
+   "জি, আপনার অর্ডার: Trouser — Black L ১৫টি। পণ্যের মোট দাম ১৫৭৫০ টাকা। ডেলিভারি: ঢাকা ৬০, ঢাকার বাইরে ১২০, ২ থেকে ৪ দিন। অর্ডার কনফার্ম করতে আপনার নাম, ফোন নম্বর ও সম্পূর্ণ ঠিকানা পাঠিয়ে দিন।"
+  ]
+ },
+ {
+  "name": "stock offer: এইগুলাই দেন",
+  "full": true,
+  "say": [
+   "Trousers ase",
+   "Black L 50 pcs",
+   "এইগুলাই দেন"
+  ],
+  "expect": [
+   "Assalamualaikum! জি, Trouser অর্ডার করতে পারবেন। দাম ১০৫০ টাকা। কোন কালারের কোন সাইজ কয়টি করে নিতে চান?\n\nস্টকে আছে:\nBlack - S, M, L, XL\nGrey - S, M, L, XL\nNavy - S, M, L, XL",
+   "দুঃখিত, Trouser Black L সর্বোচ্চ ১৫টি দিতে পারবো। ১৫টি নেবেন, নাকি বাকিগুলো অন্য কালার বা সাইজে নিতে চান?",
+   "জি, আপনার অর্ডার: Trouser — Black L ১৫টি। পণ্যের মোট দাম ১৫৭৫০ টাকা। ডেলিভারি: ঢাকা ৬০, ঢাকার বাইরে ১২০, ২ থেকে ৪ দিন। অর্ডার কনফার্ম করতে আপনার নাম, ফোন নম্বর ও সম্পূর্ণ ঠিকানা পাঠিয়ে দিন।"
+  ]
+ },
+ {
+  "name": "stock offer: jeta ache oitai",
+  "full": true,
+  "say": [
+   "Trousers ase",
+   "Black L 50 pcs",
+   "jeta ache oitai"
+  ],
+  "expect": [
+   "Assalamualaikum! জি, Trouser অর্ডার করতে পারবেন। দাম ১০৫০ টাকা। কোন কালারের কোন সাইজ কয়টি করে নিতে চান?\n\nস্টকে আছে:\nBlack - S, M, L, XL\nGrey - S, M, L, XL\nNavy - S, M, L, XL",
+   "দুঃখিত, Trouser Black L সর্বোচ্চ ১৫টি দিতে পারবো। ১৫টি নেবেন, নাকি বাকিগুলো অন্য কালার বা সাইজে নিতে চান?",
+   "জি, আপনার অর্ডার: Trouser — Black L ১৫টি। পণ্যের মোট দাম ১৫৭৫০ টাকা। ডেলিভারি: ঢাকা ৬০, ঢাকার বাইরে ১২০, ২ থেকে ৪ দিন। অর্ডার কনফার্ম করতে আপনার নাম, ফোন নম্বর ও সম্পূর্ণ ঠিকানা পাঠিয়ে দিন।"
+  ]
+ },
+ {
+  "name": "stock offer: Hmm cholbe",
+  "full": true,
+  "say": [
+   "Trousers ase",
+   "Black L 50 pcs",
+   "Hmm cholbe"
+  ],
+  "expect": [
+   "Assalamualaikum! জি, Trouser অর্ডার করতে পারবেন। দাম ১০৫০ টাকা। কোন কালারের কোন সাইজ কয়টি করে নিতে চান?\n\nস্টকে আছে:\nBlack - S, M, L, XL\nGrey - S, M, L, XL\nNavy - S, M, L, XL",
+   "দুঃখিত, Trouser Black L সর্বোচ্চ ১৫টি দিতে পারবো। ১৫টি নেবেন, নাকি বাকিগুলো অন্য কালার বা সাইজে নিতে চান?",
+   "জি, আপনার অর্ডার: Trouser — Black L ১৫টি। পণ্যের মোট দাম ১৫৭৫০ টাকা। ডেলিভারি: ঢাকা ৬০, ঢাকার বাইরে ১২০, ২ থেকে ৪ দিন। অর্ডার কনফার্ম করতে আপনার নাম, ফোন নম্বর ও সম্পূর্ণ ঠিকানা পাঠিয়ে দিন।"
+  ]
+ },
+ {
+  "name": "stock offer: Na thak",
+  "full": true,
+  "say": [
+   "Trousers ase",
+   "Black L 50 pcs",
+   "Na thak"
+  ],
+  "expect": [
+   "Assalamualaikum! জি, Trouser অর্ডার করতে পারবেন। দাম ১০৫০ টাকা। কোন কালারের কোন সাইজ কয়টি করে নিতে চান?\n\nস্টকে আছে:\nBlack - S, M, L, XL\nGrey - S, M, L, XL\nNavy - S, M, L, XL",
+   "দুঃখিত, Trouser Black L সর্বোচ্চ ১৫টি দিতে পারবো। ১৫টি নেবেন, নাকি বাকিগুলো অন্য কালার বা সাইজে নিতে চান?",
+   "ঠিক আছে, কোনো সমস্যা নেই। আমাদের পেজে বিভিন্ন বাজেটের আরও কালেকশন আছে, চাইলে দেখতে পারেন। ধন্যবাদ আপনাকে!"
+  ]
+ },
+ {
+  "name": "stock offer: Ektu dekhi",
+  "full": true,
+  "say": [
+   "Trousers ase",
+   "Black L 50 pcs",
+   "Ektu dekhi"
+  ],
+  "expect": [
+   "Assalamualaikum! জি, Trouser অর্ডার করতে পারবেন। দাম ১০৫০ টাকা। কোন কালারের কোন সাইজ কয়টি করে নিতে চান?\n\nস্টকে আছে:\nBlack - S, M, L, XL\nGrey - S, M, L, XL\nNavy - S, M, L, XL",
+   "দুঃখিত, Trouser Black L সর্বোচ্চ ১৫টি দিতে পারবো। ১৫টি নেবেন, নাকি বাকিগুলো অন্য কালার বা সাইজে নিতে চান?",
+   "আপনার বার্তার জন্য ধন্যবাদ। বিষয়টি দেখে আমরা শীঘ্রই আপনাকে জানাবো।"
+  ]
+ },
+ {
+  "name": "stock offer: question then details",
+  "full": true,
+  "say": [
+   "Trousers ase",
+   "Black L 50 pcs",
+   "Bkash e payment kora jabe?",
+   "Rahim, 01712345678, Dhamrai, Dhaka"
+  ],
+  "expect": [
+   "Assalamualaikum! জি, Trouser অর্ডার করতে পারবেন। দাম ১০৫০ টাকা। কোন কালারের কোন সাইজ কয়টি করে নিতে চান?\n\nস্টকে আছে:\nBlack - S, M, L, XL\nGrey - S, M, L, XL\nNavy - S, M, L, XL",
+   "দুঃখিত, Trouser Black L সর্বোচ্চ ১৫টি দিতে পারবো। ১৫টি নেবেন, নাকি বাকিগুলো অন্য কালার বা সাইজে নিতে চান?",
+   "বিকাশ: 01XXXXXXXXX।",
+   "জি, Trouser — Black L ১৫টি। সব মিলিয়ে ১৫৮১০ টাকা (ডেলিভারি চার্জ ৬০ টাকা সহ)। পেমেন্ট: ক্যাশ অন ডেলিভারি, পণ্য হাতে পেয়ে টাকা দেবেন। \nনাম: Rahim\nফোন: 01712345678\nঠিকানা: Dhamrai, Dhaka\n আমাদের টিম তথ্যগুলো যাচাই করে দ্রুত অর্ডার কনফার্ম করে আপনাকে জানাবে।"
+  ]
  }
 ];
 const record = process.argv.includes('--record');

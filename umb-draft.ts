@@ -2128,17 +2128,32 @@ return J({ error: 'could not read products or variants (' + String((pr.error ?? 
     for (let k = msgs.length - 2; k >= 0; k--) {
       const offered = msgs[k].role === 'assistant' ? shortOffer(String(msgs[k].content)) : null;
       if (!offered || msgs[k + 1].role !== 'user') continue;
+      // v10.38: questions in between do not close the offer - find the first message after it that is not only a question
+      let d = k + 1;
+      while (d < msgs.length - 1 && (msgs[d].role !== 'user' || (/[?？]/.test(String(msgs[d].content)) && !PHONE_RE.test(toEn(String(msgs[d].content))) && !/(?<![a-z])(baki|nibo|nebo|den|din|dao)(?![a-z])|বাকি|দিন|দেন/i.test(String(msgs[d].content))))) d++;
+      if (d > k + 1 && msgs[d].role === 'user') msgs.splice(k + 1, d - k - 1);
       const ans = toEn(String(msgs[k + 1].content)).trim(), one = /^[^;,]+?\s\d+\s*(টি|pcs)$/.test(toEn(offered).trim());
       const num = one ? /^(?:tahole |তাহলে )?(\d+)\s*(ta|টা|টি|pcs|piece)?\s*(?:i|ই)?\s*(den|dao|din|nibo|nebo|দিন|দেন|দাও|নিব|নিবো|নেবো)?[.!।]*$/i.exec(ans.replace(FILL, '')) : null; // "1 ta den": fewer of the one line we offered
       const R = restRead(offered, k);
       if (R === 'hold') { restHold = true; break; }
       if (typeof R === 'number') { restAsk = R; break; }
       if (R && typeof R === 'object' && 'ask' in R) { restSpell = R.ask; break; }
-      if (!R && !num && unReply(ans) !== 'yes' && !(FILL.test(ans) && /^(den|dao|din|দিন|দেন|দাও)?[.!।]*$/i.test(ans.replace(FILL, '')))) continue;
+      // v10.38: no fixed "yes" list needed. Details or any go-ahead accept the offer; a refusal or question does not; anything else goes to staff (never the same question again)
+      if (!R && !num && unReply(ans) !== 'yes' && !(FILL.test(ans) && /^(den|dao|din|দিন|দেন|দাও)?[.!।]*$/i.test(ans.replace(FILL, '')))) {
+        const rest = ans.replace(new RegExp(PHONE_RE.source, 'g'), ' ');
+        const no = /(?<![a-z])(na|nah|no|thak|pore|later|cancel|bad|change|onno|bodol\w*)(?![a-z])|(^|\s)(না|থাক|পরে|বাদ|অন্য)(?=\s|$|[.,!।])|বদল/i.test(rest);
+        const details = PHONE_RE.test(ans) || ADDR_RE.test(ans);
+        const go = /(?<![a-z])(den|din|dao|diben|nib\w*|neb\w*|nen|pathan|pathiye|pathaia|kor(?:un|en)|confirm|done|cholbe|egul\w*|eigul\w*|oigul\w*|eta|etai|oita\w*|oitai|otai|jeta|agula\w*|send|give|take)(?![a-z])|দিন|দেন|দাও|নিব|নেব|নিন|পাঠা|করুন|করেন|চলবে|এগুল|এইগুল|এটা/i.test(rest);
+        const asks = !details && (/[?？]/.test(ans) || (ASKY_RE.test(ans) && !go));
+        if (asks || /^\[[^\]]+\]$/.test(ans)) continue;
+        if (no) continue;
+        if (!details && (!go || /\d|dekhi|vabi|bhabi|দেখি|ভাবি/i.test(ans))) { if (k + 1 === msgs.length - 1) restHold = true; continue; }
+      }
       const keep = msgs.slice(0, k).filter((x) => x.role === 'user' && (PHONE_RE.test(toEn(x.content)) || ADDR_RE.test(x.content)));
       const offer = num ? toEn(offered).trim().replace(/\d+(?=\s*(টি|pcs)$)/, String(Math.max(1, Math.min(Number(num[1]), Number(/(\d+)\s*(টি|pcs)$/.exec(toEn(offered).trim())![1]))))) : toEn(offered);
       const order = R && R !== 'yes' ? R.order : offer.replace(/\s*(টি|pcs)/g, ' ta').replace(/;/g, ',').trim() + ' nibo';
       const j = R && R !== 'yes' ? R.used : k + 1;
+      if (PHONE_RE.test(toEn(String(msgs[j].content))) || ADDR_RE.test(String(msgs[j].content))) keep.push(msgs[j]); // v10.38: details sent as the answer are kept
       msgs.splice(0, j + 1, ...(keep as any[]), { ...msgs[k], content: 'জি।' }, { ...msgs[j], content: order });
       break;
     }
