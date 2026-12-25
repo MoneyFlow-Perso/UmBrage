@@ -133,7 +133,7 @@ function nameIn(msgs: { role: string; content: string }[], prods: any[]): string
     for (let c of parts) {
       c = c.replace(/^\s*(name|nam|নাম)\s*[:\-ঃ]?\s*/i, '').trim().replace(/[.।]+$/, '');
       if (!/^[A-Za-z\u0980-\u09FF][A-Za-z\u0980-\u09FF. ]{1,39}$/.test(c) || c.split(/\s+/).length > 4) continue;
-      if (NOT_NAME.test(c) || ADDR_RE.test(c) || areaOf([{ role: 'user', content: c }]) || namedProds(c, prods).length || /^(black|white|navy|blue|red|green|gr[ae]y|phone|number|mobile|address|কালো|সাদা|ফোন|ঠিকানা)/i.test(c)) continue;
+      if (NOT_NAME.test(c) || /dis+c?o?u?a?nt|dis[ck]a?o?u?nt|ডিসকাউন্ট|অফার|ছাড়|(?<![a-z])(nei|offer|ofar|chh?ar|koi|pabo|hobe)(?![a-z])/i.test(c) || ADDR_RE.test(c) || areaOf([{ role: 'user', content: c }]) || namedProds(c, prods).length || /^(black|white|navy|blue|red|green|gr[ae]y|phone|number|mobile|address|কালো|সাদা|ফোন|ঠিকানা)/i.test(c)) continue;
       found = c; break;
     }
   }
@@ -2037,6 +2037,53 @@ return J({ error: 'could not read products or variants (' + String((pr.error ?? 
   }
   const FILL = /^\s*(?:(?:thik ache|thik ase|accha|acha|hmm+|ok|okay|ji|jee|আচ্ছা|ঠিক আছে|হুম|জি)(?![a-z])[,.!।\s]*)+/i;
   let restAsk = 0, restHold = false, restSpell: string[] | null = null; // v10.30: what the customer wants instead of the pieces we do not have
+  // v10.32: "Black L 2" means 2 pieces when the sizes are letters
+  if (((va.data ?? []) as any[]).every((v: any) => !/^\d+$/.test(String(v[pickKey((va.data ?? []) as any[], /size/i, ['size'])] ?? '').trim())))
+    for (let i = 0; i < msgs.length; i++) if (msgs[i].role === 'user')
+      msgs[i] = { ...msgs[i], content: String(msgs[i].content).replace(/(?<![a-z\d])(XXL|XL|S|M|L)[ \t]+([1-9]\d?)(?=[ \t]*(?:$|\n|[,;.!।+]|(?:ar|r|o|and|nibo|nebo|den|din|dao)(?![a-z])))/gim, '$1 $2 ta') };
+  // v10.32: two or more full colour+size items after an order, with no "add" or "instead" word -> ask: change or add?
+  let changeQ = '';
+  {
+    const rows = (va.data ?? []) as any[], ck = pickKey(rows, /colou?r/i, ['color', 'colour']), zk = pickKey(rows, /size/i, ['size']);
+    const cl = uniq(rows.map((v: any) => String(v[ck] ?? '').trim()).filter(Boolean)), sl = uniq(rows.map((v: any) => String(v[zk] ?? '').trim()).filter(Boolean));
+    const read = (t: string) => toEn(t).split(/,|\+|;|\n|(?<![a-z])(?:o|and)(?![a-z])|\sও\s|\sএবং\s/i).map((x) => ({ c: coloursNamed(x, cl), z: sizesNamed(x, sl, new Set<number>(), cl), n: Number(/(\d+)\s*(?:ta|টা|টি|pcs)/i.exec(x)?.[1] ?? 1) })).filter((x) => x.c.length === 1 && x.z.length === 1);
+    const items = (l: ReturnType<typeof read>) => l.map((x) => `${x.c[0]} ${x.z[0]} ${x.n} ta`).join(', ');
+    const orderOf = (i: number) => { for (let j = i - 1; j >= 0; j--) if (msgs[j].role === 'assistant' && /আপনার অর্ডার:|your order:/i.test(String(msgs[j].content))) { const m = /(?:আপনার অর্ডার:|your order:)\s*([^—।]+?)\s*—\s*([^—।]+?)\s*(?:—|।|\.\s|$)/i.exec(toEn(String(msgs[j].content))); return m ? { name: m[1], list: m[2] } : null; } return null; };
+    const pairsNew = (i: number) => {
+      const t = toEn(String(msgs[i].content));
+      if (/[?？]|বদল|bodol|(?<![a-z])(ar|r|add|aro|bad|instead|change|na)(?![a-z])|আর|বাদ|(^|\s)না(\s|$)/i.test(t)) return null;
+      const l = read(t), old = orderOf(i);
+      return l.length >= 2 && old && !old.list.includes(';') ? { l, name: old.name, old: old.list.split(',').map((x) => x.trim().replace(/\s*(\d+)\s*(?:টি|pcs)$/, ' $1 ta')).join(', ') } : null;
+    };
+    for (let i = msgs.length - 1; i > 0; i--) {
+      const t = toEn(String(msgs[i].content));
+      if (msgs[i].role !== 'user' || /[?？]|বদল|bodol|বাদ|(?<![a-z])(bad|instead|change|na)(?![a-z])/i.test(t) || !/(?<![a-z])(ar|r|add|aro)(?![a-z])|আর/i.test(t)) continue;
+      const l = read(t.replace(/(?<![a-z])(ar|r|add|aro)(?![a-z])|আর(?:ও)?/gi, ' ')), old = orderOf(i);
+      if (l.length < 2 || !old || old.list.includes(';')) continue;
+      msgs[i] = { ...msgs[i], content: `${old.name} ${old.list.split(',').map((x) => x.trim().replace(/\s*(\d+)\s*(?:টি|pcs)$/, ' $1 ta')).join(', ')}, ${items(l)} nibo` };
+      msgs.splice(0, i, ...(msgs.slice(0, i).filter((x) => x.role === 'user' && (PHONE_RE.test(toEn(x.content)) || ADDR_RE.test(x.content))) as any[]));
+      break;
+    }
+    const lastU = msgs.length - 1;
+    if (msgs[lastU]?.role === 'user') { const q = pairsNew(lastU); if (q) changeQ = q.l.map((x) => `${x.c[0]} ${x.z[0]}${x.n > 1 ? ' ' + toBn(x.n) + 'টি' : ''}`).join(', '); }
+    for (let k = msgs.length - 2; k > 0; k--) {
+      if (msgs[k].role !== 'assistant' || !/আগের অর্ডার বদলে .+ নেবেন, নাকি সাথে যোগ করবো/.test(String(msgs[k].content)) || msgs[k + 1].role !== 'user') continue;
+      const q = pairsNew(k - 1); if (!q) break;
+      const a = String(msgs[k + 1].content);
+      const add = /যোগ|সাথে|দুটোই|(?<![a-z])(add|jog|sathe|shathe|dutoi|both)(?![a-z])/i.test(a), swap = /বদল|শুধু|(?<![a-z])(change|bodol\w*|shudhu|sudhu|only|replace)(?![a-z])/i.test(a);
+      if (add === swap) break;
+      const keep = msgs.slice(0, k).filter((x) => x.role === 'user' && (PHONE_RE.test(toEn(x.content)) || ADDR_RE.test(x.content)));
+      msgs.splice(0, k + 2, ...(keep as any[]), { ...msgs[k], content: 'জি।' }, { ...msgs[k + 1], content: `${q.name} ${add ? q.old + ', ' : ''}${items(q.l)} nibo` });
+      break;
+    }
+  }
+  // v10.31: a colour / size given to our "add one more?\" is an addition, not a change
+  for (let k = msgs.length - 2; k >= 0; k--) {
+    if (msgs[k].role !== 'assistant' || msgs[k + 1].role !== 'user' || !/আরেকটি যোগ করবো\?|কোন সাইজটি যোগ করবো\?|Shall I add one more\?|shall I add\?/.test(String(msgs[k].content))) continue;
+    const a = String(msgs[k + 1].content).trim(), cl = uniq(((va.data ?? []) as any[]).map((v: any) => String(v[pickKey((va.data ?? []) as any[], /colou?r/i, ['color', 'colour'])] ?? '').trim()).filter(Boolean));
+    if (a.split(/\s+/).length <= 6 && !/(^|\s)(na|না|bad|বাদ|bodole|koto|dam)(\s|$)|[?？]|বদল/i.test(a) && coloursNamed(a, cl).length)
+      msgs[k + 1] = { ...msgs[k + 1], content: `ar ${a.replace(/(^|\s)(ar|r|den|dao|din|nibo|nebo)(?=\s|$)/gi, ' ').trim()}${/\d\s*(ta|টা|টি|pcs)/i.test(toEn(a)) ? '' : ' 1 ta'} o nibo` };
+  }
   // v10.29: "yes" to "only this many - shall I give them?" replaces the earlier, larger quantity
   {
     for (let k = msgs.length - 2; k >= 0; k--) {
@@ -2407,6 +2454,7 @@ if (prodAsk && !mediaOnly && !follow && !template) {
       return J({ text: addGreeting((have + bad + ask).trim()), language: cBn ? 'bn' : 'en', intent: 'order', needs_human: false, reason: null, model: 'rules', left: t.data, script_ok: true, fixes: ['code_more', 'details_ask'], session: sess });
     }
   }
+  if (changeQ) return J({ text: addGreeting(L(`আগের অর্ডার বদলে ${changeQ} নেবেন, নাকি সাথে যোগ করবো? "বদলে" অথবা "যোগ" লিখুন।`, `Change the order to ${changeQ}, or add them? Please reply "change" or "add".`)), language: cBn ? 'bn' : 'en', intent: 'order', needs_human: false, reason: null, model: 'rules', left: t.data, script_ok: true, fixes: ['change_q'], session: sess });
   if (restSpell) return J({ text: addGreeting(L(SP_QBN(restSpell), SP_QEN(restSpell))), language: cBn ? 'bn' : 'en', intent: 'order', needs_human: false, reason: null, model: 'rules', left: t.data, script_ok: true, fixes: ['rest_spell_q'], session: sess });
   if (restAsk) return J({ text: addGreeting(L(`বাকি ${toBn(String(restAsk))}টি কোন কালারের কোন সাইজ কয়টি করে নেবেন?`, `Which colour and size, and how many of each, for the other ${restAsk} pcs?`)), language: cBn ? 'bn' : 'en', intent: 'order', needs_human: false, reason: null, model: 'rules', left: t.data, script_ok: true, fixes: ['rest_q'], session: sess });
   if ((confused || restHold) && BRAIN) return J({ text: '', language: cBn ? 'bn' : 'en', intent: 'general', needs_human: true, reason: 'unknown_detail', model: 'rules', left: t.data, script_ok: true, fixes: ['pre:confused'], session: sess });
@@ -2819,6 +2867,9 @@ if (!changed && /\b(shudh?u|shudho|sudh?[uo]|only)\b|শুধু/i.test(m)) ret
                                                                                                         if (!prevA.some((pv) => similar(pv, st0)))
                                                                                                                             return J({ text: addGreeting(st0), language: cBn ? 'bn' : 'en', intent: smGreet ? 'hello' : 'general', needs_human: false, reason: null, model: 'rules', left: t.data, script_ok: true, fixes: ['smalltalk'], session: sess });
                                                                                                                                         }
+  // v10.31: "no" to "add one more?" keeps the order - it is not the customer leaving
+  if (/আরেকটি যোগ করবো\?|Shall I add one more\?/.test(prevA[prevA.length - 1] ?? '') && /^\s*(?:(?:ji\s+)?(?:na+|no|nah|lagbe na|na thak|দরকার নেই|লাগবে না|না))(?:\s+(?:lagbe na|thak|vai|bhai|লাগবে না|থাক))?[.!।\s]*$/i.test(fresh))
+    return J({ text: L('ঠিক আছে। অর্ডার কনফার্ম করতে আপনার নাম, ফোন নম্বর ও সম্পূর্ণ ঠিকানা পাঠিয়ে দিন।', 'No problem. To confirm the order, please send your name, phone number and full address.'), language: cBn ? 'bn' : 'en', intent: 'order', needs_human: false, reason: null, model: 'rules', left: t.data, script_ok: true, fixes: ['add_no'], session: sess });
             // 1) Customer is leaving: warm exit, products at or under the last amount he wrote, worked out here in code.
             const leaving = unLeaves(fresh); // v8.9: one shared check (buying words next to "na" are not a goodbye)
             if (leaving) {
@@ -2840,8 +2891,39 @@ if (!changed && /\b(shudh?u|shudho|sudh?[uo]|only)\b|শুধু/i.test(m)) ret
             let pushes = 0;
             for (let i = asst.length - 1; i >= 0 && isPrice(asst[i].content); i--)
                 pushes++;
-            const OBJ = /beshi|besi|bisi|onek dam|dam (ta )?(ekto|onek|kom)|kom(e|ai|ao|aben|ben|bo|ano)\b|komiye|rakh(en|un)|last price|discount|bargain|ছাড়|বেশি|কমান|কমাতে|ডিসকাউন্ট|দাম কম/i;
+            // v10.31: "yes" to our "add one more?" -> ask which one
+  if (/আরেকটি যোগ করবো\?|Shall I add one more\?/.test(prevA[prevA.length - 1] ?? '') && unReply(fresh) === 'yes')
+    return J({ text: L('কোন কালারের কোন সাইজটি যোগ করবো?', 'Which colour and size shall I add?'), language: cBn ? 'bn' : 'en', intent: 'order', needs_human: false, reason: null, model: 'rules', left: t.data, script_ok: true, fixes: ['add_q'], session: sess });
+  const OBJ = /beshi|besi|bisi|onek dam|dam (ta )?(ekto|onek|kom)|kom(e|ai|ao|aben|ben|bo|ano)\b|komiye|rakh(en|un)|last price|discount|bargain|ছাড়|বেশি|কমান|কমাতে|ডিসকাউন্ট|দাম কম/i;
             const counter = numsIn(stripAddr(fresh)).some((n) => n >= 200 && n <= 20000 && !priceSet.has(n));
+  // v10.31: "is there a discount?" in its many wordings - answered from the offer settings and the order we last wrote, never by the AI
+  const DISC_Q = /dis+c?o?u?a?nt|discou?t|dis[ck]a?o?u?nt|ডিস্?কাউন্ট|ডিসকাউন্ড|ছাড়(?!া)|(?<![a-z])(?:chh?a+r)\s*(?:ache|ase|nai|nei|hobe|pabo|den|din|diben|deben)|(?<![a-z])(?:of+e?a?r|off?ar)s?(?![a-z])|অফার/i;
+  const HAGGLE = /beshi|besi|komiye|kom(?:e|ai|ao|aben|ben)\b|rakh(?:en|un)|last price|bargain|বেশি|কমান|কমাতে|কম রাখ/i;
+  if (DISC_Q.test(fresh) && !HAGGLE.test(fresh) && !counter && !PHONE_RE.test(toEn(fresh)) && !/\d+\s*(?:ta|টা|টি|pcs)|(?<![a-z])(?:nibo|nebo)(?![a-z])|নিব|নেব/i.test(toEn(fresh)) && !coloursNamed(fresh, uniq(((va.data ?? []) as any[]).map((v: any) => String(v[pickKey((va.data ?? []) as any[], /colou?r/i, ['color', 'colour'])] ?? '').trim()).filter(Boolean))).length) {
+    const prod: any = sprod ?? (prods.length === 1 ? prods[0] : null);
+    const texts = (prod ? [prod] : prods).map((p: any) => { const o = offerSet?.of(p); return o ? offerText(o, !cBn) : ''; });
+    const ot = texts.length && texts.every((x: string) => x === texts[0]) ? texts[0] : null; // null: the offer differs from product to product
+    const sum = [...msgs].reverse().find((m) => m.role === 'assistant' && /আপনার অর্ডার:|your order:/i.test(m.content) && (!prod || m.content.includes(String(prod.name))))?.content ?? '';
+    const tail = /(?:অর্ডার কনফার্ম করতে|অর্ডারটি কনফার্ম করবো|To confirm|Shall I confirm)[\s\S]*$/i.exec(sum)?.[0] ?? '';
+    let out = '';
+    if (sum) {
+      // what the order we wrote really got: the offer sentence, or price x pieces minus the free-delivery total
+      const pcs = [...(toEn(sum).split(/[।.]/).find((x) => /আপনার অর্ডার:|your order:/i.test(x)) ?? '').replace(/(?:মোট|total)\s*\d+\s*(?:টি|pcs)/gi, '').matchAll(/(\d+)\s*(?:টি|pcs)/g)].reduce((n, x) => n + Number(x[1]), 0);
+      const paid = Number((/(?:সব মিলিয়ে|total(?: is)?:?)\s*([0-9,]+)/i.exec(toEn(sum))?.[1] ?? '').replace(/,/g, ''));
+      const diff = prod && pcs && paid && /ডেলিভারি(?: চার্জ)? ফ্রি|free delivery|delivery free/i.test(sum) ? Number(prod.price) * pcs - paid : 0;
+      const off = /([0-9০-৯,]+)\s*(?:টাকা ছাড়|(?:Tk|taka) off)/i.exec(/(?:প্রযোজ্য|offer)[^।.]*/i.exec(sum)?.[0] ?? '')?.[1] ?? (diff > 0 ? (cBn ? toBn(diff) : String(diff)) : undefined), free = /ডেলিভারি(?: চার্জ)? ফ্রি|free delivery|delivery free/i.test(sum);
+      const total = /(?:সব মিলিয়ে|total(?: is)?:?)\s*([0-9০-৯,]+)/i.exec(sum)?.[1];
+      const got = [off ? L(`${off} টাকা ছাড়`, `${off} taka off`) : '', free ? L('ডেলিভারি ফ্রি', 'free delivery') : ''].filter(Boolean).join(L(' ও ', ' and '));
+      if (got) out = L(`${off ? 'জি, আছে। ' : 'জি। '}আপনার অর্ডারে ${got} ধরা হয়েছে।${total ? ` সব মিলিয়ে ${total} টাকা।` : ''}`, `${off ? 'Yes. ' : ''}Your order already includes ${got}.${total ? ` Total ${total} taka.` : ''}`) + (tail ? ' ' + tail : '');
+    }
+    if (!out) {
+      if (ot === null) out = L('কোন পণ্যের অফার জানতে চান?', 'Which product would you like the offer for?');
+      else if (!ot) out = L(`দুঃখিত, এই মুহূর্তে কোনো ডিসকাউন্ট অফার নেই।${prod && Number(prod.price) ? ` ${prod.name}-এর দাম ${toBn(Number(prod.price))} টাকা।` : ''}`, `Sorry, there is no discount offer right now.${prod && Number(prod.price) ? ` ${prod.name} costs ${prod.price} taka.` : ''}`);
+      else if (sum) out = L(`এই অর্ডারে এখনো ছাড় যোগ হয়নি। ${ot} আরেকটি যোগ করবো?`, `No discount on this order yet. ${ot} Shall I add one more?`);
+      else out = ot + ' ' + L('কোন কালারের কোন সাইজ কয়টি করে নিতে চান?', 'Which colour and size, and how many of each, would you like?');
+    }
+    return J({ text: addGreeting(out), language: cBn ? 'bn' : 'en', intent: 'discount', needs_human: false, reason: null, model: 'rules', left: t.data, script_ok: true, fixes: ['offer_q'], session: sess });
+  }
             if (pushes >= 2 && (OBJ.test(fresh) || counter)) {
                 const HO = [
                     L('আপনার আগ্রহের জন্য ধন্যবাদ। দাম নিয়ে আমাদের টিমের একজন সদস্য আপনার সাথে সরাসরি কথা বলবেন।', 'Thank you for your interest. One of our team members will talk to you about this directly.'),
@@ -3045,7 +3127,7 @@ if (sess && st.data?.delivery && !sess.wants_to_order && !OBJ.test(fresh) && !co
 const choice7 = cI.length > 1 || (cI.length === 1 && (bC[cI[0]] ?? []).length > 1);
 if (choice7) {
 const lines7 = cI.map((c) => c + ((bC[c] ?? []).length ? ' - ' + (bC[c] ?? []).join(', ') : ''));
-t7 = L(`জি, ${pN} আছে। ${q7}`, `Yes, ${pN} is available. ${q7}`) + '\n\n' + L('স্টকে আছে:\n', 'In stock:\n') + (Object.keys(bC).length ? lines7.join('\n') : cI.join(', '));
+t7 = L(`জি, ${pN} অর্ডার করতে পারবেন। ${q7.replace('কোন কালার ও সাইজটি নিতে চান?', 'কোন কালারের কোন সাইজ কয়টি করে নিতে চান?').replace('কোন কালারটি নিতে চান?', 'কোন কালার কয়টি করে নিতে চান?').replace('কোন সাইজটি নিতে চান?', 'কোন সাইজ কয়টি করে নিতে চান?')}`, `Yes, ${pN} is available. ${q7}`) + '\n\n' + L('স্টকে আছে:\n', 'In stock:\n') + (Object.keys(bC).length ? lines7.join('\n') : cI.join(', '));
 }
                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 }
                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 }
@@ -3951,7 +4033,7 @@ fixes.push('details_known');
     const cs: string[] = sess.colours_in_stock ?? [], by: Record<string, string[]> = sess.sizes_in_stock_by_colour ?? {}, raw = String(o.text);
     if (cs.length > 1 && cs.filter((c) => raw.includes(c)).length > 1 && /কোন (কালার|সাইজ)|which (colou?r|size)/i.test(raw) && !/\n(?:স্টকে আছে:|In stock:)\n/.test(raw)) {
       const sized = cs.some((c) => (by[c] ?? []).length > 1), pr = Number(sess.product.price) || 0, nm = String(sess.product.name);
-      let nt = L(`জি, ${nm} আছে।${pr ? ` দাম ${toBn(pr)} টাকা।` : ''} ${sized ? 'কোন কালার ও সাইজটি নিতে চান?' : 'কোন কালারটি নিতে চান?'}`, `Yes, ${nm} is available.${pr ? ` Price is ${pr} taka.` : ''} ${sized ? 'Which colour and size would you like?' : 'Which colour would you like?'}`)
+      let nt = L(`জি, ${nm} অর্ডার করতে পারবেন।${pr ? ` দাম ${toBn(pr)} টাকা।` : ''} ${sized ? 'কোন কালারের কোন সাইজ কয়টি করে নিতে চান?' : 'কোন কালার কয়টি করে নিতে চান?'}`, `Yes, ${nm} is available.${pr ? ` Price is ${pr} taka.` : ''} ${sized ? 'Which colour and size would you like?' : 'Which colour would you like?'}`)
         + '\n\n' + L('স্টকে আছে:\n', 'In stock:\n') + cs.map((c) => c + ((by[c] ?? []).length ? ' - ' + by[c].join(', ') : '')).join('\n');
       const x: any = offerSet ? offerSet.of(sprod) : null, ol = x ? offerText(x, !cBn) : '';
       if (ol && (!x.once || /Special offer|বিশেষ অফার/.test(raw) || !msgs.some((m) => m.role === 'assistant' && m.content.includes(ol)))) nt = withLine(nt, ol);
