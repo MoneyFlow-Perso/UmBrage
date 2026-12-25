@@ -5,13 +5,14 @@ const src = fs.readFileSync('umb-draft.ts', 'utf8');
 const code = src.replace(/^import \{ createClient \} from .*$/m, 'const createClient:any=()=>(globalThis as any).mkdb();');
 if (code === src) throw new Error('import line of umb-draft.ts not found');
 fs.writeFileSync('.umb-test-tmp.ts', code);
-let chat = [], offer = false, green = false, handler, n = 0;
+let chat = [], offer = false, green = false, full = false, handler, n = 0;
 const shop = () => {
   const v = [];
   for (const c of green ? ['Black', 'Grey', 'Navy', 'Green'] : ['Black', 'Grey', 'Navy']) for (const z of ['S', 'M', 'L', 'XL'])
     v.push({ business_id: 'b', product_id: 1, variant_id: c + z, color: c, size: z, in_stock: true, left_qty: c === 'Black' && z === 'L' ? 15 : c === 'Grey' && z === 'M' ? 5 : 100 });
   return { umb_ai_products: [{ business_id: 'b', product_id: 1, name: 'Trouser', price: 1050, in_stock: true }], umb_ai_variants: v,
-    umb_settings: { show_sizes: true, show_stock: false, delivery_dhaka: 60, delivery_outside: 120, delivery: '' },
+    umb_settings: { show_sizes: true, show_stock: false, delivery_dhaka: 60, delivery_outside: 120, delivery: full ? 'Dhaka 60, outside Dhaka 120, 2 to 4 days' : '' },
+    umb_payment_info: full ? { cod_enabled: true, bkash_number: '01XXXXXXXXX', bkash_kind: 'personal', advance_required: false } : null,
     umb_compromise: offer ? { enabled: true, product_scope: 'all', bundle_scope: 'same', free_delivery_pieces: 2, bundle_pieces: 2, bundle_discount: 300 } : null,
     umb_product_compromise: [], umb_messages: [...chat].reverse(), umb_conversations: { business_id: 'b', last_inbound_at: new Date().toISOString() } };
 };
@@ -41,6 +42,7 @@ const CASES = [
   "name": "available: ase",
   "offer": true,
   "green": false,
+  "full": false,
   "say": [
    "Trousers ase"
   ],
@@ -52,6 +54,7 @@ const CASES = [
   "name": "available: hobe",
   "offer": true,
   "green": false,
+  "full": false,
   "say": [
    "Trousers hobe"
   ],
@@ -63,6 +66,7 @@ const CASES = [
   "name": "available, no offer",
   "offer": false,
   "green": false,
+  "full": false,
   "say": [
    "Trousers ase"
   ],
@@ -74,6 +78,7 @@ const CASES = [
   "name": "stock limit then baki Navy",
   "offer": true,
   "green": false,
+  "full": false,
   "say": [
    "Trousers hobe",
    "Black L 25 pcs",
@@ -89,6 +94,7 @@ const CASES = [
   "name": "typo Gre read as Grey",
   "offer": true,
   "green": false,
+  "full": false,
   "say": [
    "Trousers hobe",
    "Black L 25 pcs",
@@ -104,6 +110,7 @@ const CASES = [
   "name": "typo Gre with Green asks",
   "offer": true,
   "green": true,
+  "full": false,
   "say": [
    "Trousers hobe",
    "Black L 25 pcs",
@@ -121,6 +128,7 @@ const CASES = [
   "name": "medium means M",
   "offer": true,
   "green": false,
+  "full": false,
   "say": [
    "Trousers hobe",
    "Black L 25 pcs",
@@ -136,6 +144,7 @@ const CASES = [
   "name": "baki lagbe na",
   "offer": true,
   "green": false,
+  "full": false,
   "say": [
    "Trousers hobe",
    "Black L 25 pcs",
@@ -151,6 +160,7 @@ const CASES = [
   "name": "discount already applied",
   "offer": true,
   "green": false,
+  "full": false,
   "say": [
    "Trousers hobe",
    "Grey L 3 ta",
@@ -166,6 +176,7 @@ const CASES = [
   "name": "discount, one piece, add one",
   "offer": true,
   "green": false,
+  "full": false,
   "say": [
    "Trousers hobe",
    "Grey L 1 ta",
@@ -185,6 +196,7 @@ const CASES = [
   "name": "discount, one piece, no",
   "offer": true,
   "green": false,
+  "full": false,
   "say": [
    "Trousers hobe",
    "Grey L 1 ta",
@@ -202,6 +214,7 @@ const CASES = [
   "name": "no offer: Discount Nei!",
   "offer": false,
   "green": false,
+  "full": false,
   "say": [
    "Trousers hobe",
    "Discount Nei!"
@@ -215,6 +228,7 @@ const CASES = [
   "name": "offer: Discount Nei!",
   "offer": true,
   "green": false,
+  "full": false,
   "say": [
    "Trousers hobe",
    "Discount Nei!"
@@ -228,6 +242,7 @@ const CASES = [
   "name": "no offer: discout hobe na",
   "offer": false,
   "green": false,
+  "full": false,
   "say": [
    "Trousers hobe",
    "discout hobe na"
@@ -241,6 +256,7 @@ const CASES = [
   "name": "offer: discout hobe na",
   "offer": true,
   "green": false,
+  "full": false,
   "say": [
    "Trousers hobe",
    "discout hobe na"
@@ -254,6 +270,7 @@ const CASES = [
   "name": "no offer: diskount den",
   "offer": false,
   "green": false,
+  "full": false,
   "say": [
    "Trousers hobe",
    "diskount den"
@@ -267,6 +284,7 @@ const CASES = [
   "name": "offer: diskount den",
   "offer": true,
   "green": false,
+  "full": false,
   "say": [
    "Trousers hobe",
    "diskount den"
@@ -280,6 +298,7 @@ const CASES = [
   "name": "no offer: ছাড় আছে?",
   "offer": false,
   "green": false,
+  "full": false,
   "say": [
    "Trousers hobe",
    "ছাড় আছে?"
@@ -293,6 +312,7 @@ const CASES = [
   "name": "offer: ছাড় আছে?",
   "offer": true,
   "green": false,
+  "full": false,
   "say": [
    "Trousers hobe",
    "ছাড় আছে?"
@@ -306,6 +326,7 @@ const CASES = [
   "name": "no offer: অফার কি?",
   "offer": false,
   "green": false,
+  "full": false,
   "say": [
    "Trousers hobe",
    "অফার কি?"
@@ -319,6 +340,7 @@ const CASES = [
   "name": "offer: অফার কি?",
   "offer": true,
   "green": false,
+  "full": false,
   "say": [
    "Trousers hobe",
    "অফার কি?"
@@ -332,6 +354,7 @@ const CASES = [
   "name": "no offer: chhar nai?",
   "offer": false,
   "green": false,
+  "full": false,
   "say": [
    "Trousers hobe",
    "chhar nai?"
@@ -345,6 +368,7 @@ const CASES = [
   "name": "offer: chhar nai?",
   "offer": true,
   "green": false,
+  "full": false,
   "say": [
    "Trousers hobe",
    "chhar nai?"
@@ -358,6 +382,7 @@ const CASES = [
   "name": "Black L 2 is two pieces",
   "offer": true,
   "green": false,
+  "full": false,
   "say": [
    "Trousers hobe",
    "Black L 2"
@@ -371,6 +396,7 @@ const CASES = [
   "name": "two new items then change",
   "offer": true,
   "green": false,
+  "full": false,
   "say": [
    "Trousers hobe",
    "Black L 2",
@@ -388,6 +414,7 @@ const CASES = [
   "name": "two new items then add",
   "offer": true,
   "green": false,
+  "full": false,
   "say": [
    "Trousers hobe",
    "Black L 2 ta",
@@ -405,6 +432,7 @@ const CASES = [
   "name": "ar two items adds both",
   "offer": true,
   "green": false,
+  "full": false,
   "say": [
    "Trousers hobe",
    "Black L",
@@ -419,9 +447,70 @@ const CASES = [
   ]
  },
  {
+  "name": "order plus discount question",
+  "offer": true,
+  "green": false,
+  "full": false,
+  "say": [
+   "Trousers hobe",
+   "Grey M 25 pcs",
+   "Baki gula blck L diye den. Ar discount Hobe na !"
+  ],
+  "expect": [
+   "Assalamualaikum! জি, Trouser অর্ডার করতে পারবেন। দাম ১০৫০ টাকা। এখন একটি বিশেষ অফার চলছে: একই পণ্যের ২টি বা তার বেশি নিলে ডেলিভারি চার্জ ফ্রি এবং মোট দামে ৩০০ টাকা ছাড়। কোন কালারের কোন সাইজ কয়টি করে নিতে চান?\n\nস্টকে আছে:\nBlack - S, M, L, XL\nGrey - S, M, L, XL\nNavy - S, M, L, XL",
+   "দুঃখিত, Trouser Grey M সর্বোচ্চ ৫টি দিতে পারবো। ৫টি নেবেন, নাকি বাকিগুলো অন্য কালার বা সাইজে নিতে চান?",
+   "দুঃখিত, সর্বোচ্চ দিতে পারবো: Trouser Grey M ৫টি, Black L ১৫টি। এগুলোই নেবেন, নাকি বাকিগুলো অন্য কালার বা সাইজে নিতে চান?\nএখন একটি বিশেষ অফার চলছে: একই পণ্যের ২টি বা তার বেশি নিলে ডেলিভারি চার্জ ফ্রি এবং মোট দামে ৩০০ টাকা ছাড়।"
+  ]
+ },
+ {
+  "name": "same item that ran out",
+  "offer": true,
+  "green": false,
+  "full": false,
+  "say": [
+   "Trousers hobe",
+   "Black L 25 pcs",
+   "Baki gula blck L diye den"
+  ],
+  "expect": [
+   "Assalamualaikum! জি, Trouser অর্ডার করতে পারবেন। দাম ১০৫০ টাকা। এখন একটি বিশেষ অফার চলছে: একই পণ্যের ২টি বা তার বেশি নিলে ডেলিভারি চার্জ ফ্রি এবং মোট দামে ৩০০ টাকা ছাড়। কোন কালারের কোন সাইজ কয়টি করে নিতে চান?\n\nস্টকে আছে:\nBlack - S, M, L, XL\nGrey - S, M, L, XL\nNavy - S, M, L, XL",
+   "দুঃখিত, Trouser Black L সর্বোচ্চ ১৫টি দিতে পারবো। ১৫টি নেবেন, নাকি বাকিগুলো অন্য কালার বা সাইজে নিতে চান?",
+   "বাকি ১০টি কোন কালারের কোন সাইজ কয়টি করে নেবেন?"
+  ]
+ },
+ {
+  "name": "order plus delivery question",
+  "offer": true,
+  "green": false,
+  "full": false,
+  "say": [
+   "Trousers hobe",
+   "Grey L 1 ta den. delivery charge koto?"
+  ],
+  "expect": [
+   "Assalamualaikum! জি, Trouser অর্ডার করতে পারবেন। দাম ১০৫০ টাকা। এখন একটি বিশেষ অফার চলছে: একই পণ্যের ২টি বা তার বেশি নিলে ডেলিভারি চার্জ ফ্রি এবং মোট দামে ৩০০ টাকা ছাড়। কোন কালারের কোন সাইজ কয়টি করে নিতে চান?\n\nস্টকে আছে:\nBlack - S, M, L, XL\nGrey - S, M, L, XL\nNavy - S, M, L, XL",
+   "জি, আপনার অর্ডার: Trouser — Grey L ১টি। পণ্যের মোট দাম ১০৫০ টাকা। অর্ডার কনফার্ম করতে আপনার নাম, ফোন নম্বর ও সম্পূর্ণ ঠিকানা পাঠিয়ে দিন।\nডেলিভারি চার্জ ঢাকার ভিতরে ৬০ টাকা, বাইরে ১২০ টাকা।"
+  ]
+ },
+ {
+  "name": "discount asked with a discounted order",
+  "offer": true,
+  "green": false,
+  "full": false,
+  "say": [
+   "Trousers hobe",
+   "Black L 2 ta den, discount nai?"
+  ],
+  "expect": [
+   "Assalamualaikum! জি, Trouser অর্ডার করতে পারবেন। দাম ১০৫০ টাকা। এখন একটি বিশেষ অফার চলছে: একই পণ্যের ২টি বা তার বেশি নিলে ডেলিভারি চার্জ ফ্রি এবং মোট দামে ৩০০ টাকা ছাড়। কোন কালারের কোন সাইজ কয়টি করে নিতে চান?\n\nস্টকে আছে:\nBlack - S, M, L, XL\nGrey - S, M, L, XL\nNavy - S, M, L, XL",
+   "জি, আপনার অর্ডার: Trouser — Black L ২টি। সব মিলিয়ে ১৮০০ টাকা (ডেলিভারি ফ্রি)। অর্ডার কনফার্ম করতে আপনার নাম, ফোন নম্বর ও সম্পূর্ণ ঠিকানা পাঠিয়ে দিন।\nজি, ডিসকাউন্ট আছে। ৩০০ টাকা ছাড় ধরা হয়েছে।"
+  ]
+ },
+ {
   "name": "customer leaves",
   "offer": true,
   "green": false,
+  "full": false,
   "say": [
    "Trousers nebo",
    "Black L 50 pcs",
@@ -437,6 +526,7 @@ const CASES = [
   "name": "order details",
   "offer": true,
   "green": false,
+  "full": false,
   "say": [
    "Trousers hobe",
    "Grey L 1 ta",
@@ -447,12 +537,128 @@ const CASES = [
    "জি, আপনার অর্ডার: Trouser — Grey L ১টি। পণ্যের মোট দাম ১০৫০ টাকা। অর্ডার কনফার্ম করতে আপনার নাম, ফোন নম্বর ও সম্পূর্ণ ঠিকানা পাঠিয়ে দিন।",
    "জি, Trouser — Grey L ১টি। সব মিলিয়ে ১১১০ টাকা (ডেলিভারি চার্জ ৬০ টাকা সহ)। \nনাম: Rahim\nফোন: 01712345678\nঠিকানা: Dhamrai, Dhaka\n আমাদের টিম তথ্যগুলো যাচাই করে দ্রুত অর্ডার কনফার্ম করে আপনাকে জানাবে।"
   ]
+ },
+ {
+  "name": "mixed: ase + dam",
+  "offer": true,
+  "green": false,
+  "full": true,
+  "say": [
+   "Trousers ase? dam koto?"
+  ],
+  "expect": [
+   "Assalamualaikum! জি, Trouser অর্ডার করতে পারবেন। দাম ১০৫০ টাকা। এখন একটি বিশেষ অফার চলছে: একই পণ্যের ২টি বা তার বেশি নিলে ডেলিভারি চার্জ ফ্রি এবং মোট দামে ৩০০ টাকা ছাড়। কোন কালারের কোন সাইজ কয়টি করে নিতে চান?\n\nস্টকে আছে:\nBlack - S, M, L, XL\nGrey - S, M, L, XL\nNavy - S, M, L, XL"
+  ]
+ },
+ {
+  "name": "mixed: price + charge",
+  "offer": true,
+  "green": false,
+  "full": true,
+  "say": [
+   "Trousers er dam koto ar delivery charge koto?"
+  ],
+  "expect": [
+   "Assalamualaikum! Trouser-এর দাম ১০৫০ টাকা। ডেলিভারি চার্জ ঢাকার ভিতরে ৬০ টাকা, বাইরে ১২০ টাকা।"
+  ]
+ },
+ {
+  "name": "mixed: order + time",
+  "offer": true,
+  "green": false,
+  "full": true,
+  "say": [
+   "Trousers hobe",
+   "Grey L 2 ta nibo, koto din e pabo?"
+  ],
+  "expect": [
+   "Assalamualaikum! জি, Trouser অর্ডার করতে পারবেন। দাম ১০৫০ টাকা। এখন একটি বিশেষ অফার চলছে: একই পণ্যের ২টি বা তার বেশি নিলে ডেলিভারি চার্জ ফ্রি এবং মোট দামে ৩০০ টাকা ছাড়। কোন কালারের কোন সাইজ কয়টি করে নিতে চান?\n\nস্টকে আছে:\nBlack - S, M, L, XL\nGrey - S, M, L, XL\nNavy - S, M, L, XL",
+   "জি, আপনার অর্ডার: Trouser — Grey L ২টি। সব মিলিয়ে ১৮০০ টাকা (ডেলিভারি ফ্রি)। অর্ডার কনফার্ম করতে আপনার নাম, ফোন নম্বর ও সম্পূর্ণ ঠিকানা পাঠিয়ে দিন।\nডেলিভারি সাধারণত ২ থেকে ৪ দিনের মধ্যে পাবেন।"
+  ]
+ },
+ {
+  "name": "mixed: cod",
+  "offer": true,
+  "green": false,
+  "full": true,
+  "say": [
+   "Trousers hobe",
+   "Grey L 1 ta",
+   "Cash on delivery hobe?"
+  ],
+  "expect": [
+   "Assalamualaikum! জি, Trouser অর্ডার করতে পারবেন। দাম ১০৫০ টাকা। এখন একটি বিশেষ অফার চলছে: একই পণ্যের ২টি বা তার বেশি নিলে ডেলিভারি চার্জ ফ্রি এবং মোট দামে ৩০০ টাকা ছাড়। কোন কালারের কোন সাইজ কয়টি করে নিতে চান?\n\nস্টকে আছে:\nBlack - S, M, L, XL\nGrey - S, M, L, XL\nNavy - S, M, L, XL",
+   "জি, আপনার অর্ডার: Trouser — Grey L ১টি। পণ্যের মোট দাম ১০৫০ টাকা। ডেলিভারি: ঢাকা ৬০, ঢাকার বাইরে ১২০, ২ থেকে ৪ দিন। অর্ডার কনফার্ম করতে আপনার নাম, ফোন নম্বর ও সম্পূর্ণ ঠিকানা পাঠিয়ে দিন।",
+   "ক্যাশ অন ডেলিভারি (COD) আছে।"
+  ]
+ },
+ {
+  "name": "mixed: bkash + time",
+  "offer": true,
+  "green": false,
+  "full": true,
+  "say": [
+   "Trousers hobe",
+   "bkash e payment kora jabe? koto din lagbe?"
+  ],
+  "expect": [
+   "Assalamualaikum! জি, Trouser অর্ডার করতে পারবেন। দাম ১০৫০ টাকা। এখন একটি বিশেষ অফার চলছে: একই পণ্যের ২টি বা তার বেশি নিলে ডেলিভারি চার্জ ফ্রি এবং মোট দামে ৩০০ টাকা ছাড়। কোন কালারের কোন সাইজ কয়টি করে নিতে চান?\n\nস্টকে আছে:\nBlack - S, M, L, XL\nGrey - S, M, L, XL\nNavy - S, M, L, XL",
+   "বিকাশ: 01XXXXXXXXX। ডেলিভারি সাধারণত ২ থেকে ৪ দিনের মধ্যে পাবেন।"
+  ]
+ },
+ {
+  "name": "mixed: exchange",
+  "offer": true,
+  "green": false,
+  "full": true,
+  "say": [
+   "Trousers hobe",
+   "Grey L 2 ta den, exchange kora jabe?"
+  ],
+  "expect": [
+   "Assalamualaikum! জি, Trouser অর্ডার করতে পারবেন। দাম ১০৫০ টাকা। এখন একটি বিশেষ অফার চলছে: একই পণ্যের ২টি বা তার বেশি নিলে ডেলিভারি চার্জ ফ্রি এবং মোট দামে ৩০০ টাকা ছাড়। কোন কালারের কোন সাইজ কয়টি করে নিতে চান?\n\nস্টকে আছে:\nBlack - S, M, L, XL\nGrey - S, M, L, XL\nNavy - S, M, L, XL",
+   "জি, আপনার অর্ডার: Trouser — Grey L ২টি। সব মিলিয়ে ১৮০০ টাকা (ডেলিভারি ফ্রি)। অর্ডার কনফার্ম করতে আপনার নাম, ফোন নম্বর ও সম্পূর্ণ ঠিকানা পাঠিয়ে দিন।\nবাকি প্রশ্নটির উত্তর আমাদের টিম আপনাকে জানাবে।"
+  ]
+ },
+ {
+  "name": "mixed: Bangla order + time",
+  "offer": true,
+  "green": false,
+  "full": true,
+  "say": [
+   "Trousers hobe",
+   "কালো এল ২টা দিন, কবে পাবো?",
+   "বিকাশে পেমেন্ট করা যাবে?",
+   "নাম রহিম, ফোন ০১৭১২৩৪৫৬৭৮, ঠিকানা ধামরাই, ঢাকা"
+  ],
+  "expect": [
+   "Assalamualaikum! জি, Trouser অর্ডার করতে পারবেন। দাম ১০৫০ টাকা। এখন একটি বিশেষ অফার চলছে: একই পণ্যের ২টি বা তার বেশি নিলে ডেলিভারি চার্জ ফ্রি এবং মোট দামে ৩০০ টাকা ছাড়। কোন কালারের কোন সাইজ কয়টি করে নিতে চান?\n\nস্টকে আছে:\nBlack - S, M, L, XL\nGrey - S, M, L, XL\nNavy - S, M, L, XL",
+   "জি, আপনার অর্ডার: Trouser — Black L ২টি। সব মিলিয়ে ১৮০০ টাকা (ডেলিভারি ফ্রি)। অর্ডার কনফার্ম করতে আপনার নাম, ফোন নম্বর ও সম্পূর্ণ ঠিকানা পাঠিয়ে দিন।\nডেলিভারি সাধারণত ২ থেকে ৪ দিনের মধ্যে পাবেন।",
+   "বিকাশ: 01XXXXXXXXX।",
+   "জি, Trouser — Black L ২টি। সব মিলিয়ে ১৮০০ টাকা (ডেলিভারি ফ্রি)। পেমেন্ট: ক্যাশ অন ডেলিভারি, পণ্য হাতে পেয়ে টাকা দেবেন। \nনাম: রহিম\nফোন: 01712345678\nঠিকানা: ঠিকানা ধামরাই, ঢাকা\n আমাদের টিম তথ্যগুলো যাচাই করে দ্রুত অর্ডার কনফার্ম করে আপনাকে জানাবে।"
+  ]
+ },
+ {
+  "name": "mixed: total + time",
+  "offer": true,
+  "green": false,
+  "full": true,
+  "say": [
+   "Trousers hobe",
+   "Grey L 2 ta",
+   "total koto? kobe pabo?"
+  ],
+  "expect": [
+   "Assalamualaikum! জি, Trouser অর্ডার করতে পারবেন। দাম ১০৫০ টাকা। এখন একটি বিশেষ অফার চলছে: একই পণ্যের ২টি বা তার বেশি নিলে ডেলিভারি চার্জ ফ্রি এবং মোট দামে ৩০০ টাকা ছাড়। কোন কালারের কোন সাইজ কয়টি করে নিতে চান?\n\nস্টকে আছে:\nBlack - S, M, L, XL\nGrey - S, M, L, XL\nNavy - S, M, L, XL",
+   "জি, আপনার অর্ডার: Trouser — Grey L ২টি। সব মিলিয়ে ১৮০০ টাকা (ডেলিভারি ফ্রি)। অর্ডার কনফার্ম করতে আপনার নাম, ফোন নম্বর ও সম্পূর্ণ ঠিকানা পাঠিয়ে দিন।",
+   "সব মিলিয়ে ১৮০০ টাকা। ডেলিভারি সাধারণত ২ থেকে ৪ দিনের মধ্যে পাবেন।"
+  ]
  }
 ];
 const record = process.argv.includes('--record');
 let failed = 0;
 for (const c of CASES) {
-  chat = []; offer = !!c.offer; green = !!c.green;
+  chat = []; offer = !!c.offer; green = !!c.green; full = !!c.full;
   const got = [];
   for (const text of c.say) got.push(await turn(text));
   if (record) c.expect = got;

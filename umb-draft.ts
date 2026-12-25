@@ -1970,6 +1970,43 @@ return J({ error: 'could not read products or variants (' + String((pr.error ?? 
       }
     }
   }
+  // v10.34: a message = the order (or "is it there?") + side questions. The order is read alone; each question is answered from settings, without AI.
+  const TOPIC: [string, RegExp][] = [
+    ['disc', /dis+c?o?u?a?nt|discou?t|dis[ck]a?o?u?nt|ডিস্?কাউন্ট|ডিসকাউন্ড|ছাড়(?!া)|(?<![a-z])(?:of+e?a?r|off?ar)(?![a-z])|অফার/i],
+    ['charge', /(?:delivery|courier|ডেলিভারি)\s*(?:r\s*)?(?:charge|fee|চার্জ|koto(?!\s*din)|কত(?!\s*দিন)|free|ফ্রি)/i],
+    ['time', /koto\s*din|কত\s*দিন|(?<![a-z])(?:kobe|kokhon|when)(?![a-z])|কবে|কখন/i],
+    ['pay', /(?<![a-z])cod(?![a-z])|cash\s*on|ক্যাশ\s*অন|bkash|bikash|বিকাশ|nagad|নগদ/i],
+    ['fabric', /kapor|কাপড়|fabric|material|quality|কোয়ালিটি/i],
+    ['total', /(?<![a-z])total(?![a-z])|সব মিলিয়ে|মোট কত|sob miliye/i],
+    ['price', /(?<![a-z])(?:dam|daam|price)(?![a-z])|দাম/i],
+    ['exchange', /exchange|এক্সচেঞ্জ|size\s*na\s*(?:mill?e|hole|hoile)|সাইজ\s*না\s*(?:মিল|হল)/i],
+    ['refund', /return|refund|ফেরত|রিটার্ন/i],
+  ];
+  const PAID_W = /pathiy|pathais|pathaci|dilam|diyechi|diyesi|korechi|korsi|korlam|(?<![a-z])(?:done|paid|trx|txn)(?![a-z])|screenshot|পাঠিয়ে|পাঠালাম|পাঠাইছি|দিয়েছি|দিলাম|করেছি|করলাম/i;
+  const sideT = new Set<string>(); let sideOnly = false, sideRaw = '';
+  {
+    const rows = (va.data ?? []) as any[], cl = uniq(rows.map((v: any) => String(v[pickKey(rows, /colou?r/i, ['color', 'colour'])] ?? '').trim()).filter(Boolean));
+    const lastAsst = msgs.map((x) => x.role).lastIndexOf('assistant');
+    let others = false;
+    for (let i = 0; i < msgs.length; i++) {
+      if (msgs[i].role !== 'user') continue;
+      const parts = String(msgs[i].content).split(/(?<=[.!?।\n,;])|(?=\s(?:ar|and|আর)\s+(?:[^\s.!?]+\s+){0,2}?(?:dis|offer|delivery|koto|kobe|cash|bkash|ডিস|ছাড়|অফার|ডেলিভারি|কবে|কত|বিকাশ|ক্যাশ))|(?<=(?:nibo|nebo|den|diben|দিন|দেন|নিব|নিবো))(?=\s+(?:koto|kobe|cash|cod|bkash|delivery|discount|কবে|কত|বিকাশ|ডেলিভারি|ক্যাশ))/i);
+      const hit = (x: string) => TOPIC.filter(([, re]) => re.test(x)).map(([n]) => n);
+      const side = parts.filter((x) => hit(x).length && !/\d/.test(toEn(x)) && !coloursNamed(x, cl).length && !PAID_W.test(x) && !/beshi|besi|komiye|rakh|last price|বেশি|কমান|কম রাখ/i.test(x));
+      if (!side.length) { if (i > lastAsst) others = true; continue; }
+      const rest = parts.filter((x) => !side.includes(x)).join('').trim();
+      const restReal = rest.replace(/(?<![a-z])(?:vai|vaia|bhai|bhaiya|apu|sir|ok|okay|ji|accha|hello|hi|salam|assalamualaikum|confirm|ar)(?![a-z])|ভাই|আপু|জি|আচ্ছা|[\s.,!?।]+/gi, '');
+      if (i > lastAsst) { side.forEach((x) => hit(x).forEach((n) => sideT.add(n))); sideRaw += ' ' + side.join(' '); }
+      if (!restReal) continue; // only questions: the message stays as it is
+      if (!/\d|(?<![a-z])(nibo|nebo|den|diye|dao|din|ase|ache|hobe|chai|lagbe)(?![a-z])|দিন|দেন|দাও|নিব|নেব|আছে|হবে|চাই/i.test(toEn(rest))) { if (i > lastAsst) others = true; continue; }
+      msgs[i] = { ...msgs[i], content: rest };
+      if (i > lastAsst) others = true;
+    }
+    sideOnly = sideT.size > 0 && !others;
+  }
+  // Bangla size letters: "কালো এল ২টা" = Black L 2
+  for (let i = 0; i < msgs.length; i++) if (msgs[i].role === 'user')
+    msgs[i] = { ...msgs[i], content: String(msgs[i].content).replace(/(?<=(?:কালো|সাদা|নেভি|গ্রে|ব্ল্যাক|black|grey|navy)\s+)(এক্সএল|এক্সেল|এল|এম|এস)(?=$|[\s,।.!?0-9০-৯])/gi, (w) => ({ 'এক্সএল': 'XL', 'এক্সেল': 'XL', 'এল': 'L', 'এম': 'M', 'এস': 'S' } as Record<string, string>)[w]) };
   // null = not about the rest; number = ask what to take for that many; 'hold' = staff; otherwise the full order
   function restRead(offered: string, k: number): null | number | 'hold' | 'yes' | { ask: string[] } | { order: string; used: number } {
     const WORD = /(বাকি|(^|[^a-z])(baki|rest|remaining)([^a-z]|$))/i;
@@ -2029,7 +2066,8 @@ return J({ error: 'could not read products or variants (' + String((pr.error ?? 
     const lines: string[] = [];
     for (const x of parts) {
       const c = x.c[0] ?? have.c[0] ?? '', z = x.z[0] ?? have.z[0] ?? '', q = Number(x.n ?? (left > 0 ? left : 0));
-      if (!q || (c === (have.c[0] ?? '') && z === (have.z[0] ?? ''))) return 'hold';
+      if (c === (have.c[0] ?? '') && z === (have.z[0] ?? '')) return !asked1 && left > 0 ? left : 'hold'; // the same one that ran out: ask again
+      if (!q) return 'hold';
       if (!mine.some((v: any) => (!c || String(v[ck] ?? '').trim() === c) && (!z || String(v[zk] ?? '').trim() === z))) return 'hold';
       lines.push([c, z].filter(Boolean).join(' ') + ' ' + q + ' ta');
     }
@@ -2300,6 +2338,56 @@ const cBn = enNow ? false : custBn(lastUser) || msgs.filter((x) => x.role === 'u
             return want ? want + '! ' + tx : tx;
         };
         const sprod = sess?.product ? prods.find((p: any) => p.name === sess.product.name) : null;
+  if (sideT.size) {
+    const o: any = sprod ?? (prods.length === 1 ? prods[0] : null), has = o ? offerSet?.of(o) : null;
+    let pi: any = null;
+    if (sideT.has('pay')) { const q: any = await sb.from('umb_payment_info').select('*').eq('business_id', biz).maybeSingle(); pi = q.data; }
+    let exOn = false, exText = '';
+    if (sideT.has('exchange')) { // read on its own, so an older database without these columns changes nothing
+      const q: any = await sb.from('umb_settings').select('exchange_on,exchange_text').eq('business_id', biz).maybeSingle();
+      exOn = q.data?.exchange_on === true; exText = String(q.data?.exchange_text ?? '').trim() || 'জি, এক্সচেঞ্জ করা যাবে। 😊\n• পণ্য হাতে পাওয়ার ৩ দিনের মধ্যে জানাবেন।\n• পণ্যটি অব্যবহৃত ও ট্যাগসহ থাকতে হবে।\n• সাইজ বা কালার বদলাতে ডেলিভারি চার্জ আপনাকে দিতে হবে।\n• ভুল বা ত্রুটিপূর্ণ পণ্য গেলে চার্জ আমরা দেবো।\n• পছন্দের সাইজ বা কালার স্টকে থাকা সাপেক্ষে।';
+    }
+    const d = Number((st.data as any)?.delivery_dhaka ?? 60), x = Number((st.data as any)?.delivery_outside ?? 120);
+    const days = /(\d+)\s*(?:to|-|–|থেকে)\s*(\d+)\s*(?:working\s*)?(?:days?|দিন)/i.exec(toEn(String((st.data as any)?.delivery ?? '')));
+    // one answer per topic; null = we do not have it, so it is not guessed
+    const answer = (name: string, reply: string): string | null => {
+      if (name === 'time') return days ? L(`ডেলিভারি সাধারণত ${toBn(days[1])} থেকে ${toBn(days[2])} দিনের মধ্যে পাবেন।`, `Delivery usually takes ${days[1]} to ${days[2]} days.`) : null;
+      if (name === 'charge') return /ডেলিভারি(?: চার্জ)?[^।]*(?:ফ্রি|[০-৯\d]+)|delivery[^.]*(?:free|\d+)/i.test(reply) ? '' : L(`ডেলিভারি চার্জ ঢাকার ভিতরে ${toBn(d)} টাকা, বাইরে ${toBn(x)} টাকা।`, `Delivery charge is ${d} taka inside Dhaka and ${x} taka outside.`);
+      if (name === 'total') {
+        if (/সব মিলিয়ে|total|মোট দাম/i.test(reply)) return '';
+        const last = [...msgs].reverse().find((m) => m.role === 'assistant' && /সব মিলিয়ে|total/i.test(m.content))?.content ?? '';
+        const v = /(?:সব মিলিয়ে|total(?: is)?:?)\s*([0-9০-৯,]+)/i.exec(last)?.[1];
+        return v ? L(`সব মিলিয়ে ${v} টাকা।`, `Total ${v} taka.`) : null;
+      }
+      if (name === 'price') return /দাম|taka|টাকা|price/i.test(reply) ? '' : o && Number(o.price) ? L(`${o.name}-এর দাম ${toBn(Number(o.price))} টাকা।`, `${o.name} costs ${o.price} taka.`) : null;
+      if (name === 'pay') {
+        if (!pi) return null;
+        const acc = [/bkash|bikash|বিকাশ/i.test(sideRaw) && pi.bkash_number ? L('বিকাশ: ', 'bKash: ') + pi.bkash_number : '', /nagad|নগদ/i.test(sideRaw) && pi.nagad_number ? L('নগদ: ', 'Nagad: ') + pi.nagad_number : ''].filter(Boolean).join(', ');
+        const cod = /(?<![a-z])cod(?![a-z])|cash\s*on|ক্যাশ/i.test(sideRaw) ? (pi.cod_enabled === true ? L('ক্যাশ অন ডেলিভারি (COD) আছে।', 'Cash on Delivery is available.') : L('দুঃখিত, এখন ক্যাশ অন ডেলিভারি নেই।', 'Sorry, Cash on Delivery is not available right now.')) : '';
+        return [cod, acc ? acc + L('।', '.') : ''].filter(Boolean).join(' ') || null;
+      }
+      if (name === 'fabric') { const info = String(o?.description ?? '').trim(); return info.length > 8 && !/not yet|nothing|^n\/?a$/i.test(info) ? `${o.name}: ${info}` : null; }
+      if (name === 'disc') {
+        const line = toEn(reply).split(/[।.]/).find((v) => /আপনার অর্ডার:|your order:/i.test(v)) ?? '';
+        const pcs = [...line.replace(/(?:মোট|total)\s*\d+\s*(?:টি|pcs)/gi, '').matchAll(/(\d+)\s*(?:টি|pcs)/g)].reduce((n, v) => n + Number(v[1]), 0);
+        const paid = Number((/(?:সব মিলিয়ে|total(?: is)?:?)\s*([0-9,]+)/i.exec(toEn(reply))?.[1] ?? '').replace(/,/g, ''));
+        const got = o && pcs && paid && /ডেলিভারি(?: চার্জ)? ফ্রি|free delivery|delivery free/i.test(reply) ? Number(o.price) * pcs - paid : 0;
+        if (/টাকা ছাড়|taka off/i.test(reply)) return '';
+        if (got > 0) return L(`জি, ডিসকাউন্ট আছে। ${toBn(got)} টাকা ছাড় ধরা হয়েছে।`, `Yes, ${got} taka off is already included.`);
+        return /ছাড়|off\b|discount/i.test(reply) ? '' : has ? offerText(has, !cBn) : L('দুঃখিত, এই মুহূর্তে কোনো ডিসকাউন্ট অফার নেই।', 'Sorry, there is no discount offer right now.');
+      }
+      // v10.35: the exchange rule from Automation Center, only for a QUESTION; "I want to exchange" or a wrong item goes to the team
+      if (name === 'exchange') return exOn && !/chai|chacchi|korbo|korte\s|peyechi|paisi|peyesi|pathais|diyechen|disen|vul|bhul|nosto|চাই|করবো|করতে চ|পেয়েছি|পাইছি|পাঠিয়েছেন|দিয়েছেন|ভুল|নষ্ট/i.test(sideRaw) ? exText : null;
+      return null; // refunds and anything else: the team
+    };
+    // a question we cannot answer is never dropped silently: the reply ends by saying the team will tell
+    const all0 = (reply: string) => [...sideT].some((n) => answer(n, reply) === null) ? L('বাকি প্রশ্নটির উত্তর আমাদের টিম আপনাকে জানাবে।', 'Our team will answer your other question.') : '';
+    const all = (reply: string) => [...[...sideT].map((n) => answer(n, reply)), all0(reply)].filter(Boolean).join(' ');
+    // only questions, and every one of them answerable -> reply here; the order in the chat stays as it is
+    if (sideOnly && (sideT.size > 1 || sideT.has('time') || sideT.has('pay') || sideT.has('fabric') || sideT.has('total') || sideT.has('exchange')) && [...sideT].every((n) => answer(n, '') !== null))
+      return J({ text: addGreeting(all('')), language: cBn ? 'bn' : 'en', intent: 'general', needs_human: false, reason: null, model: 'rules', left: t.data, script_ok: true, fixes: ['topics'], session: sess });
+    if (!sideOnly) rq.side = all;
+  }
         // v9.0: the customer asked for a colour / size that is sold out: keep it quietly for the restock list (no AI call, nothing is sent). One open row per chat + product + colour + size.
         if (sess && sprod && sess.choice_status === 'out_of_stock' && b.conversation_id && !follow && !template && (sess.colour || sess.size)) {
         try {
@@ -4052,12 +4140,13 @@ fixes.push('details_known');
     }
 };
 Deno.serve(async (req: Request) => {
-const rq = { shadow: '' };
+const rq: any = { shadow: '', side: null };
 const res = await handleReq(req, rq);
-if (!rq.shadow) return res;
+if (!rq.shadow && !rq.side) return res;
 try {
 const j = await res.clone().json();
-if (j && typeof j === 'object' && !Array.isArray(j)) { j.fixes = [...(Array.isArray(j.fixes) ? j.fixes : []), rq.shadow]; return new Response(JSON.stringify(j), { status: res.status, headers: res.headers }); }
+if (j && typeof j === 'object' && !Array.isArray(j) && rq.side && j.text && !j.needs_human) { const more = rq.side(String(j.text)); if (more) j.text = j.text + '\n' + more; if (!rq.shadow) return new Response(JSON.stringify(j), { status: res.status, headers: res.headers }); }
+if (rq.shadow && j && typeof j === 'object' && !Array.isArray(j)) { j.fixes = [...(Array.isArray(j.fixes) ? j.fixes : []), rq.shadow]; return new Response(JSON.stringify(j), { status: res.status, headers: res.headers }); }
 } catch (_e) { /* keep the original reply */ }
 return res;
 });

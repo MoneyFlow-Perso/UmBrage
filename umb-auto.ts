@@ -1166,7 +1166,9 @@ const discQ = isDiscQ(text);
                                                     } catch { /* column not there yet: the default stays */ }
     // v3.15: quick answers. A message type that is not live but "free" is ticked: the brain is asked in code-only mode (no AI call at all) and its reply is sent only when the code can answer it.
     const freeMode = !live.includes(btype) && live.includes('free') && !live.includes('watch');
-    if (!live.includes(btype) && !live.includes('watch') && !freeMode) reason = reason + ' · brain not asked [' + btype + ', not live]';
+    // v3.24: "koto din lagbe / kobe pabo?" alone is a general question, not the tracking of an existing order
+const timeQ = btype === 'existing' && /koto\s*din|kobe|কবে|কত\s*দিন/i.test(text) && !/order|parcel|courier|amar|amr|আমার|অর্ডার|পার্সেল/i.test(text) && (text.trim().split(/\s+/).length <= 8 || /[0-9০-৯]+\s*(?:ta|টা|টি|pcs)/i.test(text));
+if (!live.includes(btype) && !live.includes('watch') && !freeMode && !timeQ) reason = reason + ' · brain not asked [' + btype + ', not live]';
         else try {
                                                               const rb = await fetch(Deno.env.get('SUPABASE_URL')! + '/functions/v1/umb-draft', { method: 'POST', headers: { Authorization: 'Bearer ' + Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, 'Content-Type': 'application/json' }, body: JSON.stringify(freeMode ? { conversation_id: c.id, code_only: true } : { conversation_id: c.id }), signal: AbortSignal.timeout(30000) });
                                                                     const bj: any = await rb.json().catch(() => ({}));
@@ -1176,9 +1178,9 @@ const discQ = isDiscQ(text);
                                                                                                 const payFx = bfx.find((x) => x === 'payinfo' || x === 'payask' || x === 'payproof');
                                                                                                         const btxt = String(bj.text ?? '').trim();
                                                                                                                 const res = String(bj.result ?? '?');
-const isLive = live.includes(btype) || freeMode;
+const isLive = live.includes(btype) || freeMode || (timeQ && (bfx.includes('topics') || /[0-9০-৯]+\s*(?:ta|টা|টি|pcs)/i.test(text)));
                                                                                                                                 // a payment reply must come from the payment code; a price reply must carry the price (or be a question to the customer)
-                                                                                                                                        const typeOk = discQ ? true : btype === 'pay' ? (res === 'OK' && !!payFx) : btype === 'price' ? (res === 'CLARIFY' || /[0-9\u09E6-\u09EF]{3}/.test(btxt)) : true;
+                                                                                                                                        const typeOk = discQ || bfx.includes('topics') ? true : btype === 'pay' ? (res === 'OK' && !!payFx) : btype === 'price' ? (res === 'CLARIFY' || /[0-9\u09E6-\u09EF]{3}/.test(btxt)) : true;
                                                                                                                                                 if (isLive && btxt && (res === 'OK' || res === 'CLARIFY') && typeOk) {
                                                                                                                                                           decision = 'send'; outParts = [{ kind: 'text', text: btxt }]; replyId = null; lg = /[\u0980-\u09FF]/.test(btxt) ? 'bn' : 'en';
                                                                                                                                                                     flagAfter = bj.needs_human === true; flagCode = String(bj.reason ?? 'other'); orderDraft = bj.order_draft && typeof bj.order_draft === 'object' ? bj.order_draft : null;
