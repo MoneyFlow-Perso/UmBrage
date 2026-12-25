@@ -1849,6 +1849,7 @@ function cartMoney(items: { p: any; pieces: number; lines?: any[] }[], offerSet:
     return { gross, pieces, free, disc };
 }
 const handleReq = async (req: Request, rq: { shadow: string }) => {
+  BRAIN = null; // v10.36: never carry the previous chat's state into this one
     if (req.method === 'OPTIONS')
         return new Response('ok', { headers: cors });
     try {
@@ -2302,7 +2303,7 @@ const cBn = enNow ? false : custBn(lastUser) || msgs.filter((x) => x.role === 'u
                                               if (typeof b.only_kind === 'string') {
                                                   const keep = lns.filter((_x, i) => kinds[i] === b.only_kind);
                                                       if (keep.length) { msgs[msgs.length - 1].content = keep.join('\n'); fresh = keep.join('\n'); }
-                                                        } else if (set.length >= 2) {
+                                                        } else if (set.length >= 2 && !sideT.size) {
                                                             try {
                                                                   const url = Deno.env.get('SUPABASE_URL')! + '/functions/v1/umb-draft';
                                                                         const outs: any[] = await Promise.all(set.map(async (k) => {
@@ -2384,8 +2385,8 @@ const cBn = enNow ? false : custBn(lastUser) || msgs.filter((x) => x.role === 'u
     const all0 = (reply: string) => [...sideT].some((n) => answer(n, reply) === null) ? L('বাকি প্রশ্নটির উত্তর আমাদের টিম আপনাকে জানাবে।', 'Our team will answer your other question.') : '';
     const all = (reply: string) => [...[...sideT].map((n) => answer(n, reply)), all0(reply)].filter(Boolean).join(' ');
     // only questions, and every one of them answerable -> reply here; the order in the chat stays as it is
-    if (sideOnly && (sideT.size > 1 || sideT.has('time') || sideT.has('pay') || sideT.has('fabric') || sideT.has('total') || sideT.has('exchange')) && [...sideT].every((n) => answer(n, '') !== null))
-      return J({ text: addGreeting(all('')), language: cBn ? 'bn' : 'en', intent: 'general', needs_human: false, reason: null, model: 'rules', left: t.data, script_ok: true, fixes: ['topics'], session: sess });
+    if (sideOnly && (sideT.size > 1 || sideT.has('time') || sideT.has('pay') || sideT.has('fabric') || sideT.has('total') || sideT.has('exchange')) && [...sideT].some((n) => answer(n, '') !== null))
+      return J({ text: addGreeting(all('')), language: cBn ? 'bn' : 'en', intent: 'general', needs_human: false, reason: null, model: 'rules', left: t.data, script_ok: true, fixes: ['topics'], result: 'OK', session: sess });
     if (!sideOnly) rq.side = all;
   }
         // v9.0: the customer asked for a colour / size that is sold out: keep it quietly for the restock list (no AI call, nothing is sent). One open row per chat + product + colour + size.
@@ -2542,9 +2543,9 @@ if (prodAsk && !mediaOnly && !follow && !template) {
       return J({ text: addGreeting((have + bad + ask).trim()), language: cBn ? 'bn' : 'en', intent: 'order', needs_human: false, reason: null, model: 'rules', left: t.data, script_ok: true, fixes: ['code_more', 'details_ask'], session: sess });
     }
   }
-  if (changeQ) return J({ text: addGreeting(L(`আগের অর্ডার বদলে ${changeQ} নেবেন, নাকি সাথে যোগ করবো? "বদলে" অথবা "যোগ" লিখুন।`, `Change the order to ${changeQ}, or add them? Please reply "change" or "add".`)), language: cBn ? 'bn' : 'en', intent: 'order', needs_human: false, reason: null, model: 'rules', left: t.data, script_ok: true, fixes: ['change_q'], session: sess });
-  if (restSpell) return J({ text: addGreeting(L(SP_QBN(restSpell), SP_QEN(restSpell))), language: cBn ? 'bn' : 'en', intent: 'order', needs_human: false, reason: null, model: 'rules', left: t.data, script_ok: true, fixes: ['rest_spell_q'], session: sess });
-  if (restAsk) return J({ text: addGreeting(L(`বাকি ${toBn(String(restAsk))}টি কোন কালারের কোন সাইজ কয়টি করে নেবেন?`, `Which colour and size, and how many of each, for the other ${restAsk} pcs?`)), language: cBn ? 'bn' : 'en', intent: 'order', needs_human: false, reason: null, model: 'rules', left: t.data, script_ok: true, fixes: ['rest_q'], session: sess });
+  if (changeQ) return J({ text: addGreeting(L(`আগের অর্ডার বদলে ${changeQ} নেবেন, নাকি সাথে যোগ করবো? "বদলে" অথবা "যোগ" লিখুন।`, `Change the order to ${changeQ}, or add them? Please reply "change" or "add".`)), language: cBn ? 'bn' : 'en', intent: 'order', needs_human: false, reason: null, model: 'rules', left: t.data, script_ok: true, fixes: ['change_q'], result: 'CLARIFY', session: sess });
+  if (restSpell) return J({ text: addGreeting(L(SP_QBN(restSpell), SP_QEN(restSpell))), language: cBn ? 'bn' : 'en', intent: 'order', needs_human: false, reason: null, model: 'rules', left: t.data, script_ok: true, fixes: ['rest_spell_q'], result: 'CLARIFY', session: sess });
+  if (restAsk) return J({ text: addGreeting(L(`বাকি ${toBn(String(restAsk))}টি কোন কালারের কোন সাইজ কয়টি করে নেবেন?`, `Which colour and size, and how many of each, for the other ${restAsk} pcs?`)), language: cBn ? 'bn' : 'en', intent: 'order', needs_human: false, reason: null, model: 'rules', left: t.data, script_ok: true, fixes: ['rest_q'], result: 'CLARIFY', session: sess });
   if ((confused || restHold) && BRAIN) return J({ text: '', language: cBn ? 'bn' : 'en', intent: 'general', needs_human: true, reason: 'unknown_detail', model: 'rules', left: t.data, script_ok: true, fixes: ['pre:confused'], session: sess });
 // v10.13 SPELL: one question when a word is not clear (code only, no AI call)
 if (spellAsk && !mediaOnly && !follow && !template) {
@@ -2957,7 +2958,7 @@ if (!changed && /\b(shudh?u|shudho|sudh?[uo]|only)\b|শুধু/i.test(m)) ret
                                                                                                                                         }
   // v10.31: "no" to "add one more?" keeps the order - it is not the customer leaving
   if (/আরেকটি যোগ করবো\?|Shall I add one more\?/.test(prevA[prevA.length - 1] ?? '') && /^\s*(?:(?:ji\s+)?(?:na+|no|nah|lagbe na|na thak|দরকার নেই|লাগবে না|না))(?:\s+(?:lagbe na|thak|vai|bhai|লাগবে না|থাক))?[.!।\s]*$/i.test(fresh))
-    return J({ text: L('ঠিক আছে। অর্ডার কনফার্ম করতে আপনার নাম, ফোন নম্বর ও সম্পূর্ণ ঠিকানা পাঠিয়ে দিন।', 'No problem. To confirm the order, please send your name, phone number and full address.'), language: cBn ? 'bn' : 'en', intent: 'order', needs_human: false, reason: null, model: 'rules', left: t.data, script_ok: true, fixes: ['add_no'], session: sess });
+    return J({ text: L('ঠিক আছে। অর্ডার কনফার্ম করতে আপনার নাম, ফোন নম্বর ও সম্পূর্ণ ঠিকানা পাঠিয়ে দিন।', 'No problem. To confirm the order, please send your name, phone number and full address.'), language: cBn ? 'bn' : 'en', intent: 'order', needs_human: false, reason: null, model: 'rules', left: t.data, script_ok: true, fixes: ['add_no'], result: 'OK', session: sess });
             // 1) Customer is leaving: warm exit, products at or under the last amount he wrote, worked out here in code.
             const leaving = unLeaves(fresh); // v8.9: one shared check (buying words next to "na" are not a goodbye)
             if (leaving) {
@@ -2981,7 +2982,7 @@ if (!changed && /\b(shudh?u|shudho|sudh?[uo]|only)\b|শুধু/i.test(m)) ret
                 pushes++;
             // v10.31: "yes" to our "add one more?" -> ask which one
   if (/আরেকটি যোগ করবো\?|Shall I add one more\?/.test(prevA[prevA.length - 1] ?? '') && unReply(fresh) === 'yes')
-    return J({ text: L('কোন কালারের কোন সাইজটি যোগ করবো?', 'Which colour and size shall I add?'), language: cBn ? 'bn' : 'en', intent: 'order', needs_human: false, reason: null, model: 'rules', left: t.data, script_ok: true, fixes: ['add_q'], session: sess });
+    return J({ text: L('কোন কালারের কোন সাইজটি যোগ করবো?', 'Which colour and size shall I add?'), language: cBn ? 'bn' : 'en', intent: 'order', needs_human: false, reason: null, model: 'rules', left: t.data, script_ok: true, fixes: ['add_q'], result: 'CLARIFY', session: sess });
   const OBJ = /beshi|besi|bisi|onek dam|dam (ta )?(ekto|onek|kom)|kom(e|ai|ao|aben|ben|bo|ano)\b|komiye|rakh(en|un)|last price|discount|bargain|ছাড়|বেশি|কমান|কমাতে|ডিসকাউন্ট|দাম কম/i;
             const counter = numsIn(stripAddr(fresh)).some((n) => n >= 200 && n <= 20000 && !priceSet.has(n));
   // v10.31: "is there a discount?" in its many wordings - answered from the offer settings and the order we last wrote, never by the AI
@@ -3010,7 +3011,7 @@ if (!changed && /\b(shudh?u|shudho|sudh?[uo]|only)\b|শুধু/i.test(m)) ret
       else if (sum) out = L(`এই অর্ডারে এখনো ছাড় যোগ হয়নি। ${ot} আরেকটি যোগ করবো?`, `No discount on this order yet. ${ot} Shall I add one more?`);
       else out = ot + ' ' + L('কোন কালারের কোন সাইজ কয়টি করে নিতে চান?', 'Which colour and size, and how many of each, would you like?');
     }
-    return J({ text: addGreeting(out), language: cBn ? 'bn' : 'en', intent: 'discount', needs_human: false, reason: null, model: 'rules', left: t.data, script_ok: true, fixes: ['offer_q'], session: sess });
+    return J({ text: addGreeting(out), language: cBn ? 'bn' : 'en', intent: 'discount', needs_human: false, reason: null, model: 'rules', left: t.data, script_ok: true, fixes: ['offer_q'], result: 'OK', session: sess });
   }
             if (pushes >= 2 && (OBJ.test(fresh) || counter)) {
                 const HO = [

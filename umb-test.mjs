@@ -11,7 +11,7 @@ const shop = () => {
   for (const c of green ? ['Black', 'Grey', 'Navy', 'Green'] : ['Black', 'Grey', 'Navy']) for (const z of ['S', 'M', 'L', 'XL'])
     v.push({ business_id: 'b', product_id: 1, variant_id: c + z, color: c, size: z, in_stock: true, left_qty: c === 'Black' && z === 'L' ? 15 : c === 'Grey' && z === 'M' ? 5 : 100 });
   return { umb_ai_products: [{ business_id: 'b', product_id: 1, name: 'Trouser', price: 1050, in_stock: true }], umb_ai_variants: v,
-    umb_settings: { show_sizes: true, show_stock: false, delivery_dhaka: 60, delivery_outside: 120, delivery: full ? 'Dhaka 60, outside Dhaka 120, 2 to 4 days' : '' },
+    umb_settings: { exchange_on: full, show_sizes: true, show_stock: false, delivery_dhaka: 60, delivery_outside: 120, delivery: full ? 'Dhaka 60, outside Dhaka 120, 2 to 4 days' : '' },
     umb_payment_info: full ? { cod_enabled: true, bkash_number: '01XXXXXXXXX', bkash_kind: 'personal', advance_required: false } : null,
     umb_compromise: offer ? { enabled: true, product_scope: 'all', bundle_scope: 'same', free_delivery_pieces: 2, bundle_pieces: 2, bundle_discount: 300 } : null,
     umb_product_compromise: [], umb_messages: [...chat].reverse(), umb_conversations: { business_id: 'b', last_inbound_at: new Date().toISOString() } };
@@ -35,6 +35,7 @@ const turn = async (text) => {
   const res = await handler(new Request('http://x', { method: 'POST', headers: { Authorization: 'Bearer k' }, body: JSON.stringify({ conversation_id: 'c' }) }));
   const j = await res.json();
   add('out', j.text ?? '');
+  if (j.text && !j.result) return 'NOT SENDABLE (no result): ' + j.text;
   return j.text ?? 'ERROR: ' + (j.error ?? 'empty');
 };
 const CASES = [
@@ -617,7 +618,7 @@ const CASES = [
   ],
   "expect": [
    "Assalamualaikum! জি, Trouser অর্ডার করতে পারবেন। দাম ১০৫০ টাকা। এখন একটি বিশেষ অফার চলছে: একই পণ্যের ২টি বা তার বেশি নিলে ডেলিভারি চার্জ ফ্রি এবং মোট দামে ৩০০ টাকা ছাড়। কোন কালারের কোন সাইজ কয়টি করে নিতে চান?\n\nস্টকে আছে:\nBlack - S, M, L, XL\nGrey - S, M, L, XL\nNavy - S, M, L, XL",
-   "জি, আপনার অর্ডার: Trouser — Grey L ২টি। সব মিলিয়ে ১৮০০ টাকা (ডেলিভারি ফ্রি)। অর্ডার কনফার্ম করতে আপনার নাম, ফোন নম্বর ও সম্পূর্ণ ঠিকানা পাঠিয়ে দিন।\nবাকি প্রশ্নটির উত্তর আমাদের টিম আপনাকে জানাবে।"
+   "জি, আপনার অর্ডার: Trouser — Grey L ২টি। সব মিলিয়ে ১৮০০ টাকা (ডেলিভারি ফ্রি)। অর্ডার কনফার্ম করতে আপনার নাম, ফোন নম্বর ও সম্পূর্ণ ঠিকানা পাঠিয়ে দিন।\nজি, এক্সচেঞ্জ করা যাবে। 😊\n• পণ্য হাতে পাওয়ার ৩ দিনের মধ্যে জানাবেন।\n• পণ্যটি অব্যবহৃত ও ট্যাগসহ থাকতে হবে।\n• সাইজ বা কালার বদলাতে ডেলিভারি চার্জ আপনাকে দিতে হবে।\n• ভুল বা ত্রুটিপূর্ণ পণ্য গেলে চার্জ আমরা দেবো।\n• পছন্দের সাইজ বা কালার স্টকে থাকা সাপেক্ষে।"
   ]
  },
  {
@@ -652,6 +653,76 @@ const CASES = [
    "Assalamualaikum! জি, Trouser অর্ডার করতে পারবেন। দাম ১০৫০ টাকা। এখন একটি বিশেষ অফার চলছে: একই পণ্যের ২টি বা তার বেশি নিলে ডেলিভারি চার্জ ফ্রি এবং মোট দামে ৩০০ টাকা ছাড়। কোন কালারের কোন সাইজ কয়টি করে নিতে চান?\n\nস্টকে আছে:\nBlack - S, M, L, XL\nGrey - S, M, L, XL\nNavy - S, M, L, XL",
    "জি, আপনার অর্ডার: Trouser — Grey L ২টি। সব মিলিয়ে ১৮০০ টাকা (ডেলিভারি ফ্রি)। অর্ডার কনফার্ম করতে আপনার নাম, ফোন নম্বর ও সম্পূর্ণ ঠিকানা পাঠিয়ে দিন।",
    "সব মিলিয়ে ১৮০০ টাকা। ডেলিভারি সাধারণত ২ থেকে ৪ দিনের মধ্যে পাবেন।"
+  ]
+ },
+ {
+  "name": "exchange question ON",
+  "offer": true,
+  "green": false,
+  "full": true,
+  "say": [
+   "Trousers hobe",
+   "exchange kora jabe?"
+  ],
+  "expect": [
+   "Assalamualaikum! জি, Trouser অর্ডার করতে পারবেন। দাম ১০৫০ টাকা। এখন একটি বিশেষ অফার চলছে: একই পণ্যের ২টি বা তার বেশি নিলে ডেলিভারি চার্জ ফ্রি এবং মোট দামে ৩০০ টাকা ছাড়। কোন কালারের কোন সাইজ কয়টি করে নিতে চান?\n\nস্টকে আছে:\nBlack - S, M, L, XL\nGrey - S, M, L, XL\nNavy - S, M, L, XL",
+   "জি, এক্সচেঞ্জ করা যাবে। 😊\n• পণ্য হাতে পাওয়ার ৩ দিনের মধ্যে জানাবেন।\n• পণ্যটি অব্যবহৃত ও ট্যাগসহ থাকতে হবে।\n• সাইজ বা কালার বদলাতে ডেলিভারি চার্জ আপনাকে দিতে হবে।\n• ভুল বা ত্রুটিপূর্ণ পণ্য গেলে চার্জ আমরা দেবো।\n• পছন্দের সাইজ বা কালার স্টকে থাকা সাপেক্ষে।"
+  ]
+ },
+ {
+  "name": "order plus exchange ON",
+  "offer": true,
+  "green": false,
+  "full": true,
+  "say": [
+   "Trousers hobe",
+   "Grey L 2 ta den, exchange kora jabe?"
+  ],
+  "expect": [
+   "Assalamualaikum! জি, Trouser অর্ডার করতে পারবেন। দাম ১০৫০ টাকা। এখন একটি বিশেষ অফার চলছে: একই পণ্যের ২টি বা তার বেশি নিলে ডেলিভারি চার্জ ফ্রি এবং মোট দামে ৩০০ টাকা ছাড়। কোন কালারের কোন সাইজ কয়টি করে নিতে চান?\n\nস্টকে আছে:\nBlack - S, M, L, XL\nGrey - S, M, L, XL\nNavy - S, M, L, XL",
+   "জি, আপনার অর্ডার: Trouser — Grey L ২টি। সব মিলিয়ে ১৮০০ টাকা (ডেলিভারি ফ্রি)। অর্ডার কনফার্ম করতে আপনার নাম, ফোন নম্বর ও সম্পূর্ণ ঠিকানা পাঠিয়ে দিন।\nজি, এক্সচেঞ্জ করা যাবে। 😊\n• পণ্য হাতে পাওয়ার ৩ দিনের মধ্যে জানাবেন।\n• পণ্যটি অব্যবহৃত ও ট্যাগসহ থাকতে হবে।\n• সাইজ বা কালার বদলাতে ডেলিভারি চার্জ আপনাকে দিতে হবে।\n• ভুল বা ত্রুটিপূর্ণ পণ্য গেলে চার্জ আমরা দেবো।\n• পছন্দের সাইজ বা কালার স্টকে থাকা সাপেক্ষে।"
+  ]
+ },
+ {
+  "name": "exchange question OFF",
+  "offer": true,
+  "green": false,
+  "full": false,
+  "say": [
+   "Trousers hobe",
+   "exchange kora jabe?"
+  ],
+  "expect": [
+   "Assalamualaikum! জি, Trouser অর্ডার করতে পারবেন। দাম ১০৫০ টাকা। এখন একটি বিশেষ অফার চলছে: একই পণ্যের ২টি বা তার বেশি নিলে ডেলিভারি চার্জ ফ্রি এবং মোট দামে ৩০০ টাকা ছাড়। কোন কালারের কোন সাইজ কয়টি করে নিতে চান?\n\nস্টকে আছে:\nBlack - S, M, L, XL\nGrey - S, M, L, XL\nNavy - S, M, L, XL",
+   "আপনার বার্তার জন্য ধন্যবাদ। বিষয়টি দেখে আমরা শীঘ্রই আপনাকে জানাবো।"
+  ]
+ },
+ {
+  "name": "wants to exchange goes to team",
+  "offer": true,
+  "green": false,
+  "full": true,
+  "say": [
+   "Trousers hobe",
+   "exchange korte chai, size hoy nai"
+  ],
+  "expect": [
+   "Assalamualaikum! জি, Trouser অর্ডার করতে পারবেন। দাম ১০৫০ টাকা। এখন একটি বিশেষ অফার চলছে: একই পণ্যের ২টি বা তার বেশি নিলে ডেলিভারি চার্জ ফ্রি এবং মোট দামে ৩০০ টাকা ছাড়। কোন কালারের কোন সাইজ কয়টি করে নিতে চান?\n\nস্টকে আছে:\nBlack - S, M, L, XL\nGrey - S, M, L, XL\nNavy - S, M, L, XL",
+   "আপনার বার্তার জন্য ধন্যবাদ। বিষয়টি দেখে আমরা শীঘ্রই আপনাকে জানাবো।"
+  ]
+ },
+ {
+  "name": "two questions on two lines",
+  "offer": true,
+  "green": false,
+  "full": true,
+  "say": [
+   "Trousers ase?",
+   "Bkash Payment kora jabe !\nDelivery koto dine lagbe ?"
+  ],
+  "expect": [
+   "Assalamualaikum! জি, Trouser অর্ডার করতে পারবেন। দাম ১০৫০ টাকা। এখন একটি বিশেষ অফার চলছে: একই পণ্যের ২টি বা তার বেশি নিলে ডেলিভারি চার্জ ফ্রি এবং মোট দামে ৩০০ টাকা ছাড়। কোন কালারের কোন সাইজ কয়টি করে নিতে চান?\n\nস্টকে আছে:\nBlack - S, M, L, XL\nGrey - S, M, L, XL\nNavy - S, M, L, XL",
+   "বিকাশ: 01XXXXXXXXX। ডেলিভারি সাধারণত ২ থেকে ৪ দিনের মধ্যে পাবেন।"
   ]
  }
 ];
