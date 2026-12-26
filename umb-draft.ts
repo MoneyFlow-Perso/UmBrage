@@ -120,7 +120,7 @@ function closedAt(msgs: { role: string; content: string }[]): number {
 const NOT_ADDR = /[?？]|\b(koto|deliver\w*|charge|inside|outside|thaki|baire|vitore|bhitore?)\b|কত|ডেলিভারি|চার্জ|থাকি|বাইরে|ভিতরে/i;
 // a short place such as "Dhamrai, Dhaka" is a full enough address; a district name alone is not
 const shortAddr = (u: string) => !NOT_ADDR.test(u) && tokensOf(u).filter((w) => !/^\d+$/.test(w)).length >= 2 && tokensOf(u).length <= 8 && !!areaOf([{ role: 'user', content: u }]);
-const NOT_NAME = /(^|\s)(ok|okay|ji|jee|yes|no|na|nai|hmm+|thanks?|thank you|dhonnobad|order|confirm|nibo|nebo|lagbe|den|din|dao|diben|pathan|pathaben|koto|dam|price|ase|ache|vai|bhai|apu|sir|hello|hi|salam|assalamualaikum|delivery|cash|bkash|nagad|cancel|change|size|colou?r|ar|aro|same|ager|age|pore|kobe|kokhon)(\s|$)|ধন্যবাদ|অর্ডার|কনফার্ম|নিব|নেব|দিন|দেন|কত|আছে|ঠিক|আচ্ছা|জি|হ্যাঁ|লাগবে|পাঠান|ভাই|আপু|আগের|একই/i;
+const NOT_NAME = /(^|\s)(না|নাহ|nah|ok|okay|ji|jee|yes|no|na|nai|hmm+|thanks?|thank you|dhonnobad|order|confirm|nibo|nebo|lagbe|den|din|dao|diben|pathan|pathaben|koto|dam|price|ase|ache|vai|bhai|apu|sir|hello|hi|salam|assalamualaikum|delivery|cash|bkash|nagad|cancel|change|size|colou?r|ar|aro|same|ager|age|pore|kobe|kokhon)(\s|$)|ধন্যবাদ|অর্ডার|কনফার্ম|নিব|নেব|দিন|দেন|কত|আছে|ঠিক|আচ্ছা|জি|হ্যাঁ|লাগবে|পাঠান|ভাই|আপু|আগের|একই/i;
 function nameIn(msgs: { role: string; content: string }[], prods: any[]): string {
   let found = '', asked = false;
   for (const m of msgs) {
@@ -361,7 +361,7 @@ const PROD_GROUPS: string[][] = [
     ['hoodie', 'hoodies', 'hudi', 'hudie', 'hoody', 'hoodi', 'hodi', 'hoddie'],
     ['jacket', 'jackets', 'jaket', 'jakat', 'jackat', 'jeket'],
     ['shirt', 'shirts', 'sart', 'sarts', 'shart', 'sirt'],
-    ['tshirt', 't-shirt', 'tshirts', 't-shirts', 'tee shirt', 'teeshirt', 'tisert', 'tishirt', 'tishart'],
+    ['tshirt', 't-shirt', 'tshirts', 't-shirts', 't shirt', 't shirts', 'tee shirt', 'teeshirt', 'tisert', 'tishirt', 'tishart'],
     ['panjabi', 'punjabi', 'ponjabi', 'panjabee', 'punjabee', 'panjabis'],
     ['sweater', 'sweaters', 'swetar', 'sweter', 'swater'],
     ['jogger', 'joggers', 'joger', 'jogers'],
@@ -1959,6 +1959,9 @@ return J({ error: 'could not read products or variants (' + String((pr.error ?? 
         const priceSet = new Set<number>(prods.map((p: any) => Number(p.price)).filter((n: number) => n > 0));
   // v10.24: every spelling of "ase" (is there?) is read as "ase", so the fixed availability layout answers it
   for (const x of msgs) if (x.role === 'user') x.content = String(x.content).replace(/(^|[^A-Za-z])(?:asa|ace|asse|asey|asay|aase|aace|achey|achhe|acche|asce|aache)(?![A-Za-z])(?!\s*(?:kor|rakh))/gi, '$1ase').replace(/আচে/g, 'আছে');
+// v10.44: "give me 2 White M" / "I want two Navy L" - a count before a colour, after an asking word, is pieces
+const QTY_ASK = new RegExp('\\b(give me|send me|send|want|need|take|order)\\s+([1-9]|one|two|three|four|five)\\s+(?=(?:' + Object.keys(COLOR_ALIAS).join('|') + ')\\b)', 'gi');
+for (const x of msgs) if (x.role === 'user') x.content = String(x.content).replace(QTY_ASK, (_m: string, a: string, n: string) => a + ' ' + (['one', 'two', 'three', 'four', 'five'].indexOf(n.toLowerCase()) + 1 || n) + ' pcs ');
   // v10.26: cut the chat at the last finished order when the customer has moved on to a new product
   // v10.42: taken before any wording is rewritten below
 const CHAT_LANG = custLang(msgs.filter((x) => x.role === 'user').map((x) => String(x.content)));

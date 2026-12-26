@@ -398,6 +398,35 @@ var get=function(id){return convs.filter(function(c){return c.id===id})[0]};
 function emit(t,p){(L[t]||[]).forEach(function(f){try{f(p)}catch(e){}});try{if(parent!==window)parent.postMessage({source:"umbrage",type:t,payload:p},"*")}catch(e){}}
 function prods(){if(sb)return realProds();return KB.products.split("\n").map(function(l){return l.split("|").map(function(s){return s.trim()})}).filter(function(a){return a[0]}).map(function(a){return{n:a[0],p:a[1]||"",s:parseInt(a[2]||"0",10)||0,z:a[3]||""}})}
 
+/* one language rule for page messages: the customer's last clear message; taka signs ignored; Banglish -> Bangla */
+function chatLang(a){
+ var BL=/\b(ami|amar|amr|apni|apnar|apnader|ki|koto|koy|dam|taka|ache|ase|asa|achhe|nai|nei|hobe|hbe|lagbe|nibo|nebo|nite|den|dao|diben|dibo|dibe|pabo|paben|kobe|kokhon|kothay|koren|korun|korbo|korben|kore|korte|chai|bhai|vai|apu|jonno|kemon|kivabe|kibhabe|janan|bolen|pathan|pathaben|kinbo|ji|jee|thik|accha|acha|dhonnobad|ekta|duita|kom|bolte|hoyeche|hoise)\b/i,
+ EN=/\b(the|is|are|am|what|how|when|where|which|why|who|please|pls|plz|want|need|can|could|would|do|does|have|has|my|your|i|we|you|this|that|much|many|price|available|hello|change|cancel)\b/i;
+ for(var i=a.length-1;i>=0;i--){var t=String(a[i]||'').replace(/[\u09F2\u09F3]/g,' ');
+  if(/[\u0980-\u09FF]/.test(t)||BL.test(t))return'bn';
+  if(EN.test(t))return'en'}
+ return'bn'}
+function convLang(id){var c=get(id);return chatLang(c?c.msgs.filter(function(m){return m.r==='c'}).map(function(m){return m.t}):[])}
+/* Bangla version of the backup draft; same choices as the English one */
+function bnDraft(c,tx){
+ var low=tx.toLowerCase(),P=prods(),pr=P.filter(function(p){return p.n.toLowerCase().split(" ").some(function(w){return w.length>2&&low.indexOf(w)>-1})})[0];
+ var its=INTENTS.filter(function(x){return x[1].test(tx)}).map(function(x){return x[0]}),has=function(k){return its.indexOf(k)>-1};
+ var g=KB.tone==='direct'?'':'জি, ',out=pr&&pr.s===0,shS=KB.stk==='yn',shZ=KB.szk!=='off';
+ var R={hello:'স্বাগতম! কোন পণ্যটি নিয়ে সাহায্য করতে পারি?',
+  price:pr?pr.n+' এর দাম '+pr.p+'।':'কোন পণ্যটির দাম জানতে চান? আমাদের আছে: '+P.map(function(p){return p.n}).join(', ')+'।',
+  stock:pr?pr.n+' আছে কিনা টিমের সাথে দেখে দ্রুত জানাচ্ছি।':'কোন পণ্যটি খুঁজছেন, জানাবেন।',
+  size:'কোন পণ্যের সাইজ জানতে চান?',
+  ship:'ঢাকার ভেতরে ডেলিভারি চার্জ '+DC.d+' টাকা এবং ঢাকার বাইরে '+DC.o+' টাকা।',
+  discount:'ছাড়ের বিষয়টি টিমকে জানাচ্ছি, তারা দ্রুত উত্তর দেবে।',
+  order:'অর্ডার করতে আপনার নাম, ফোন নম্বর, পুরো ঠিকানা ও সাইজ পাঠান।',
+  complaint:'এজন্য আমরা দুঃখিত। টিমকে জানিয়েছি, তারা শীঘ্রই আপনার সাথে যোগাযোগ করবে।',
+  general:'মেসেজের জন্য ধন্যবাদ। টিমের সাথে দেখে দ্রুত জানাচ্ছি।'};
+ if(pr&&(has('price')||has('stock')||has('size'))&&!has('order')&&!has('complaint')&&!has('discount')){
+  var f=[],szOk=has('size')&&shZ&&pr.z&&!out,noSz=(has('stock')&&!shS)||(has('size')&&!szOk&&!(out&&shS));
+  if(has('price'))f.push('দাম '+pr.p);if((has('stock')||(has('size')&&out))&&shS)f.push(out?'এখন স্টকে নেই':'স্টকে আছে');if(szOk)f.push('সাইজ '+pr.z);
+  return g+pr.n+(f.length?': '+f.join(', '):'')+'। '+(noSz?'বাকিটা টিমের সাথে দেখে দ্রুত জানাচ্ছি।':(out?'স্টকে এলে জানাবো কি?':(szOk?'কোন সাইজ নেবেন?':'কোনটি রাখবো?')))}
+ var u=its.length>1?its.filter(function(k){return k!=='hello'}):[its[0]||'general'];
+ return g+u.map(function(k){return R[k]}).join(' ')}
 function localDraft(c){
  var last=c.msgs.slice().reverse().filter(function(m){return m.r==="c"})[0],tx=last?last.t:"",low=tx.toLowerCase(),P=prods();
  var pr=P.filter(function(p){return p.n.toLowerCase().split(" ").some(function(w){return w.length>2&&low.indexOf(w)>-1})})[0];
@@ -420,6 +449,7 @@ function localDraft(c){
  if(pr&&(has("price")||has("stock")||has("size"))&&!has("order")&&!has("complaint")&&!has("discount")){
   var f=[];if(has("price"))f.push(pr.p);if((has("stock")||(has("size")&&out))&&shS)f.push(out?"out of stock right now":"available");if(szOk)f.push("sizes "+pr.z);
   T=g+pr.n+(f.length?": "+f.join(", "):"")+". "+(noSz?"I will confirm availability with the team and reply shortly.":(out?"Want a message when it is back?":(szOk?"Which size would you like?":"Which one should I reserve for you?")))}
+ if(chatLang(c.msgs.filter(function(m){return m.r==="c"}).map(function(m){return m.t}))==="bn")T=bnDraft(c,tx);
  return{text:T,intent:it,score:Math.min(100,(c.score||15)+W[it]),human:it==="complaint"||it==="discount"||!!noSz}}
 
 var sb=null,BIZ=null,ROLE='',UID=null,PR=[],CFG=store.get('cfg',{});
@@ -558,7 +588,7 @@ async function aiDraft(c,base){
 function localFollow(c){
  var last=c.msgs.slice().reverse().filter(function(m){return m.r==="c"})[0],tx=last?last.t:"",low=tx.toLowerCase(),first=c.name.split(" ")[0];
  var pr=prods().filter(function(p){return p.n.toLowerCase().split(" ").some(function(w){return w.length>2&&low.indexOf(w)>-1})})[0];
- if(/[\u0980-\u09FF]/.test(tx))return first+", আপনার কোনো প্রশ্ন থাকলে জানাবেন। আমরা সাহায্য করতে প্রস্তুত।";
+ if(chatLang(c.msgs.filter(function(m){return m.r==="c"}).map(function(m){return m.t}))==="bn")return first+", আপনার কোনো প্রশ্ন থাকলে জানাবেন। আমরা সাহায্য করতে প্রস্তুত।";
  return "Hi "+first+"! "+(pr?"Still thinking about "+pr.n+"? ":"")+"Happy to answer any questions or help you place your order."}
 var BUSY={};
 async function dropOpenDrafts(c){var o=await sb.from("umb_messages").update({status:"discarded"}).eq("conversation_id",c.id).eq("status","draft");if(o.error)throw o.error;c.dr=null;c.draft="";c.fk=false}
@@ -2138,6 +2168,7 @@ var DAYS=3;
 function isLate(o){var s=o.delivery_status||'pending';return(s==='pending'||s==='shipped')&&!o.returned_at&&Date.now()-new Date(o.created_at).getTime()>DAYS*864e5}
 function waNo(p){var d=String(p||'').replace(/\D/g,'');if(/^01\d{9}$/.test(d))return'88'+d;if(/^8801\d{9}$/.test(d))return d;return''}
 function dlyTxt(o){var s=o.delivery_status||'pending',nm=o.customer_name||'',no=o.order_no||'';
+if(convLang(o.conversation_id)==='en')return s==='shipped'?'Hello '+nm+'! Your order '+no+' is with the courier'+(o.courier?' ('+o.courier+(o.tracking_no?', tracking '+o.tracking_no:'')+')':'')+'. We are sorry it is taking a little longer. It should reach you soon. Please message us here if there is any problem.':'Hello '+nm+'! We have your order '+no+'. We are sorry it is taking a little longer to send. We will send it very soon. Please message us here if you have any questions.';
 return s==='shipped'?'আসসালামু আলাইকুম '+nm+'! আপনার অর্ডার '+no+' কুরিয়ারে আছে'+(o.courier?' ('+o.courier+(o.tracking_no?', ট্র্যাকিং '+o.tracking_no:'')+')':'')+'। পৌঁছাতে একটু দেরি হচ্ছে, এজন্য আমরা দুঃখিত। শীঘ্রই পৌঁছে যাবে ইনশাআল্লাহ। কোনো সমস্যা হলে এখানে জানাবেন।':'আসসালামু আলাইকুম '+nm+'! আপনার অর্ডার '+no+' আমরা পেয়েছি, পাঠাতে একটু দেরি হচ্ছে, এজন্য আমরা দুঃখিত। খুব শীঘ্রই আপনার অর্ডার পাঠানো হবে। কোনো প্রশ্ন থাকলে এখানে জানাবেন।'}
 function dlyDlg(o){var t=h('textarea',{rows:'6',style:'width:100%'}),k=h('input',{type:'checkbox',checked:''});t.value=dlyTxt(o);
 dlgOf('Message customer \u00B7 '+o.order_no,[h('small',{},(o.customer_name||'')+' \u00B7 '+(o.phone||'')),h('label',{},'Message (you can edit it)'),t,h('label',{style:'display:flex;gap:8px;align-items:center;margin-top:8px'},k,'Mark as told when I open WhatsApp')],'Open WhatsApp',function(){
@@ -4979,8 +5010,8 @@ confirmOrder=async function(o){
   D.push('channel:'+(cv.error?cv.error.message:(cv.data?cv.data.channel:'null')));
   if(cv.error||!cv.data||cv.data.channel!=='whatsapp'){note('No WhatsApp chat linked, so no confirmation message was sent.');return}
   var its=(await sb.from('umb_order_items').select('*').eq('order_id',o.id)).data||[];
-  var inc=(await sb.from('umb_messages').select('body').eq('conversation_id',o.conversation_id).eq('direction','in').order('created_at',{ascending:false}).limit(6)).data||[];
-  var text=build(q.data,its,inc.length?lang(inc.map(function(x){return x.body||''})):'bn');
+  var inc=(await sb.from('umb_messages').select('body').eq('conversation_id',o.conversation_id).eq('direction','in').order('created_at',{ascending:false}).limit(10)).data||[];
+  var text=build(q.data,its,chatLang(inc.map(function(x){return x.body||''}).reverse()));
   D.push('built:'+text.length);
   var od=await sb.from('umb_messages').select('id,ai_generated,edited').eq('conversation_id',o.conversation_id).eq('direction','out').eq('status','draft').limit(1);
   D.push('open-draft:'+(od.data&&od.data.length?(od.data[0].ai_generated&&!od.data[0].edited?'ai':'staff'):'none'));
@@ -5148,6 +5179,8 @@ function same(a,b){return String(a||'').trim().toLowerCase()===String(b||'').tri
 function stockOf(p,size,color){if(!p||!p.v)return null;
  for(var i=0;i<p.v.length;i++){var x=p.v[i];if(same(x.z,size)&&same(x.c,color))return x.q||0}
  return null}
+var TXTEN='Hello {name}! The {item} you asked about is back in stock. Reply here if you would like to order.';
+function enText(){var e=sec.querySelector('#rsBar textarea[data-en]');return e?e.value:lsGet('umb:restock:txten',TXTEN)}
 function itemOf(r){return [r.prod,r.color,r.size].filter(Boolean).join(' ')}
 function fill(t,r){var v={name:r.name,item:itemOf(r),product:r.prod,size:r.size||'',color:r.color||''};
  return t.replace(/\{(name|item|product|size|color)\}/g,function(_m,k){return v[k]}).replace(/[ \t]{2,}/g,' ').trim()}
@@ -5175,7 +5208,7 @@ async function fetchAll(){
  var U={};cu.forEach(function(x){U[x.id]=x});
  var PM={};(PR||[]).forEach(function(p){PM[p.id]=p});
  return rows.map(function(x){var c=C[x.conversation_id]||{},i=I[c.identity_id]||{},p=PM[x.product_id];
-  return{id:x.id,pid:x.product_id,name:((U[x.customer_id]||{}).name||'Customer').trim(),prod:p?p.name:'Unknown product',color:x.color||'',size:x.size||'',at:x.created_at,done:x.notified_at,
+  return{id:x.id,cid:x.conversation_id,pid:x.product_id,name:((U[x.customer_id]||{}).name||'Customer').trim(),prod:p?p.name:'Unknown product',color:x.color||'',size:x.size||'',at:x.created_at,done:x.notified_at,
    ch:c.channel||'',wa:String(i.external_id||''),sim:String(i.external_id||'').indexOf('sim-')===0,opt:!!i.opted_out_at,last:c.last_inbound_at,q:stockOf(p,x.size,x.color)}})}
 async function loadTpl(){RS.tpl=null;RS.tplErr='';
  try{var r=await sb.from('umb_settings').select('restock_tpl').eq('business_id',BIZ).maybeSingle();
@@ -5228,13 +5261,15 @@ function paintBar(){
  var bar=$r('#rsBar'),v=vis(),can=v.filter(function(r){return !r.done&&canSend(r)}),sr=selRows();
  var ta=bar.querySelector('textarea');
  if(!ta){ta=h('textarea',{});ta.value=lsGet('umb:restock:txt',TXT0);ta.addEventListener('input',function(){lsSet('umb:restock:txt',ta.value)})}
+ var te=bar.querySelector('textarea[data-en]');
+ if(!te){te=h('textarea',{'data-en':'1','aria-label':'English message'});te.value=lsGet('umb:restock:txten',TXTEN);te.addEventListener('input',function(){lsSet('umb:restock:txten',te.value)})}
  var send=h('button',{class:'pri',onclick:function(){confirmSend()}},sr.length?'Send to '+sr.length:'Select people to send');
  if(!sr.length)send.disabled=true;
  bar.replaceChildren(
   h('p',{class:'ac',style:'margin:6px 0'},
    h('button',{class:'gh',onclick:function(){can.forEach(function(r){RS.sel[r.id]=true});paintBar();paintList()}},'Select all ('+can.length+')'),
    h('button',{class:'gh',onclick:function(){RS.sel={};paintBar();paintList()}},'Clear'),send),
-  h('small',{style:'color:var(--muted)'},'Message for customers inside 24 h. Use {name} and {item} (product colour size). Older customers get the approved template.'),ta)}
+  h('small',{style:'color:var(--muted)'},'Message for customers inside 24 h. Use {name} and {item} (product colour size). Older customers get the approved template.'),h('label',{},'Bangla (also Banglish customers)'),ta,h('label',{},'English customers'),te)}
 function tagFor(r){var k=route(r);
  return k==='free'?h('span',{class:'rt g'},'free text'):k==='tpl'?h('span',{class:'rt a'},'template'):k==='sim'?h('span',{class:'rt'},'test'):k==='notpl'?h('span',{class:'rt r'},'no template'):k==='opt'?h('span',{class:'rt r'},'opted out'):h('span',{class:'rt r'},r.ch||'chat')}
 function stockTag(r){return r.q==null?h('span',{class:'rt'},'stock ?'):r.q>0?h('span',{class:'rt g'},r.q+' in stock'):h('span',{class:'rt'},'out')}
@@ -5244,7 +5279,7 @@ function rowEl(r){
  cb.addEventListener('click',function(e){e.stopPropagation()});
  cb.addEventListener('change',function(){RS.sel[r.id]=cb.checked;paintBar()});
  var det=h('div',{class:'rsx',hidden:''}),acts=[];
- var wl=r.ch==='whatsapp'&&r.wa&&!r.sim?'https://wa.me/'+r.wa.replace(/\D/g,'')+'?text='+encodeURIComponent(fill($r('#rsBar textarea')?$r('#rsBar textarea').value:TXT0,r)):'';
+ var wl=r.ch==='whatsapp'&&r.wa&&!r.sim?'https://wa.me/'+r.wa.replace(/\D/g,'')+'?text='+encodeURIComponent(fill(convLang(r.cid)==='en'?enText():($r('#rsBar textarea')?$r('#rsBar textarea').value:TXT0),r)):'';
  if(wl)acts.push(h('a',{href:wl,target:'_blank',rel:'noopener',class:'gh',style:'padding:6px 10px;border:1px solid var(--line);border-radius:8px;text-decoration:none;color:inherit'},'Open in WhatsApp'));
  acts.push(h('button',{class:'gh',onclick:function(e){e.stopPropagation();mark(r,!r.done)}},r.done?'Mark not contacted':'Mark contacted'));
  det.append(h('div',{},'Asked: '+fdt(r.at)),h('div',{},r.wa&&!r.sim?'Number: '+r.wa:(r.ch?'Channel: '+r.ch:'')));
@@ -5286,12 +5321,13 @@ function tplDlg(){
   await loadTpl();paint()})}
 function confirmSend(){
  var sr=selRows();if(!sr.length)return;
- var txt=($r('#rsBar textarea').value||'').trim();if(!txt){err(new Error('Write the message first'));return}
+ var txt=($r('#rsBar textarea').value||'').trim();var txe=enText().trim();if(!txt||!txe){err(new Error('Write both messages first'));return}
  var c={free:0,tpl:0,sim:0};sr.forEach(function(r){c[route(r)]++});
  var parts=[];if(c.free)parts.push(c.free+' by free text');if(c.tpl)parts.push(c.tpl+' by template (Meta charges per template message)');if(c.sim)parts.push(c.sim+' test chat(s), nothing really sent');
- dlg('Send to '+sr.length+' people?',[h('div',{},parts.join(', ')+'.'),h('small',{style:'display:block;margin-top:8px;color:var(--muted)'},'Example: '+fill(txt,sr[0])),h('small',{style:'display:block;margin-top:6px;color:var(--muted)'},'Each person is marked contacted after a successful send, so nobody gets it twice.')],'Send',async function(){
+ dlg('Send to '+sr.length+' people?',[h('div',{},parts.join(', ')+'.'),h('small',{style:'display:block;margin-top:8px;color:var(--muted)'},'Example: '+fill(convLang(sr[0].cid)==='en'?txe:txt,sr[0])),h('small',{style:'display:block;margin-top:6px;color:var(--muted)'},'Each person is marked contacted after a successful send, so nobody gets it twice.')],'Send',async function(){
   var ids=sr.map(function(r){return r.id}),res=[];
-  try{for(var i=0;i<ids.length;i+=10){var d=await call({ids:ids.slice(i,i+10),text:txt});res=res.concat(d.results||[])}}
+  var G=[[[],txt],[[],txe]];sr.forEach(function(r){G[convLang(r.cid)==='en'?1:0][0].push(r.id)});
+  try{for(var j=0;j<2;j++)for(var i=0;i<G[j][0].length;i+=10){var d=await call({ids:G[j][0].slice(i,i+10),text:G[j][1]});res=res.concat(d.results||[])}}
   catch(e){err(e)}
   var n=function(s){return res.filter(function(x){return x.status===s}).length};
   var bad=res.filter(function(x){return x.status==='failed'||x.status==='skipped'}).slice(0,6);
