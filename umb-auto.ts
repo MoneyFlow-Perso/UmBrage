@@ -925,7 +925,35 @@ async function run(mid: string, ex: Extra) {
   };
   if (human) { await skipLog('a person replied in the last 20 minutes'); return { skipped: 'person is active' }; }
   const autoHour = hist.filter((x: any) => x.auto_sent && Date.now() - new Date(x.created_at).getTime() < 3600 * 1000).length;
- if (autoHour >= 12) { await sb.from('umb_conversations').update({ needs_human: true, needs_human_reason: 'other' }).eq('id', c.id); await skipLog('too many automatic replies in an hour'); return { skipped: 'rate limit' }; } 
+  // v3.26: up to 30 automatic replies per chat per hour; at the limit the customer is told once, then silence until it drops
+  if (autoHour >= 30) {
+    await sb.from('umb_conversations').update({ needs_human: true, needs_human_reason: 'other' }).eq('id', c.id);
+    const NOTE = { bn: 'ধন্যবাদ! আমাদের টিম খুব শীঘ্রই আপনাকে উত্তর দেবে।', en: 'Thank you! Our team will reply to you shortly.' };
+    const told = hist.some((x: any) => (x.body === NOTE.bn || x.body === NOTE.en) && Date.now() - new Date(x.created_at).getTime() < 3600 * 1000);
+    let sentNote = false;
+    const tk = Deno.env.get('WA_ACCESS_TOKEN');
+    if (!told && !shadow && tk) {
+      try {
+        // the customer's newest message that clearly shows a language (Bangla script or English words); Banglish / unclear = Bangla
+        const { data: ins } = await sb.from('umb_messages').select('body').eq('conversation_id', c.id).eq('direction', 'in').order('created_at', { ascending: false }).limit(10);
+        let lc: 'bn' | 'en' = 'bn';
+        for (const x of (ins ?? []) as any[]) {
+          const t = String(x.body ?? '');
+          if (/[\u0980-\u09F1\u09F4-\u09FF]/.test(t)) break;
+          if (/\b(the|is|are|what|how|where|when|can|do|does|you|your|i|my|want|need|please|available)\b/i.test(t)) { lc = 'en'; break; }
+        }
+        const { data: acc } = await sb.from('umb_channel_accounts').select('account_id').eq('business_id', biz).eq('channel', 'whatsapp').eq('active', true).limit(1).maybeSingle();
+        if (acc?.account_id) {
+          // an untouched AI draft waiting in the chat must not block the message
+          await sb.from('umb_messages').update({ status: 'discarded' }).eq('conversation_id', c.id).eq('direction', 'out').eq('status', 'draft').eq('ai_generated', true).eq('edited', false).eq('auto_sent', false);
+          await deliver({ biz, conv: c.id as string, acct: acc.account_id as string, token: tk, to: String(idn.external_id), lang: lc, replyId: null }, { kind: 'text', text: NOTE[lc] });
+          sentNote = true;
+        }
+      } catch (_e) { /* the chat is already flagged for staff */ }
+    }
+    await logIt('skip', 'too many automatic replies in an hour' + (sentNote ? ' · customer told the team will reply' : ''), sentNote ? 'team will reply' : '', sentNote, null);
+    return { skipped: 'rate limit' };
+  }
   const ever = await sb.from('umb_messages').select('id', { count: 'exact', head: true })
     .eq('conversation_id', c.id).eq('direction', 'out').in('status', ['sent', 'delivered', 'read']);
   const firstReply = (ever.count ?? 0) === 0;
