@@ -2175,13 +2175,20 @@ let oldChange = false; // asks to add to / change the finished order -> staff
     const names = PN.map(esc).join('|') || '(?!)';
     const bare = new RegExp('^\\s*(' + names + ')s?\\s*[?.!]*$', 'i');
     const want = new RegExp('^\\s*i\\s+(?:want|need|would like)(?:\\s+to\\s+(?:buy|order))?\\s+(?:a |an |the |some )?(' + names + ')s?\\s*[.!]*$', 'i');
+    // v10.43: a message made only of Bangla colour / size words ("কালো", "এম", "নেভি এল") is read like "Black", "M"
+    const BNCS: Record<string, string> = { 'কালো': 'Black', 'ব্ল্যাক': 'Black', 'সাদা': 'White', 'নেভি': 'Navy', 'গ্রে': 'Grey', 'ধূসর': 'Grey', 'লাল': 'Red', 'নীল': 'Blue', 'সবুজ': 'Green', 'এস': 'S', 'এম': 'M', 'এল': 'L', 'এক্সেল': 'XL', 'এক্সএল': 'XL' };
+    for (const m of msgs) {
+      if (m.role !== 'user') continue;
+      const w = String(m.content).trim().replace(/[.!।]+$/, '').split(/\s+/);
+      if (w.length <= 3 && w.every((x) => Object.prototype.hasOwnProperty.call(BNCS, x))) m.content = w.map((x) => BNCS[x]).join(' ');
+    }
     for (const m of msgs) {
       if (m.role !== 'user') continue;
       let u = String(m.content).replace(/^\s*(tahole|tahle|accha|acha|তাহলে|আচ্ছা)[,\s]+/i, '');
       let x: RegExpExecArray | null;
       if ((x = bare.exec(u))) u = x[1] + ' ase?';
       else if ((x = want.exec(u))) u = 'Is ' + x[1] + ' available?';
-      else if (/^\s*(dam(\s*ta)?\s+)?(ektu\s+)?kom(\s*(iye|e))?\s+(hobe|rakha|raka|den)[^\d]*$|^\s*dam(\s*ta)?\s+(ektu\s+)?kom[^\d]*$|^\s*(\d+|duita|দুইটা|২)\s*(ta|টা|টি)?\s*(nile|নিলে)(\s+(ki|koto|kom|কি|কত))*\s*[?？]*$/i.test(u)) u = 'discount hobe na?';
+      else if (/^\s*(dam(\s*ta)?\s+)?(ektu\s+)?kom(\s*(iye|e))?\s+(hobe|rakha|raka|den)[^\d]*$|^\s*dam(\s*ta)?\s+(ektu\s+)?kom[^\d]*$|^\s*(\d+|duita|দুইটা|২)\s*(ta|টা|টি)?\s*(nile|নিলে)(\s+(ki|koto|kom|কি|কত))*\s*[?？]*$/i.test(u) || /^\s*(দাম(টা)?\s+)?(একটু\s+)?কম(িয়ে|িয়ে)?\s+(হবে|হয়|হয়|রাখা|রাখবেন|রাখেন|দেন|দিবেন)(\s+(না|কি|যায়|যায়))*\s*[?？।]*\s*$/.test(u)) u = 'discount hobe na?';
       else if ((x = /^\s*((?:\+?88)?01\d{9})\s+([A-Za-z]{2,})\s+([A-Za-z]+(?:\s+(?:sadar|city))?)\s*$/.exec(u)) && !districtOf(x[2]) && districtOf(x[3])) u = x[1] + ', ' + x[2] + ', ' + x[3];
       m.content = u;
     }
@@ -2219,7 +2226,7 @@ let oldChange = false; // asks to add to / change the finished order -> staff
     const sent = prevBot.some((x) => /টিম তথ্যগুলো যাচাই|team will check the details/i.test(x));
     const EN = CHAT_LANG === 'en';
     const quick = (text: string, human: boolean, tag: string) => J({ text, language: EN ? 'en' : 'bn', intent: 'general', result: human ? 'HANDOVER' : 'OK', needs_human: human, reason: human ? 'unknown_detail' : null, model: 'rules', left: t.data, script_ok: true, fixes: [tag] });
-    if (/^(delivery|ডেলিভারি)\s*(charge|চার্জ)(\s+(koto|কত))?\s*[?？]*$/i.test(cur) && lastSum) {
+    if (/^((what('s| is)\s+(the\s+|your\s+)?|how much is\s+(the\s+)?)?(delivery|ডেলিভারি)\s*(charge|fee|cost|চার্জ)(\s+(koto|কত))?|how much (is|for)\s+(the\s+)?delivery)\s*[?？]*$/i.test(cur) && lastSum) {
       if (/ডেলিভারি ফ্রি/.test(lastSum)) return quick(EN ? 'Delivery is free for this order.' : 'আপনার এই অর্ডারে ডেলিভারি ফ্রি।', false, 'deliv_free');
       const st: any = (await sb.from('umb_settings').select('delivery_dhaka,delivery_outside').eq('business_id', biz).maybeSingle()).data;
       if (EN) return quick('Delivery charge: ' + Number(st?.delivery_dhaka ?? 60) + ' taka inside Dhaka, ' + Number(st?.delivery_outside ?? 120) + ' taka outside Dhaka.', false, 'deliv_rates');
@@ -2245,7 +2252,7 @@ let oldChange = false; // asks to add to / change the finished order -> staff
     } else if (!sent && lastSum && cur) {
       // "2 ta den" / "Black M 2 ta den" with one item in the order: that item becomes 2 pieces
       const one = [...lastSum.matchAll(new RegExp('(' + names + ') — ([A-Za-z]+) ([A-Z0-9]+) (?:([০-৯0-9]+)টি|× ?([0-9]+))', 'gi'))];
-      const n = /^(?:([A-Za-z]+)\s+([A-Za-z0-9]{1,4})\s+)?(\d{1,2})\s*(ta|ti|pcs|pieces?|টা|টি)?(\s+(den|din|dao|nibo|nebo|please|দিন|দেন))?[.!।]*$/i.exec(cur);
+      const n = /^(?:([A-Za-z]+)\s+([A-Za-z0-9]{1,4})\s+)?(\d{1,2})\s*(ta|ti|pcs|pieces?|টা|টি)?(\s+(den|din|dao|nibo|nebo|please|দিন|দেন))?[.!।]*$/i.exec(toEn(cur));
       if (one.length === 1 && n && Number(n[3]) > 1 && (!!n[4] || !!n[1]) && (!n[1] || (n[1].toLowerCase() === one[0][2].toLowerCase() && n[2].toUpperCase() === one[0][3]))) {
         const first = msgs.findIndex((x, i) => x.role === 'user' && msgs[i + 1]?.role === 'assistant' && String(msgs[i + 1].content).includes(' — ' + one[0][2] + ' ' + one[0][3]));
         if (first >= 0) msgs.splice(first, msgs.length - first, { ...msgs[lastI], content: one[0][1] + ' ' + one[0][2] + ' ' + one[0][3] + ' ' + n[3] + ' ta den' });

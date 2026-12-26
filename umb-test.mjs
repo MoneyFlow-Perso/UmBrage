@@ -1180,6 +1180,50 @@ const CASES = [
    "Sure, your order: Trouser — Black M × 1. Product total: 1050 taka. Delivery: Dhaka 60, outside Dhaka 120, 2 to 4 days. To confirm your order, please send your name, phone number and full address.",
    "Sure, your order: Trouser — Black M × 2. Product total: 2100 taka. Delivery: Dhaka 60, outside Dhaka 120, 2 to 4 days. To confirm your order, please send your name, phone number and full address."
   ]
+ },
+ {
+  "name": "bangla: 2 pieces",
+  "full": true,
+  "say": [
+   "ট্রাউজার আছে?",
+   "কালো",
+   "এম",
+   "২টা"
+  ],
+  "expect": [
+   "Assalamualaikum! জি, Trouser অর্ডার করতে পারবেন। দাম ১০৫০ টাকা। কোন কালারের কোন সাইজ কয়টি করে নিতে চান?\n\nস্টকে আছে:\nBlack - S, M, L, XL\nGrey - S, M, L, XL\nNavy - S, M, L, XL",
+   "জি, Black কালারে সাইজ S, M, L ও XL স্টকে আছে। কোন সাইজটি নিতে চান?",
+   "জি, আপনার অর্ডার: Trouser — Black M ১টি। পণ্যের মোট দাম ১০৫০ টাকা। ডেলিভারি: ঢাকা ৬০, ঢাকার বাইরে ১২০, ২ থেকে ৪ দিন। অর্ডার কনফার্ম করতে আপনার নাম, ফোন নম্বর ও সম্পূর্ণ ঠিকানা পাঠিয়ে দিন।",
+   "জি, আপনার অর্ডার: Trouser — Black M ২টি। পণ্যের মোট দাম ২১০০ টাকা। ডেলিভারি: ঢাকা ৬০, ঢাকার বাইরে ১২০, ২ থেকে ৪ দিন। অর্ডার কনফার্ম করতে আপনার নাম, ফোন নম্বর ও সম্পূর্ণ ঠিকানা পাঠিয়ে দিন।"
+  ]
+ },
+ {
+  "name": "bangla: price haggle",
+  "full": true,
+  "say": [
+   "ট্রাউজার আছে?",
+   "কালো এম",
+   "দাম কম হবে না?"
+  ],
+  "expect": [
+   "Assalamualaikum! জি, Trouser অর্ডার করতে পারবেন। দাম ১০৫০ টাকা। কোন কালারের কোন সাইজ কয়টি করে নিতে চান?\n\nস্টকে আছে:\nBlack - S, M, L, XL\nGrey - S, M, L, XL\nNavy - S, M, L, XL",
+   "জি, আপনার অর্ডার: Trouser — Black M ১টি। পণ্যের মোট দাম ১০৫০ টাকা। ডেলিভারি: ঢাকা ৬০, ঢাকার বাইরে ১২০, ২ থেকে ৪ দিন। অর্ডার কনফার্ম করতে আপনার নাম, ফোন নম্বর ও সম্পূর্ণ ঠিকানা পাঠিয়ে দিন।",
+   "দুঃখিত, এই মুহূর্তে কোনো ডিসকাউন্ট অফার নেই। Trouser-এর দাম ১০৫০ টাকা।"
+  ]
+ },
+ {
+  "name": "english: what is the delivery charge",
+  "full": true,
+  "say": [
+   "Is trouser available?",
+   "Black M",
+   "What is the delivery charge?"
+  ],
+  "expect": [
+   "Assalamualaikum! Yes, Trouser is available. Price is 1050 taka. Which colour and size would you like?\n\nIn stock:\nBlack - S, M, L, XL\nGrey - S, M, L, XL\nNavy - S, M, L, XL",
+   "Sure, your order: Trouser — Black M × 1. Product total: 1050 taka. Delivery: Dhaka 60, outside Dhaka 120, 2 to 4 days. To confirm your order, please send your name, phone number and full address.",
+   "Delivery charge: 60 taka inside Dhaka, 120 taka outside Dhaka."
+  ]
  }
 ];
 const record = process.argv.includes('--record');
