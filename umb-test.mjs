@@ -862,6 +862,194 @@ const CASES = [
    "বিকাশ: 01XXXXXXXXX।",
    "জি, Trouser — Black L ১৫টি। সব মিলিয়ে ১৫৮১০ টাকা (ডেলিভারি চার্জ ৬০ টাকা সহ)। পেমেন্ট: ক্যাশ অন ডেলিভারি, পণ্য হাতে পেয়ে টাকা দেবেন। \nনাম: Rahim\nফোন: 01712345678\nঠিকানা: Dhamrai, Dhaka\n আমাদের টিম তথ্যগুলো যাচাই করে দ্রুত অর্ডার কনফার্ম করে আপনাকে জানাবে।"
   ]
+ },
+ {
+  "name": "address: one town asks area",
+  "full": true,
+  "say": [
+   "Trousers ase",
+   "Black M",
+   "Babu 01712345678 Pabna",
+   "Ishwardi"
+  ],
+  "expect": [
+   "Assalamualaikum! জি, Trouser অর্ডার করতে পারবেন। দাম ১০৫০ টাকা। কোন কালারের কোন সাইজ কয়টি করে নিতে চান?\n\nস্টকে আছে:\nBlack - S, M, L, XL\nGrey - S, M, L, XL\nNavy - S, M, L, XL",
+   "জি, আপনার অর্ডার: Trouser — Black M ১টি। পণ্যের মোট দাম ১০৫০ টাকা। ডেলিভারি: ঢাকা ৬০, ঢাকার বাইরে ১২০, ২ থেকে ৪ দিন। অর্ডার কনফার্ম করতে আপনার নাম, ফোন নম্বর ও সম্পূর্ণ ঠিকানা পাঠিয়ে দিন।",
+   "ধন্যবাদ। Pabna-এর কোন এলাকা/থানা? একটু লিখে দিন।",
+   "জি, Trouser — Black M ১টি। সব মিলিয়ে ১১৭০ টাকা (ডেলিভারি চার্জ ১২০ টাকা সহ)। পেমেন্ট: ক্যাশ অন ডেলিভারি, পণ্য হাতে পেয়ে টাকা দেবেন। \nনাম: Babu\nফোন: 01712345678\nঠিকানা: Ishwardi, Pabna\n আমাদের টিম তথ্যগুলো যাচাই করে দ্রুত অর্ডার কনফার্ম করে আপনাকে জানাবে।"
+  ]
+ },
+ {
+  "name": "address: area and town accepted",
+  "full": true,
+  "say": [
+   "Trousers ase",
+   "Black M",
+   "Babu 01712345678 Mirpur Dhaka"
+  ],
+  "expect": [
+   "Assalamualaikum! জি, Trouser অর্ডার করতে পারবেন। দাম ১০৫০ টাকা। কোন কালারের কোন সাইজ কয়টি করে নিতে চান?\n\nস্টকে আছে:\nBlack - S, M, L, XL\nGrey - S, M, L, XL\nNavy - S, M, L, XL",
+   "জি, আপনার অর্ডার: Trouser — Black M ১টি। পণ্যের মোট দাম ১০৫০ টাকা। ডেলিভারি: ঢাকা ৬০, ঢাকার বাইরে ১২০, ২ থেকে ৪ দিন। অর্ডার কনফার্ম করতে আপনার নাম, ফোন নম্বর ও সম্পূর্ণ ঠিকানা পাঠিয়ে দিন।",
+   "জি, Trouser — Black M ১টি। সব মিলিয়ে ১১১০ টাকা (ডেলিভারি চার্জ ৬০ টাকা সহ)। পেমেন্ট: ক্যাশ অন ডেলিভারি, পণ্য হাতে পেয়ে টাকা দেবেন। \nনাম: Babu\nফোন: 01712345678\nঠিকানা: Mirpur Dhaka\n আমাদের টিম তথ্যগুলো যাচাই করে দ্রুত অর্ডার কনফার্ম করে আপনাকে জানাবে।"
+  ]
+ },
+ {
+  "name": "confirm question: yes then details",
+  "full": true,
+  "say": [
+   "Trousers Black M ase?",
+   "hae den",
+   "Sumon 01712345678 Mirpur Dhaka"
+  ],
+  "expect": [
+   "Assalamualaikum! জি, Black কালারে M সাইজটি স্টকে আছে। দাম ১০৫০ টাকা। অর্ডারটি কনফার্ম করবো?",
+   "জি, আপনার অর্ডার: Trouser — Black M ১টি। পণ্যের মোট দাম ১০৫০ টাকা। ডেলিভারি: ঢাকা ৬০, ঢাকার বাইরে ১২০, ২ থেকে ৪ দিন। অর্ডার কনফার্ম করতে আপনার নাম, ফোন নম্বর ও সম্পূর্ণ ঠিকানা পাঠিয়ে দিন।",
+   "জি, Trouser — Black M ১টি। সব মিলিয়ে ১১১০ টাকা (ডেলিভারি চার্জ ৬০ টাকা সহ)। পেমেন্ট: ক্যাশ অন ডেলিভারি, পণ্য হাতে পেয়ে টাকা দেবেন। \nনাম: Sumon\nফোন: 01712345678\nঠিকানা: Mirpur Dhaka\n আমাদের টিম তথ্যগুলো যাচাই করে দ্রুত অর্ডার কনফার্ম করে আপনাকে জানাবে।"
+  ]
+ },
+ {
+  "name": "confirm question: details only",
+  "full": true,
+  "say": [
+   "Trousers Black M ase?",
+   "Sumon 01712345678 Mirpur Dhaka"
+  ],
+  "expect": [
+   "Assalamualaikum! জি, Black কালারে M সাইজটি স্টকে আছে। দাম ১০৫০ টাকা। অর্ডারটি কনফার্ম করবো?",
+   "জি, Trouser — Black M ১টি। সব মিলিয়ে ১১১০ টাকা (ডেলিভারি চার্জ ৬০ টাকা সহ)। পেমেন্ট: ক্যাশ অন ডেলিভারি, পণ্য হাতে পেয়ে টাকা দেবেন। \nনাম: Sumon\nফোন: 01712345678\nঠিকানা: Mirpur Dhaka\n আমাদের টিম তথ্যগুলো যাচাই করে দ্রুত অর্ডার কনফার্ম করে আপনাকে জানাবে।"
+  ]
+ },
+ {
+  "name": "delivery charge in the middle of an order",
+  "full": true,
+  "say": [
+   "Trousers ase",
+   "Grey L 2 ta",
+   "delivery charge koto?"
+  ],
+  "expect": [
+   "Assalamualaikum! জি, Trouser অর্ডার করতে পারবেন। দাম ১০৫০ টাকা। কোন কালারের কোন সাইজ কয়টি করে নিতে চান?\n\nস্টকে আছে:\nBlack - S, M, L, XL\nGrey - S, M, L, XL\nNavy - S, M, L, XL",
+   "জি, আপনার অর্ডার: Trouser — Grey L ২টি। পণ্যের মোট দাম ২১০০ টাকা। ডেলিভারি: ঢাকা ৬০, ঢাকার বাইরে ১২০, ২ থেকে ৪ দিন। অর্ডার কনফার্ম করতে আপনার নাম, ফোন নম্বর ও সম্পূর্ণ ঠিকানা পাঠিয়ে দিন।",
+   "ডেলিভারি চার্জ: ঢাকার ভেতরে ৬০ টাকা, ঢাকার বাইরে ১২০ টাকা।"
+  ]
+ },
+ {
+  "name": "price haggle then 2 pieces",
+  "full": true,
+  "say": [
+   "Trousers ase",
+   "Black M",
+   "dam ta ektu kom hobe na?",
+   "2 ta den"
+  ],
+  "expect": [
+   "Assalamualaikum! জি, Trouser অর্ডার করতে পারবেন। দাম ১০৫০ টাকা। কোন কালারের কোন সাইজ কয়টি করে নিতে চান?\n\nস্টকে আছে:\nBlack - S, M, L, XL\nGrey - S, M, L, XL\nNavy - S, M, L, XL",
+   "জি, আপনার অর্ডার: Trouser — Black M ১টি। পণ্যের মোট দাম ১০৫০ টাকা। ডেলিভারি: ঢাকা ৬০, ঢাকার বাইরে ১২০, ২ থেকে ৪ দিন। অর্ডার কনফার্ম করতে আপনার নাম, ফোন নম্বর ও সম্পূর্ণ ঠিকানা পাঠিয়ে দিন।",
+   "দুঃখিত, এই মুহূর্তে কোনো ডিসকাউন্ট অফার নেই। Trouser-এর দাম ১০৫০ টাকা।",
+   "জি, আপনার অর্ডার: Trouser — Black M ২টি। পণ্যের মোট দাম ২১০০ টাকা। ডেলিভারি: ঢাকা ৬০, ঢাকার বাইরে ১২০, ২ থেকে ৪ দিন। অর্ডার কনফার্ম করতে আপনার নাম, ফোন নম্বর ও সম্পূর্ণ ঠিকানা পাঠিয়ে দিন।"
+  ]
+ },
+ {
+  "name": "reduce pieces",
+  "full": true,
+  "say": [
+   "Trousers ase",
+   "Black L 3 ta",
+   "2 ta den"
+  ],
+  "expect": [
+   "Assalamualaikum! জি, Trouser অর্ডার করতে পারবেন। দাম ১০৫০ টাকা। কোন কালারের কোন সাইজ কয়টি করে নিতে চান?\n\nস্টকে আছে:\nBlack - S, M, L, XL\nGrey - S, M, L, XL\nNavy - S, M, L, XL",
+   "জি, আপনার অর্ডার: Trouser — Black L ৩টি। পণ্যের মোট দাম ৩১৫০ টাকা। ডেলিভারি: ঢাকা ৬০, ঢাকার বাইরে ১২০, ২ থেকে ৪ দিন। অর্ডার কনফার্ম করতে আপনার নাম, ফোন নম্বর ও সম্পূর্ণ ঠিকানা পাঠিয়ে দিন।",
+   "জি, আপনার অর্ডার: Trouser — Black L ২টি। পণ্যের মোট দাম ২১০০ টাকা। ডেলিভারি: ঢাকা ৬০, ঢাকার বাইরে ১২০, ২ থেকে ৪ দিন। অর্ডার কনফার্ম করতে আপনার নাম, ফোন নম্বর ও সম্পূর্ণ ঠিকানা পাঠিয়ে দিন।"
+  ]
+ },
+ {
+  "name": "bare product name",
+  "full": true,
+  "say": [
+   "Trousers",
+   "Grey",
+   "L"
+  ],
+  "expect": [
+   "Assalamualaikum! জি, Trouser অর্ডার করতে পারবেন। দাম ১০৫০ টাকা। কোন কালারের কোন সাইজ কয়টি করে নিতে চান?\n\nস্টকে আছে:\nBlack - S, M, L, XL\nGrey - S, M, L, XL\nNavy - S, M, L, XL",
+   "জি, Grey কালারে সাইজ S, M, L ও XL স্টকে আছে। কোন সাইজটি নিতে চান?",
+   "জি, আপনার অর্ডার: Trouser — Grey L ১টি। পণ্যের মোট দাম ১০৫০ টাকা। ডেলিভারি: ঢাকা ৬০, ঢাকার বাইরে ১২০, ২ থেকে ৪ দিন। অর্ডার কনফার্ম করতে আপনার নাম, ফোন নম্বর ও সম্পূর্ণ ঠিকানা পাঠিয়ে দিন।"
+  ]
+ },
+ {
+  "name": "english I want",
+  "full": true,
+  "say": [
+   "I want a trouser",
+   "Black, size M, 2 pieces"
+  ],
+  "expect": [
+   "Assalamualaikum! Yes, Trouser is available. Price is 1050 taka. Which colour and size would you like?\n\nIn stock:\nBlack - S, M, L, XL\nGrey - S, M, L, XL\nNavy - S, M, L, XL",
+   "Sure, your order: Trouser — Black M × 2. Product total: 2100 taka. Delivery: Dhaka 60, outside Dhaka 120, 2 to 4 days. To confirm your order, please send your name, phone number and full address."
+  ]
+ },
+ {
+  "name": "colour not there, then another",
+  "full": true,
+  "say": [
+   "Trousers ase",
+   "red color ase?",
+   "tahole Black M"
+  ],
+  "expect": [
+   "Assalamualaikum! জি, Trouser অর্ডার করতে পারবেন। দাম ১০৫০ টাকা। কোন কালারের কোন সাইজ কয়টি করে নিতে চান?\n\nস্টকে আছে:\nBlack - S, M, L, XL\nGrey - S, M, L, XL\nNavy - S, M, L, XL",
+   "দুঃখিত, Trouser এ red কালার নেই। কালার: Black, Grey ও Navy। কোনটি নিতে চান?",
+   "জি, Black কালারে M সাইজটি স্টকে আছে। অর্ডারটি কনফার্ম করবো?"
+  ]
+ },
+ {
+  "name": "where is the shop",
+  "full": true,
+  "say": [
+   "Trousers ase",
+   "apnader shop kothay?"
+  ],
+  "expect": [
+   "Assalamualaikum! জি, Trouser অর্ডার করতে পারবেন। দাম ১০৫০ টাকা। কোন কালারের কোন সাইজ কয়টি করে নিতে চান?\n\nস্টকে আছে:\nBlack - S, M, L, XL\nGrey - S, M, L, XL\nNavy - S, M, L, XL",
+   "আমাদের শপের ঠিকানাটি টিম আপনাকে জানিয়ে দেবে।"
+  ]
+ },
+ {
+  "name": "name after phone",
+  "full": true,
+  "say": [
+   "Trousers ase",
+   "Black M",
+   "01712345678 Babu Rangpur"
+  ],
+  "expect": [
+   "Assalamualaikum! জি, Trouser অর্ডার করতে পারবেন। দাম ১০৫০ টাকা। কোন কালারের কোন সাইজ কয়টি করে নিতে চান?\n\nস্টকে আছে:\nBlack - S, M, L, XL\nGrey - S, M, L, XL\nNavy - S, M, L, XL",
+   "জি, আপনার অর্ডার: Trouser — Black M ১টি। পণ্যের মোট দাম ১০৫০ টাকা। ডেলিভারি: ঢাকা ৬০, ঢাকার বাইরে ১২০, ২ থেকে ৪ দিন। অর্ডার কনফার্ম করতে আপনার নাম, ফোন নম্বর ও সম্পূর্ণ ঠিকানা পাঠিয়ে দিন।",
+   "ধন্যবাদ। Rangpur-এর কোন এলাকা/থানা? একটু লিখে দিন।"
+  ]
+ },
+ {
+  "name": "second order after a finished one",
+  "full": true,
+  "say": [
+   "Trousers ase",
+   "Grey L 2 ta",
+   "Babu 01712345678 Pabna",
+   "Ishwardi",
+   "Trousers ase",
+   "Black M 1 ta",
+   "John, 01912345678, Banani Dhaka"
+  ],
+  "expect": [
+   "Assalamualaikum! জি, Trouser অর্ডার করতে পারবেন। দাম ১০৫০ টাকা। কোন কালারের কোন সাইজ কয়টি করে নিতে চান?\n\nস্টকে আছে:\nBlack - S, M, L, XL\nGrey - S, M, L, XL\nNavy - S, M, L, XL",
+   "জি, আপনার অর্ডার: Trouser — Grey L ২টি। পণ্যের মোট দাম ২১০০ টাকা। ডেলিভারি: ঢাকা ৬০, ঢাকার বাইরে ১২০, ২ থেকে ৪ দিন। অর্ডার কনফার্ম করতে আপনার নাম, ফোন নম্বর ও সম্পূর্ণ ঠিকানা পাঠিয়ে দিন।",
+   "ধন্যবাদ। Pabna-এর কোন এলাকা/থানা? একটু লিখে দিন।",
+   "জি, Trouser — Grey L ২টি। সব মিলিয়ে ২২২০ টাকা (ডেলিভারি চার্জ ১২০ টাকা সহ)। পেমেন্ট: ক্যাশ অন ডেলিভারি, পণ্য হাতে পেয়ে টাকা দেবেন। \nনাম: Babu\nফোন: 01712345678\nঠিকানা: Ishwardi, Pabna\n আমাদের টিম তথ্যগুলো যাচাই করে দ্রুত অর্ডার কনফার্ম করে আপনাকে জানাবে।",
+   "Assalamualaikum! জি, Trouser অর্ডার করতে পারবেন। দাম ১০৫০ টাকা। কোন কালারের কোন সাইজ কয়টি করে নিতে চান?\n\nস্টকে আছে:\nBlack - S, M, L, XL\nGrey - S, M, L, XL\nNavy - S, M, L, XL",
+   "জি, আপনার অর্ডার: Trouser — Black M ১টি। পণ্যের মোট দাম ১০৫০ টাকা। ডেলিভারি: ঢাকা ৬০, ঢাকার বাইরে ১২০, ২ থেকে ৪ দিন। অর্ডার কনফার্ম করতে আপনার নাম, ফোন নম্বর ও সম্পূর্ণ ঠিকানা পাঠিয়ে দিন।",
+   "জি, Trouser — Black M ১টি। সব মিলিয়ে ১১১০ টাকা (ডেলিভারি চার্জ ৬০ টাকা সহ)। পেমেন্ট: ক্যাশ অন ডেলিভারি, পণ্য হাতে পেয়ে টাকা দেবেন। \nনাম: John\nফোন: 01912345678\nঠিকানা: Banani Dhaka\n আমাদের টিম তথ্যগুলো যাচাই করে দ্রুত অর্ডার কনফার্ম করে আপনাকে জানাবে।"
+  ]
  }
 ];
 const record = process.argv.includes('--record');
