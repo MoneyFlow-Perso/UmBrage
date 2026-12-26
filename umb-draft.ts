@@ -2179,15 +2179,27 @@ return J({ error: 'could not read products or variants (' + String((pr.error ?? 
     for (let i = msgs.length - 3; i >= 0; i--) if (msgs[i].role === 'user' && /^\s*\d{3,9}\s*$/.test(String(msgs[i].content)) && msgs[i + 1]?.role === 'assistant') msgs.splice(i, 2);
     // after "not in stock, another option?" the new colour / size replaces the refused one
     for (let i = msgs.length - 2; i > 0; i--) if (msgs[i].role === 'assistant' && /স্টকে নেই[\s\S]*অন্য কোনো অপশন/.test(String(msgs[i].content)) && /(?<![a-z])(black|white|navy|blue|red|green|gr[ae]y|xs|s|m|l|xl|xxl)(?![a-z])/i.test(String(msgs[i + 1].content))) msgs.splice(i - 1, 2);
-    // the SAME product asked again after a finished order: start fresh, the finished one stays with the team
+    // the SAME product asked again after a finished order: its reply does not use the availability wording, so start at the question itself
     {
       let done = -1; msgs.forEach((x, i) => { if (x.role === 'assistant' && /টিম তথ্যগুলো যাচাই|team will check the details/i.test(String(x.content))) done = i; });
       if (done >= 0) {
         const again = new RegExp('^\\s*(?:is\\s+)?(' + names + ')s?\\s+(?:ase|ache|asa|available|আছে)\\s*[?？.]*$', 'i');
         for (let i = msgs.length - 1; i > done; i--) {
           const y = msgs[i].role === 'user' ? again.exec(String(msgs[i].content).trim()) : null;
-          if (y && String(msgs[done].content).includes(y[1] + ' — ')) { msgs.splice(0, i); break; }
+          if (y && String(msgs[done].content).toLowerCase().includes(y[1].toLowerCase() + ' — ')) { msgs.splice(0, i); break; }
         }
+      }
+    }
+    // v10.41: after a finished order, once we have answered "Is <product> available?" everything from that question on is a NEW order (any wording, one word per message too), unless the customer speaks of changing / cancelling the old one
+    {
+      let done = -1; msgs.forEach((x, i) => { if (x.role === 'assistant' && /টিম তথ্যগুলো যাচাই|team will check the details/i.test(String(x.content))) done = i; });
+      for (let k = msgs.length - 2; done >= 0 && k > done; k--) {
+        const c = String(msgs[k].content);
+        if (msgs[k].role !== 'assistant' || msgs[k - 1].role !== 'user') continue;
+        if (!PN.some((p) => c.includes(p + ' অর্ডার করতে পারবেন') || c.includes('Yes, ' + p + ' is available'))) continue;
+        const later = msgs.slice(k + 1).filter((x) => x.role === 'user').map((x) => String(x.content)).join(' ');
+        if (!/change|cancel|instead|bodol|bodle|(?<![a-z])ager(?![a-z])|previous|বদল|বাতিল|ক্যান্সেল|আগের/i.test(later)) msgs.splice(0, k - 1);
+        break;
       }
     }
     const lastI = msgs.length - 1;
@@ -2225,17 +2237,6 @@ return J({ error: 'could not read products or variants (' + String((pr.error ?? 
       if (one.length === 1 && n && Number(n[3]) > 1 && (!n[1] || (n[1].toLowerCase() === one[0][2].toLowerCase() && n[2].toUpperCase() === one[0][3]))) {
         const first = msgs.findIndex((x, i) => x.role === 'user' && msgs[i + 1]?.role === 'assistant' && String(msgs[i + 1].content).includes(' — ' + one[0][2] + ' ' + one[0][3]));
         if (first >= 0) msgs.splice(first, msgs.length - first, { ...msgs[lastI], content: one[0][1] + ' ' + one[0][2] + ' ' + one[0][3] + ' ' + n[3] + ' ta den' });
-      }
-    } else if (sent && cur) {
-      // after a finished order: a colour / size answering "which colour / size" of ANOTHER product is that product, added
-      const q = prevBot[prevBot.length - 1] ?? '';
-      const other = PN.find((p) => q.includes(p + ' অর্ডার করতে পারবেন') || q.includes('Yes, ' + p + ' is available'));
-      const full = /^([A-Za-z]+)[,\s]+(?:size\s+)?(xs|s|m|l|xl|xxl)(?:[,\s]+(\d+)\s*(?:ta|ti|pcs|pieces?)?)?(?:\s+(?:den|nibo))?[.!]*$/i.exec(cur);
-      if (other && full && !lastSum.includes(other + ' — ')) {
-        // the finished order stays with the team; this is a fresh one
-        const en = /\b(size|pieces?)\b/i.test(cur) || q.includes('Yes, ' + other);
-        msgs.splice(0, lastI, ...([{ ...msgs[lastI], content: en ? 'Is ' + other + ' available?' : other + ' ase?' }, { ...msgs[lastI], role: 'assistant', content: q }] as any[]));
-        if (!en) msgs[msgs.length - 1].content = full[1] + ' ' + full[2].toUpperCase() + (full[3] ? ' ' + full[3] + ' ta' : '') + ' nibo';
       }
     }
   }
