@@ -290,7 +290,15 @@ const BNW = ['dam', 'koto', 'taka', 'kemon', 'ache', 'achhe', 'lagbe', 'hobe', '
 BNW.push(...'ase ashe asey asche asbe ashbe achi achen acho asen asi nai nei nay koyta koita koyek kobe kokhon kotokkhon kothay kothai konta kemne keno kno kar kake kisu kichu kichhu kono amake amader amra apnake apnader tumi tomar tomake tora tor tader oder laage lagse lagche hobena hoy hoye hoilo holo hocche hoche hobo hoyna hoyni korte korben koren kori korsi korchi korechi korechen korsen koira diben diye dilam dite dien niben nite nilam nebo paben pai pete pelam pailam paici paisi paichi pacchi pathan pathaben pathabo pathai pathaite pathaiyen jabe jaben jabo aschi chaiche chaibo chacchi dekhan dekhte dekhi dekhabo dekhlam dekhechi bolen bolun bolbo bolte bolsen janan janaben janaite jante jani janina bujhlam bujhi bujhte shuni shunun vai bhaiya vaiya apu apa dada didi salam slm assalamualaikum walaikum valo bhalo bhal thik thikase thikache accha acha achha ji jii dhonnobad dhonyobad jama rong ekta duita tinta charta pachta duto eta ota seta ei oi erokom ekdom ekhon akhon ekhono abar tarpor tahole tobe kintu jodi jokhon tokhon shudhu sudhu shob sobar onek onno alada dorkar proyojon boro choto chhoto chotto kom beshi besi bisi dami sosta soshta takay takar toka bikel sokal raat shondha sondha dupur aj aaj ajke kalke porshu ekhoni taratari jaldi druto somoy din dine ghonta'.split(' '));
 // v4.8: the same Banglish words as umb-auto and the page (keep the three lists the same).
 BNW.push(...'o ar ebong kintu tobe tahole tahle othoba ba jodi tai karon mane mone moto shudhu sudhu ektu aro aaro abar abr ekhon ekhoni akhon akhoni aj aaj kal pore tarpor tarpore sathe sathey sheshe shesh se tar tara ora eta ota eita oita ei oi emon oirokom erokom ekhane okhane ekhaney okhaney onek kom besi beshi sob shob shobgulo sobgulo gulo guli khana tuku duita tinta charta dui naki kina kine keu kar kake konta kotota koyta koita koy kotodin kothay kothai keno kemon kibhabe kivabe kemne kobe kokhon nite niye nibo nebo nilam nisi nichi nicchi kinbo kinlam kinte kena kenar dite dibo diben dilam disi dichi dicchi diyen diyo dao den pathao pathan pathaiyen pathaiben pathaiso pathailam pathaisi pathaichi pathaichhi pathabo pathaben dekhao dekhaben dekhan dekhi dekhbo dekhlam dekhsi korbo korben korlam korsi korchi korechi korechen korte kore koro korun koren hoise hoyeche hoyese hosse hoilo hoye holo hoy hobe hobena hoyni hoyto hoite hocche hochhe hoche hoitese hoibo hoibe gese gechhe gelo jabe jabo jaben jacche ashbo ashben ashche ashle esechi ese pelam pelei peyechi paici paisi pailam painai paini pabo paba paben pabona pawa pete pai lagbe lagse lagtese lagche laage lagena lage laagbe chai chaichi chaitesi chaitechi chacchi chaibo chaiben chaina chaite chaitam dorkar dorkari bolbo bolen bolun boli bolsi bolechi bolchi bolte janaben janan janabo janaiyen janaite jani janina jante bujhi bujhlam bujhsi bujhte bujhini thik thikase thikache valo bhalo bhal accha acha achha hya haa ha hae ji jii na nah nahi nai nei nam thikana thikanay baire bahire bahir taka tk dam daam mullo mulyo taratari jaldi vai bhai bhaiya vaiya apu apa dada didi salam slm walaikum wassalam waalaikum assalamualaikum assalamu dhonnobad dhonyobad dhonnobaad kalo sada lal sobuj holud golapi khoyeri komola boro choto chhoto ta ti'.split(' '));
-const hasBn = (s: string) => /[\u0980-\u09FF]/.test(s);
+const hasBn = (s: string) => /[\u0980-\u09F1\u09F4-\u09FF]/.test(s); // v10.42: ৳ is not a Bangla letter
+// v10.42: the language of the chat = the customer's last message that clearly shows one (null = none does)
+const custLang = (list: string[]): 'bn' | 'en' | null => {
+  for (let i = list.length - 1; i >= 0; i--) {
+    if (custBn(list[i])) return 'bn';
+    if (/\b(the|is|are|was|what|how|which|where|when|why|can|could|do|does|have|has|will|would|you|your|i|my|we|want|need|with|for|please|any|available|much)\b/i.test(list[i])) return 'en';
+  }
+  return null;
+};
 const custBn = (s: string) => hasBn(s) || s.toLowerCase().split(/[^a-z]+/).some((w) => BNW.indexOf(w) > -1 && w !== 'er' && w !== 'ar');
 const escRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 // Any letter that is not Latin or Bangla (Thai, Arabic, Cyrillic, Hindi ... every other script) is a glitch.
@@ -1952,7 +1960,9 @@ return J({ error: 'could not read products or variants (' + String((pr.error ?? 
   // v10.24: every spelling of "ase" (is there?) is read as "ase", so the fixed availability layout answers it
   for (const x of msgs) if (x.role === 'user') x.content = String(x.content).replace(/(^|[^A-Za-z])(?:asa|ace|asse|asey|asay|aase|aace|achey|achhe|acche|asce|aache)(?![A-Za-z])(?!\s*(?:kor|rakh))/gi, '$1ase').replace(/আচে/g, 'আছে');
   // v10.26: cut the chat at the last finished order when the customer has moved on to a new product
-  let oldChange = false; // asks to add to / change the finished order -> staff
+  // v10.42: taken before any wording is rewritten below
+const CHAT_LANG = custLang(msgs.filter((x) => x.role === 'user').map((x) => String(x.content)));
+let oldChange = false; // asks to add to / change the finished order -> staff
   {
     const at = closedAt(msgs);
     if (at >= 0) {
@@ -2207,13 +2217,15 @@ return J({ error: 'could not read products or variants (' + String((pr.error ?? 
     const prevBot = msgs.slice(0, lastI).filter((x) => x.role === 'assistant').map((x) => String(x.content));
     const lastSum = prevBot.slice().reverse().find((x) => x.includes(' — ')) ?? '';
     const sent = prevBot.some((x) => /টিম তথ্যগুলো যাচাই|team will check the details/i.test(x));
-    const quick = (text: string, human: boolean, tag: string) => J({ text, language: 'bn', intent: 'general', result: human ? 'HANDOVER' : 'OK', needs_human: human, reason: human ? 'unknown_detail' : null, model: 'rules', left: t.data, script_ok: true, fixes: [tag] });
+    const EN = CHAT_LANG === 'en';
+    const quick = (text: string, human: boolean, tag: string) => J({ text, language: EN ? 'en' : 'bn', intent: 'general', result: human ? 'HANDOVER' : 'OK', needs_human: human, reason: human ? 'unknown_detail' : null, model: 'rules', left: t.data, script_ok: true, fixes: [tag] });
     if (/^(delivery|ডেলিভারি)\s*(charge|চার্জ)(\s+(koto|কত))?\s*[?？]*$/i.test(cur) && lastSum) {
-      if (/ডেলিভারি ফ্রি/.test(lastSum)) return quick('আপনার এই অর্ডারে ডেলিভারি ফ্রি।', false, 'deliv_free');
+      if (/ডেলিভারি ফ্রি/.test(lastSum)) return quick(EN ? 'Delivery is free for this order.' : 'আপনার এই অর্ডারে ডেলিভারি ফ্রি।', false, 'deliv_free');
       const st: any = (await sb.from('umb_settings').select('delivery_dhaka,delivery_outside').eq('business_id', biz).maybeSingle()).data;
+      if (EN) return quick('Delivery charge: ' + Number(st?.delivery_dhaka ?? 60) + ' taka inside Dhaka, ' + Number(st?.delivery_outside ?? 120) + ' taka outside Dhaka.', false, 'deliv_rates');
       return quick('ডেলিভারি চার্জ: ঢাকার ভেতরে ' + toBn(Number(st?.delivery_dhaka ?? 60)) + ' টাকা, ঢাকার বাইরে ' + toBn(Number(st?.delivery_outside ?? 120)) + ' টাকা।', false, 'deliv_rates');
     }
-    if (/(shop|dokan|showroom|outlet|দোকান|শোরুম|শপ)/i.test(cur) && /(kothay|kothai|koi|where|location|address|thikana|কোথায়|কোথায়|ঠিকানা)/i.test(cur)) return quick('আমাদের শপের ঠিকানাটি টিম আপনাকে জানিয়ে দেবে।', true, 'shop_where');
+    if (/(shop|dokan|showroom|outlet|দোকান|শোরুম|শপ)/i.test(cur) && /(kothay|kothai|koi|where|location|address|thikana|কোথায়|কোথায়|ঠিকানা)/i.test(cur)) return quick(EN ? 'Our team will send you our shop address.' : 'আমাদের শপের ঠিকানাটি টিম আপনাকে জানিয়ে দেবে।', true, 'shop_where');
     // two products, each with its own colour and size, in one message (also in earlier turns, so it is not asked again)
     const two = new RegExp('^\\s*(' + names + ')\\s+([^,\\n]*?)\\s*(?:,|\\bar\\b|\\band\\b|\\n)\\s*(' + names + ')\\s+(.+?)\\s*$', 'i');
     const hasCS = (x: string) => /(?<![a-z])(xs|s|m|l|xl|xxl)(?![a-z])/i.test(x) && /black|white|navy|blue|red|green|gr[ae]y|কালো|সাদা/i.test(x);
@@ -2232,9 +2244,9 @@ return J({ error: 'could not read products or variants (' + String((pr.error ?? 
       // handled above
     } else if (!sent && lastSum && cur) {
       // "2 ta den" / "Black M 2 ta den" with one item in the order: that item becomes 2 pieces
-      const one = [...lastSum.matchAll(new RegExp('(' + names + ') — ([A-Za-z]+) ([A-Z0-9]+) ([০-৯0-9]+)টি', 'gi'))];
-      const n = /^(?:([A-Za-z]+)\s+([A-Za-z0-9]{1,4})\s+)?(\d{1,2})\s*(ta|ti|pcs|টা|টি)(\s+(den|din|dao|nibo|nebo|দিন|দেন))?[.!।]*$/i.exec(cur);
-      if (one.length === 1 && n && Number(n[3]) > 1 && (!n[1] || (n[1].toLowerCase() === one[0][2].toLowerCase() && n[2].toUpperCase() === one[0][3]))) {
+      const one = [...lastSum.matchAll(new RegExp('(' + names + ') — ([A-Za-z]+) ([A-Z0-9]+) (?:([০-৯0-9]+)টি|× ?([0-9]+))', 'gi'))];
+      const n = /^(?:([A-Za-z]+)\s+([A-Za-z0-9]{1,4})\s+)?(\d{1,2})\s*(ta|ti|pcs|pieces?|টা|টি)?(\s+(den|din|dao|nibo|nebo|please|দিন|দেন))?[.!।]*$/i.exec(cur);
+      if (one.length === 1 && n && Number(n[3]) > 1 && (!!n[4] || !!n[1]) && (!n[1] || (n[1].toLowerCase() === one[0][2].toLowerCase() && n[2].toUpperCase() === one[0][3]))) {
         const first = msgs.findIndex((x, i) => x.role === 'user' && msgs[i + 1]?.role === 'assistant' && String(msgs[i + 1].content).includes(' — ' + one[0][2] + ' ' + one[0][3]));
         if (first >= 0) msgs.splice(first, msgs.length - first, { ...msgs[lastI], content: one[0][1] + ' ' + one[0][2] + ' ' + one[0][3] + ' ' + n[3] + ' ta den' });
       }
@@ -2390,7 +2402,7 @@ if (!template && !follow) {
         const EN_SIG = /\b(the|is|are|was|what|how|which|where|when|why|can|could|do|does|have|has|will|would|you|your|i|my|we|want|need|with|for|please)\b/gi;
         const EN_NOW = /\b(the|is|are|was|what|how|which|where|when|why|can|could|do|does|have|has|will|would|you|your|i|my|we|want|need|with|for|please|this|that|it|of|in|any|available|much)\b/gi;
 const enNow = !custBn(lastUser) && lastUser.trim().split(/\s+/).length >= 3 && (lastUser.match(EN_NOW) ?? []).length >= 2 && !/trxid|balance/i.test(lastUser);
-const cBn = enNow ? false : custBn(lastUser) || msgs.filter((x) => x.role === 'user').slice(-3).some((x) => custBn(String(x.content))) || (lastUser.trim().split(/\s+/).length <= 4 && !(lastUser.match(EN_SIG) ?? []).length && msgs.filter((x) => x.role === 'assistant').slice(-1).some((x) => hasBn(String(x.content))));
+const cBn = CHAT_LANG ? CHAT_LANG === 'bn' : enNow ? false : custBn(lastUser) || msgs.filter((x) => x.role === 'user').slice(-3).some((x) => custBn(String(x.content))) || (lastUser.trim().split(/\s+/).length <= 4 && !(lastUser.match(EN_SIG) ?? []).length && msgs.filter((x) => x.role === 'assistant').slice(-1).some((x) => hasBn(String(x.content))));
         const fixes: string[] = [];
         const lastAi = msgs.map((x) => x.role).lastIndexOf('assistant');
         const fresh0 = msgs.slice(lastAi + 1).filter((x) => x.role === 'user').map((x) => x.content).join('\n');
@@ -2458,6 +2470,11 @@ const cBn = enNow ? false : custBn(lastUser) || msgs.filter((x) => x.role === 'u
     if (sideT.has('exchange')) { // read on its own, so an older database without these columns changes nothing
       const q: any = await sb.from('umb_settings').select('exchange_on,exchange_text').eq('business_id', biz).maybeSingle();
       exOn = q.data?.exchange_on === true; exText = String(q.data?.exchange_text ?? '').trim() || 'জি, এক্সচেঞ্জ করা যাবে। 😊\n• পণ্য হাতে পাওয়ার ৩ দিনের মধ্যে জানাবেন।\n• পণ্যটি অব্যবহৃত ও ট্যাগসহ থাকতে হবে।\n• সাইজ বা কালার বদলাতে ডেলিভারি চার্জ আপনাকে দিতে হবে।\n• ভুল বা ত্রুটিপূর্ণ পণ্য গেলে চার্জ আমরা দেবো।\n• পছন্দের সাইজ বা কালার স্টকে থাকা সাপেক্ষে।';
+    if (!cBn) { // v10.42: English rule from its own box; without it the team answers, never Bangla in an English chat
+      let en = '';
+      try { en = String((await sb.from('umb_settings').select('exchange_text_en').eq('business_id', biz).maybeSingle()).data?.exchange_text_en ?? '').trim(); } catch (_e) { /* column not there yet */ }
+      exText = en || 'Our team will tell you about exchange.';
+    }
     }
     const d = Number((st.data as any)?.delivery_dhaka ?? 60), x = Number((st.data as any)?.delivery_outside ?? 120);
     const days = /(\d+)\s*(?:to|-|–|থেকে)\s*(\d+)\s*(?:working\s*)?(?:days?|দিন)/i.exec(toEn(String((st.data as any)?.delivery ?? '')));

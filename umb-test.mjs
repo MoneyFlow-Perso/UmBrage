@@ -1098,6 +1098,88 @@ const CASES = [
    "Sure, your order: Trouser — Black M × 1. Product total: 1050 taka. Delivery: Dhaka 60, outside Dhaka 120, 2 to 4 days. To confirm your order, please send your name, phone number and full address.",
    "Sure, Trouser — Black M × 1. Total to pay: 1110 taka (including 60 taka delivery). Payment: Cash on Delivery, you pay when you receive the product. \nName: John\nPhone: 01912345678\nAddress: Banani Dhaka\n Our team will check the details and confirm your order shortly."
   ]
+ },
+ {
+  "name": "english stays english: 2 pieces then details",
+  "full": true,
+  "say": [
+   "Is trouser available?",
+   "Black",
+   "M",
+   "2 pieces",
+   "John, 01912345678, Banani Dhaka"
+  ],
+  "expect": [
+   "Assalamualaikum! Yes, Trouser is available. Price is 1050 taka. Which colour and size would you like?\n\nIn stock:\nBlack - S, M, L, XL\nGrey - S, M, L, XL\nNavy - S, M, L, XL",
+   "Yes, Black is in stock in sizes S, M, L and XL. Which size would you like?",
+   "Sure, your order: Trouser — Black M × 1. Product total: 1050 taka. Delivery: Dhaka 60, outside Dhaka 120, 2 to 4 days. To confirm your order, please send your name, phone number and full address.",
+   "Sure, your order: Trouser — Black M × 2. Product total: 2100 taka. Delivery: Dhaka 60, outside Dhaka 120, 2 to 4 days. To confirm your order, please send your name, phone number and full address.",
+   "Sure, Trouser — Black M × 2. Total to pay: 2160 taka (including 60 taka delivery). Payment: Cash on Delivery, you pay when you receive the product. \nName: John\nPhone: 01912345678\nAddress: Banani Dhaka\n Our team will check the details and confirm your order shortly."
+  ]
+ },
+ {
+  "name": "english: delivery charge",
+  "full": true,
+  "say": [
+   "Is trouser available?",
+   "Black",
+   "M",
+   "Delivery charge?"
+  ],
+  "expect": [
+   "Assalamualaikum! Yes, Trouser is available. Price is 1050 taka. Which colour and size would you like?\n\nIn stock:\nBlack - S, M, L, XL\nGrey - S, M, L, XL\nNavy - S, M, L, XL",
+   "Yes, Black is in stock in sizes S, M, L and XL. Which size would you like?",
+   "Sure, your order: Trouser — Black M × 1. Product total: 1050 taka. Delivery: Dhaka 60, outside Dhaka 120, 2 to 4 days. To confirm your order, please send your name, phone number and full address.",
+   "Delivery charge: 60 taka inside Dhaka, 120 taka outside Dhaka."
+  ]
+ },
+ {
+  "name": "english: shop location",
+  "full": true,
+  "say": [
+   "Is trouser available?",
+   "Black",
+   "M",
+   "where is your shop?"
+  ],
+  "expect": [
+   "Assalamualaikum! Yes, Trouser is available. Price is 1050 taka. Which colour and size would you like?\n\nIn stock:\nBlack - S, M, L, XL\nGrey - S, M, L, XL\nNavy - S, M, L, XL",
+   "Yes, Black is in stock in sizes S, M, L and XL. Which size would you like?",
+   "Sure, your order: Trouser — Black M × 1. Product total: 1050 taka. Delivery: Dhaka 60, outside Dhaka 120, 2 to 4 days. To confirm your order, please send your name, phone number and full address.",
+   "Our team will send you our shop address."
+  ]
+ },
+ {
+  "name": "english: exchange",
+  "full": true,
+  "say": [
+   "Is trouser available?",
+   "Black",
+   "M",
+   "exchange?"
+  ],
+  "expect": [
+   "Assalamualaikum! Yes, Trouser is available. Price is 1050 taka. Which colour and size would you like?\n\nIn stock:\nBlack - S, M, L, XL\nGrey - S, M, L, XL\nNavy - S, M, L, XL",
+   "Yes, Black is in stock in sizes S, M, L and XL. Which size would you like?",
+   "Sure, your order: Trouser — Black M × 1. Product total: 1050 taka. Delivery: Dhaka 60, outside Dhaka 120, 2 to 4 days. To confirm your order, please send your name, phone number and full address.",
+   "Our team will tell you about exchange."
+  ]
+ },
+ {
+  "name": "english: number with colour and size",
+  "full": true,
+  "say": [
+   "Is trouser available?",
+   "Black",
+   "M",
+   "Black M 2"
+  ],
+  "expect": [
+   "Assalamualaikum! Yes, Trouser is available. Price is 1050 taka. Which colour and size would you like?\n\nIn stock:\nBlack - S, M, L, XL\nGrey - S, M, L, XL\nNavy - S, M, L, XL",
+   "Yes, Black is in stock in sizes S, M, L and XL. Which size would you like?",
+   "Sure, your order: Trouser — Black M × 1. Product total: 1050 taka. Delivery: Dhaka 60, outside Dhaka 120, 2 to 4 days. To confirm your order, please send your name, phone number and full address.",
+   "Sure, your order: Trouser — Black M × 2. Product total: 2100 taka. Delivery: Dhaka 60, outside Dhaka 120, 2 to 4 days. To confirm your order, please send your name, phone number and full address."
+  ]
  }
 ];
 const record = process.argv.includes('--record');
