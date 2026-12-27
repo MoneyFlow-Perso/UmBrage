@@ -972,6 +972,9 @@ async function run(mid: string, ex: Extra) {
   try {
     const prr = await sb.from('umb_products').select('id,price_reply').eq('business_id', biz).eq('active', true);
     (prr.data ?? []).forEach((x: any) => { const q = prods.find((y: any) => y.id === x.id); if (q) q.price_reply = String(x.price_reply ?? '').trim(); });
+    // v3.27: English price reply per product (column umb_products.price_reply_en). Read on its own, so a missing column cannot break the Bangla one.
+    const prE = await sb.from('umb_products').select('id,price_reply_en').eq('business_id', biz).eq('active', true);
+    (prE.data ?? []).forEach((x: any) => { const q = prods.find((y: any) => y.id === x.id); if (q) q.price_reply_en = String(x.price_reply_en ?? '').trim(); });
   } catch { /* column not there yet */ }
   const offer = await loadOffer(biz, today);
   let nm = String(cu.data?.name ?? '').trim().split(' ')[0];
@@ -1073,7 +1076,9 @@ const discQ = isDiscQ(text);
       .gte('created_at', new Date(Date.now() - 60 * 60 * 1000).toISOString())
       .order('created_at', { ascending: false }).limit(12);
     const earlier = (back.data ?? []).filter((x: any) => !isDiscQ(String(x.body ?? '')) && bargains(String(x.body ?? ''), pset)).length;
-    const pr = op && op.price_reply ? fill(op.price_reply, { p: op, name: nm }).trim() : '';
+    // v3.27: every language gets the price reply. English: the product's English text; if only the Bangla one is written, a standard English one.
+        const prT = !op ? '' : lg === 'bn' ? (op.price_reply || '') : (op.price_reply_en || (op.price_reply ? 'I understand. {product} is {price} Tk, and the price reflects its quality. Shall I confirm your order?' : ''));
+        const pr = prT ? fill(prT, { p: op, name: nm }).trim() : '';
     const FIRM = {
       bn: 'আপনার কথাটি বুঝতে পারছি। পণ্যের মান বজায় রেখেই আমরা দাম নির্ধারণ করেছি, তাই এই দামটি কমানো সম্ভব হচ্ছে না। আপনি চাইলে এখনই অর্ডারটি কনফার্ম করে দিতে পারি। কনফার্ম করবো?',
       en: 'I understand. We have set the price to keep the quality of the product, so we cannot reduce it. If you like, I can confirm your order right now. Shall I confirm it?',
@@ -1082,7 +1087,7 @@ const discQ = isDiscQ(text);
     if (!op) reason = 'customer says the price is high - product not clear, left to the team';
     else if (earlier === 0) {
       // 1st push: the product's own price reply (with the offer line)
-      if (lg === 'bn' && pr) { decision = 'send'; outParts = [{ kind: 'text', text: pr }]; replyId = null; flagCode = 'other'; reason = 'price objection: sent the price reply of ' + op.name; wantOffer = true; offerProd = op; }
+      if (pr) { decision = 'send'; outParts = [{ kind: 'text', text: pr }]; replyId = null; flagCode = 'other'; reason = 'price objection: sent the price reply of ' + op.name; wantOffer = true; offerProd = op; }
       else {
         // no price reply written (or English): when he asked about a discount / offer and the offer applies, the offer itself is the answer
         const line = forceOffer ? await offerFor(op, true) : '';
