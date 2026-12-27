@@ -2535,7 +2535,7 @@ const cBn = CHAT_LANG ? CHAT_LANG === 'bn' : enNow ? false : custBn(lastUser) ||
     const days = /(\d+)\s*(?:to|-|–|থেকে)\s*(\d+)\s*(?:working\s*)?(?:days?|দিন)/i.exec(toEn(String((st.data as any)?.delivery ?? '')));
     // one answer per topic; null = we do not have it, so it is not guessed
     const answer = (name: string, reply: string): string | null => {
-      if (name === 'time') return days ? L(`ডেলিভারি সাধারণত ${toBn(days[1])} থেকে ${toBn(days[2])} দিনের মধ্যে পাবেন।`, `Delivery usually takes ${days[1]} to ${days[2]} days.`) : null;
+      if (name === 'time') return days && /[০-৯\d]+\s*(?:to|-|–|থেকে)\s*[০-৯\d]+\s*(?:working\s*)?(?:days?|দিন)/i.test(reply) ? '' : days ? L(`ডেলিভারি সাধারণত ${toBn(days[1])} থেকে ${toBn(days[2])} দিনের মধ্যে পাবেন।`, `Delivery usually takes ${days[1]} to ${days[2]} days.`) : null;
       if (name === 'charge') return /ডেলিভারি(?: চার্জ)?[^।]*(?:ফ্রি|[০-৯\d]+)|delivery[^.]*(?:free|\d+)/i.test(reply) ? '' : L(`ডেলিভারি চার্জ ঢাকার ভিতরে ${toBn(d)} টাকা, বাইরে ${toBn(x)} টাকা।`, `Delivery charge is ${d} taka inside Dhaka and ${x} taka outside.`);
       if (name === 'total') {
         if (/সব মিলিয়ে|total|মোট দাম/i.test(reply)) return '';
