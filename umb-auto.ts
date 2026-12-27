@@ -1012,7 +1012,7 @@ async function run(mid: string, ex: Extra) {
       .gte('created_at', new Date(Date.now() - 30 * 60 * 1000).toISOString())
       .order('created_at', { ascending: false }).limit(5);
     for (const x of pv.data ?? []) {
-            const n2 = norm(ukMap(String(x.body ?? '').replace(/^\[(image|video|document)\]\s*/i, ''), ukOk));
+            const n2 = norm(ukMap(String(x.body ?? '').replace(/^\[(image|video|document)\]\s*/i, ''), ukOk)).replace(/হুডি\S*/g, 'hoodie').replace(/জ্যাকেট\S*/g, 'jacket').replace(/টি[\s-]*শার্ট\S*/g, 't shirt').replace(/ট্রাউজার\S*/g, 'trouser').replace(/শার্ট\S*/g, 'shirt').replace(/প্যান্ট\S*/g, 'pant');
       const f = n2 ? findProd(n2.split(' '), n2, prods) : null;
       if (f) { ctxProd = f; break; }
     }

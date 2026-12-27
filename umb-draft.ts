@@ -145,7 +145,7 @@ const addrIn = (us: string[], name: string, prods: any[] = []) => {
   for (let i = us.length - 1; i >= 0; i--) {
     const rest = toEn(us[i]).replace(PHONE_G, '\n');
     if (!isAddr(rest.replace(/\n/g, ' ')) && !(PHONE_RE.test(toEn(us[i])) && shortAddr(rest.replace(/\n/g, ' ')))) continue;
-    const lab = /(?:address|thikana|ঠিকানা)\s*[:\-ঃ]\s*([\s\S]+)$/i.exec(rest);
+    const lab = /(?:address|thikana|ঠিকানা)(?:\s+is)?(?:\s*[:\-ঃ]\s*|\s+)((?=[\s\S]*[,\d০-৯])[\s\S]+)$/i.exec(rest);
     return (lab ? lab[1] : rest).split(/[\n,;|]+/).map((x) => (name ? x.split(name).join(' ') : x).replace(/^\s*(amar\s+)?(nam|name|number|num|phone number|mobile number)\s*$/i, '').replace(/^\s*(amar\s+)?(basa|thikana)\s+/i, '').replace(/^\s*(name|nam|নাম|phone|mobile|ফোন|মোবাইল)\s*[:\-ঃ]?\s*/i, '').replace(/\s+/g, ' ').trim()).filter((x) => /[A-Za-z\u0980-\u09FF0-9]/.test(x) && !namedProds(x, prods).length && !/(^|\s)(nibo|nebo|lagbe|order)(\s|$)|নিবো|নেবো|লাগবে|অর্ডার/i.test(x)).join(', ');
   }
   return '';
@@ -295,7 +295,7 @@ const hasBn = (s: string) => /[\u0980-\u09F1\u09F4-\u09FF]/.test(s); // v10.42: 
 const custLang = (list: string[]): 'bn' | 'en' | null => {
   for (let i = list.length - 1; i >= 0; i--) {
     if (custBn(list[i])) return 'bn';
-    if (/\b(the|is|are|was|what|how|which|where|when|why|can|could|do|does|have|has|will|would|you|your|i|my|we|want|need|with|for|please|any|available|much)\b/i.test(list[i])) return 'en';
+    if (/\b(the|is|are|was|what|how|which|where|when|why|can|could|do|does|have|has|will|would|you|your|i|my|we|want|need|with|for|please|any|available|much|change|instead|remove|switch|give)\b/i.test(list[i])) return 'en';
   }
   return null;
 };
@@ -1962,9 +1962,54 @@ return J({ error: 'could not read products or variants (' + String((pr.error ?? 
 // v10.44: "give me 2 White M" / "I want two Navy L" - a count before a colour, after an asking word, is pieces
 const QTY_ASK = new RegExp('\\b(give me|send me|send|want|need|take|order)\\s+([1-9]|one|two|three|four|five)\\s+(?=(?:' + Object.keys(COLOR_ALIAS).join('|') + ')\\b)', 'gi');
 for (const x of msgs) if (x.role === 'user') x.content = String(x.content).replace(QTY_ASK, (_m: string, a: string, n: string) => a + ' ' + (['one', 'two', 'three', 'four', 'five'].indexOf(n.toLowerCase()) + 1 || n) + ' pcs ');
+// v10.45: every way of swapping one product for another is read as "X er bodole Y", and English order openings as "... nibo"
+const RAW_USER = msgs.filter((x) => x.role === 'user').map((x) => String(x.content));
+const SWAP_OFF = /(?<![a-z])(bad\s*(?:den|din|dao|diye|diya)?|na|nah|lagbe\s*na|nibo\s*na|nebo\s*na|remove|cancel\s*kor[ea]|er\s*bodole?|er\s*bodle|er\s*poriborte)(?![a-z])|বাদ|লাগবে না|নিব না|নেব না|বদলে|পরিবর্তে/i;
+{
+  let had: any[] = [];
+  for (const x of msgs) {
+    if (x.role !== 'user') continue;
+    let u = String(x.content);
+    const parts = u.split(/[,।;\n]|(?<![a-z])(?:and\s+)?(?=give me|add )/i).map((v) => v.trim()).filter(Boolean);
+    const now = namedProds(u, prods);
+    let off: any = null, on = '';
+    const io = /\binstead\s+of\s+(?:the\s+)?(.+)$/i.exec(u);
+    if (io) { off = namedProds(io[1], prods)[0] ?? null; on = u.slice(0, io.index); }
+    const ch = /^\s*(?:please\s+)?(?:change|switch|replace)\b.*?\b(?:to|with)\s+(.+)$/i.exec(u);
+    if (!off && ch && had.length === 1 && namedProds(ch[1], prods).some((q: any) => q !== had[0])) { off = had[0]; on = ch[1]; }
+    if (!off && parts.length > 1) {
+      const gone = parts.find((v) => SWAP_OFF.test(v) && namedProds(v, prods).length === 1 && had.includes(namedProds(v, prods)[0]));
+      if (gone) { off = namedProds(gone, prods)[0]; on = parts.filter((v) => v !== gone).join(', '); }
+    }
+    if (!off && now.length === 2) {
+      const m2 = /^(.*?(?:cancel\s*kor[ea]|bad\s*diye))\s+(.+)$/i.exec(u);
+      if (m2 && namedProds(m2[1], prods).length === 1) { off = namedProds(m2[1], prods)[0]; on = m2[2]; }
+    }
+    if (off && had.includes(off) && namedProds(on, prods).some((q: any) => q !== off)) {
+      u = off.name + ' er bodole ' + on.replace(/(?<![a-z])(remove|give me|instead|please)(?![a-z])|বাদ দিন/gi, ' ').replace(/\s+/g, ' ').trim();
+      had = had.filter((q) => q !== off);
+    } else if (/^\s*(?:hi[, ]+|hello[, ]+)?(?:i\s+(?:want|need|would like|will take)|i'd like|can i (?:order|get|have))\b/i.test(u) && !/\b(to know|to see|price|photo|picture|delivery|discount)\b/i.test(u) && now.length && Object.keys(COLOR_ALIAS).some((c) => new RegExp('\\b' + c + '\\b', 'i').test(u))) {
+      u = u.replace(/^\s*(?:hi[, ]+|hello[, ]+)?(?:i\s+(?:want|need|would like|will take)|i'd like|can i (?:order|get|have))(?:\s+to\s+(?:order|buy))?\s*/i, '').replace(/(?<![a-z])(\d)\s+(?=(?:[a-z-]+\s+){0,2}(?:black|white|navy|grey))/i, '$1 pcs ').replace(/[?.!]+$/, '') + ' nibo';
+    }
+    for (const q of namedProds(u, prods)) if (q !== off && !had.includes(q)) had.push(q);
+    x.content = u;
+  }
+}
   // v10.26: cut the chat at the last finished order when the customer has moved on to a new product
   // v10.42: taken before any wording is rewritten below
-const CHAT_LANG = custLang(msgs.filter((x) => x.role === 'user').map((x) => String(x.content)));
+// v10.46: "Black M 1" after a delivery / discount answer is still an order pick
+{
+  const BARE = new RegExp('^\\s*(?:(?:ok|okay|then|tahole|accha|acha)[\\s,.]+)?((?:' + Object.keys(COLOR_ALIAS).join('|') + ')[\\s,]+(?:xxl|xl|s|m|l|\\d{2}))(?:[\\s,]+([1-3]|one|two|three))?(?:\\s*(?:pc|pcs|piece|pieces))?\\s*[.!]*$', 'i');
+  let lastShop = '', known = false, ordered = false;
+  for (const x of msgs) {
+    const c9 = String(x.content);
+    if (x.role !== 'user') { lastShop = c9; if (/আপনার অর্ডার:|your order:/i.test(c9)) ordered = true; continue; }
+    const hit = BARE.exec(c9);
+    if (hit && known && !ordered && lastShop && !/কোন (কালার|সাইজ)|which (colou?r|size)/i.test(lastShop)) x.content = hit[1] + ' ' + (['one', 'two', 'three'].indexOf(String(hit[2] ?? '').toLowerCase()) + 1 || hit[2] || 1) + ' pcs nibo';
+    if (namedProds(c9, prods).length) known = true;
+  }
+}
+const CHAT_LANG = custLang(RAW_USER);
 let oldChange = false; // asks to add to / change the finished order -> staff
   {
     const at = closedAt(msgs);
@@ -4024,6 +4069,34 @@ if (!follow && !template && orderNow) {
         }
       }
     } catch (e) { console.error('order meaning', e); }
+  }
+}
+// v10.45: last step before the AI - a plain question about the catalogue is answered from the product list (availability, price, colours, sizes)
+{
+  const f = String(fresh).trim();
+  const team = /discount|ডিসকাউন্ট|offer|অফার|ছাড়|deliver|ডেলিভারি|charge|চার্জ|bkash|nagad|payment|advance|return|exchange|refund|ফেরত|বদল|cancel|বাতিল|change|photo|picture|chobi|ছবি|address|shop|dokan|দোকান|quality|fabric|kapor|কাপড়|wash|complain|\bkobe\b|কবে|lagbe\s*na|nibo\s*na|লাগবে না|bad\s*den|বাদ/i;
+  const ask = /price|cost|how much|\bdam\b|koto|দাম|কত|\bas[eh]e?\b|ache|achhe|আছে|available|stock|colou?rs?|কালার|sizes?|সাইজ|looking for|\bsee\b|dekh|দেখ|do you (have|sell)|\bany\b|lagbe|লাগবে|nibo|nite chai|নিতে|নিব|want|need|buy|order|অর্ডার/i;
+  const all9 = /what (do|are) (you|u) (sell|have)|your (products|items|collection)|\bki ki (ache|ase)|কী কী|কি কি/i;
+  const named = namedProds(f, prods);
+  if (f.length <= 160 && !team.test(f) && !/01\d{9}/.test(toEn(f)) && (named.length ? ask.test(f) : all9.test(f))) {
+    const vrows: any[] = va.data ?? [];
+    const ck = pickKey(vrows, /colou?r/i, ['color', 'colour']), zk = pickKey(vrows, /size/i, ['size']);
+    const list = named.length ? named : prods.slice(0, 12);
+    const blocks = list.map((p: any) => {
+      const got = vrows.filter((v: any) => v.product_id === p.product_id && v.in_stock === true);
+      const by = new Map<string, string[]>();
+      for (const v of got) { const c = String(v[ck] ?? ''); if (!by.has(c)) by.set(c, []); const z = String(v[zk] ?? ''); if (z && !by.get(c)!.includes(z)) by.get(c)!.push(z); }
+      const lines = [...by].map(([c, z]) => (c ? c + (z.length ? ' - ' : '') : '') + z.sort(sizeCmp).join(', '));
+      const price = cBn ? toBn(p.price) + ' টাকা' : p.price + ' Tk';
+      if (!named.length) return p.name + ' - ' + price;
+      if (!got.length) return cBn ? `দুঃখিত, ${p.name} এখন স্টকে নেই।` : `Sorry, ${p.name} is out of stock right now.`;
+      const head = cBn ? `${p.name} অর্ডার করতে পারবেন। দাম ${price}।` : `${p.name} is available. Price: ${price}.`;
+      return head + (st.data?.show_sizes === false ? '' : '\n' + (cBn ? 'স্টকে আছে:' : 'In stock:') + '\n' + lines.join('\n'));
+    });
+    const askQ = cBn ? (named.length ? 'কোন কালারের কোন সাইজ কয়টি করে নিতে চান?' : 'কোন পণ্যটি দেখতে চান?') : (named.length ? 'Which colour and size would you like, and how many?' : 'Which product would you like to see?');
+    const hi = msgs.some((x) => x.role !== 'user') ? '' : 'Assalamualaikum! ';
+    const text = hi + (cBn ? 'জি, ' : '') + (named.length ? blocks.join('\n\n') : (cBn ? 'আমাদের কাছে আছে:' : 'We have:') + '\n' + blocks.join('\n')) + '\n\n' + askQ;
+    return new Response(JSON.stringify({ result: 'OK', text, needs_human: false, intent: 'general', language: cBn ? 'bn' : 'en', fixes: ['catalogue', 'result:OK'], left: t.data }), { status: 200, headers: { ...cors, 'Content-Type': 'application/json' } });
   }
 }
 // v8.0 (1/2): code-only mode. umb-auto asks for quick answers with code_only: true. Everything above this line is built in code; from here on the AI would be needed, so nothing is answered and no AI call is made.
