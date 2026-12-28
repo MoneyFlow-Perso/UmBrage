@@ -3529,7 +3529,8 @@ prodCard=function(p){
  var I=function(n,l,v,t){return h('div',{},h('label',{},l),h('input',{name:n,value:v==null?'':v,type:t||'text'}))};
  var d=h('textarea',{name:'d',rows:'3'}),pt2=h('textarea',{name:'pt',rows:'2'}),ch=h('input',{name:'act',type:'checkbox',style:'width:auto'});
  d.value=p.description||'';pt2.value=p.pitch||'';ch.checked=p.active!==false;
- var newB=function(){return{c:'',q:{},sz:[],ph:[]}};
+ pt2.style.display='none'; // Pitch is no longer used: hidden, saved text kept
+    var newB=function(){return{c:'',q:{},sz:[],ph:[]}};
  var byc={};
  p.v.forEach(function(x){var k=nk(x.c),b=byc[k];if(!b){b=newB();b.c=x.c;byc[k]=b;B.push(b)}if(x.z)b.sz.push(x.z);b.q[nk(x.z)]=x.q});
  if(!B.length)B.push(newB());
@@ -3674,7 +3675,7 @@ prodCard=function(p){
 
  var sv=h('button',{class:'pri',type:'button'},'Save product');sv.addEventListener('click',function(){save(sv)});
  box.append(h('div',{class:'two'},I('code','Product code',p.code),I('price','Price (BDT)',p.price||'','number')),I('name','Name',p.name),h('div',{class:'two'},I('cat','Category',p.category),I('cost','Cost price (BDT, staff only)',p.cost_price||'','number')),
-  h('label',{},'Description (English)'),d,h('label',{},'Pitch (sales hook used with the price)'),pt2,
+  h('label',{},'Description (English)'),d,pt2,
   h('label',{},'Colours, sizes, stock and photos'),
   h('div',{style:'font-size:12px;color:var(--muted);margin:2px 0 4px;line-height:1.5'},'Each colour has its own sizes (M, L, XL or 32, 34, 36), stock and photos. Leave the colour empty if the product has no colours. The agent uses the photos to recognise the product when a customer sends a picture.'),
   blocksEl,addC,genWrap,h('label',{},ch,' Active (the agent can talk about it)'),
@@ -4401,63 +4402,6 @@ var q=0;
 function scan(){q=0;[].forEach.call(document.querySelectorAll('input[placeholder^="M, L, XL or"]:not([data-chips])'),decorate)}
 new MutationObserver(function(){if(!q)q=requestAnimationFrame(scan)}).observe(document.body,{childList:true,subtree:true});
 scan();
-})();
-  /* ===== Price reply (v31): Bangla reply that Auto sends the first time a customer says the price is high ===== */
-(function(){
-var EX='জি, {product} এর দাম {price} টাকা। [এখানে কাপড় বা কোয়ালিটির কথা লিখুন]। দাম নির্ধারিত। অর্ডারটি কনফার্ম করবো?';
-var EX_EN='{product} is {price} Tk. [Write about the fabric or quality here]. The price is fixed. Shall I confirm your order?';
-var _pc=prodCard;
-prodCard=function(p){
- var box=_pc(p);
- try{
-  var pt=box.querySelector('textarea[name=pt]');
-  if(!pt||box.querySelector('[data-prr]'))return box;
-  var ta=h('textarea',{rows:'4',placeholder:'জি, {product} এর দাম {price} টাকা। ... অর্ডারটি কনফার্ম করবো?'});
-  var te=h('textarea',{rows:'4',placeholder:'{product} is {price} Tk. ... Shall I confirm your order?'});
-   var st=h('div',{style:'font-size:13px;line-height:1.5;margin:4px 0'});
-  var pv=h('div',{style:'font-size:13px;line-height:1.5;margin:4px 0;color:var(--muted);white-space:pre-wrap'});
-  var say=function(t,c){st.textContent=t;st.style.color=c||'var(--muted)'};
-  var fill=function(t){return String(t||'').replace(/\{product\}/g,p.name||'').replace(/\{price\}/g,String(p.price||'')).replace(/\{code\}/g,p.code||'').replace(/\{name\}/g,'Rahim')};
-  var showPv=function(){var v=ta.value.trim();pv.textContent=v?('Customer sees: '+fill(v)):''};
-  ta.addEventListener('input',showPv);
-  var sv=h('button',{class:'pri',type:'button'},'Save price reply');
-  var ex=h('button',{type:'button',style:'margin-left:8px'},'Use example');
-  ex.addEventListener('click',function(){ta.value=EX;if(!te.value.trim())te.value=EX_EN;showPv();say('Replace the [ ... ] part with your own words, then Save.')});
-  sv.addEventListener('click',async function(){
-   var v=ta.value.trim(),e=te.value.trim();
-   if(!p.id){say('Save the product first, then write its price reply.','#fb7185');return}
-   if(/[\[\]]/.test(v)){say('Replace the [ ... ] part with your own words first.','#fb7185');return}
-   if(v&&!/[\u0980-\u09FF]/.test(v)){say('Write it in Bangla.','#fb7185');return}
-   if(/[\u00C0-\u024F\u0590-\u08FF\u0E00-\u0EFF]/.test(v)){say('There is a broken letter in the text (not Bangla or English). Retype that word.','#fb7185');return}
-   if(/\{(?!(product|price|name|code)\})[^}]*\}/.test(v)){say('Only {product}, {price}, {name} and {code} can be used inside { }.','#fb7185');return}
-   if(v.length>700){say('Too long. Keep it under 700 letters.','#fb7185');return}
-   if(/[\u0980-\u09FF]/.test(e.replace(/\u09F3/g,''))){say('Write the English box in English.','#fb7185');return}
-    if(/[\[\]]/.test(e)){say('Replace the [ ... ] part in the English box first.','#fb7185');return}
-    if(/\{(?!(product|price|name|code)\})[^}]*\}/.test(e)){say('Only {product}, {price}, {name} and {code} can be used inside { }.','#fb7185');return}
-    if(e.length>700){say('English text is too long. Keep it under 700 letters.','#fb7185');return}
-    sv.disabled=true;say('Saving...');
-   try{
-    var r=await sb.from('umb_products').update({price_reply:v||null,price_reply_en:e||null}).eq('id',p.id).select('id');
-    if(r.error)throw r.error;
-    if(!r.data||!r.data.length)throw new Error('not saved (no permission, or the product no longer exists)');
-    say(v||e?'Saved. Auto will send this the first time a customer says the price is high or cheaper elsewhere.':'Saved as empty. The team answers price objections.','#34d399');
-   }catch(e){say('Could not save: '+((e&&e.message)||e),'#fb7185')}
-   sv.disabled=false});
-  var wrap=h('div',{'data-prr':'1'},
-   h('label',{},'Price reply in Bangla (Auto sends it the first time a customer says the price is high or cheaper elsewhere)'),
-   h('div',{style:'font-size:12px;color:var(--muted);margin:2px 0 4px;line-height:1.5'},'Write it once. {product} and {price} are filled in. Say why this product is worth the price, say the price is fixed, and end with a question such as "অর্ডারটি কনফার্ম করবো?". Empty = the team answers. A second push always goes to the team.'),
-   ta,pv,h('label',{},'Price reply in English (optional)'),h('div',{style:'font-size:12px;color:var(--muted);margin:2px 0 4px;line-height:1.5'},'For English customers. If empty but the Bangla one is written, a standard English reply is sent.'),te,h('p',{class:'ac'},sv,ex),st);
-  pt.after(wrap);
-  if(p.id)(async function(){
-   try{
-    var r=await sb.from('umb_products').select('price_reply,price_reply_en').eq('id',p.id).maybeSingle();
-    if(r.error)throw r.error;
-    if(r.data&&r.data.price_reply!=null){ta.value=r.data.price_reply;showPv()}
-     if(r.data&&r.data.price_reply_en!=null)te.value=r.data.price_reply_en;
-   }catch(e){say('Price reply could not be loaded: '+((e&&e.message)||e),'#fb7185')}
-  })();
- }catch(e){}
- return box}
 })();
 /* ===== Bangla description (v32): saved in umb_products.details_bn by "Save product". Description is the English one. ===== */
 (function(){

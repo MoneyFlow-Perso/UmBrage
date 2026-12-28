@@ -1977,7 +1977,7 @@ return J({ error: 'could not read products or variants (' + String((pr.error ?? 
         const dcNum = (x: any, df: number) => { const n = Number(x); return x !== null && x !== undefined && x !== '' && isFinite(n) && n >= 0 ? n : df; };
         const DC_IN = dcNum(st.data?.delivery_dhaka, 60), DC_OUT = dcNum(st.data?.delivery_outside, 120);
         // Placeholder texts such as "Not yet" in pitch / description are hidden from the AI.
-        const prods: any[] = (pr.data ?? []).map((p: any) => ({ ...p, pitch: clean(p.pitch), description: clean(p.description) }));
+        const prods: any[] = (pr.data ?? []).map((p: any) => ({ ...p, pitch: '' /* Pitch is no longer used: Description is the only product text */, description: clean(p.description) }));
         const priceSet = new Set<number>(prods.map((p: any) => Number(p.price)).filter((n: number) => n > 0));
   // v10.24: every spelling of "ase" (is there?) is read as "ase", so the fixed availability layout answers it
   for (const x of msgs) if (x.role === 'user') x.content = String(x.content).replace(/(^|[^A-Za-z])(?:asa|ace|asse|asey|asay|aase|aace|achey|achhe|acche|asce|aache)(?![A-Za-z])(?!\s*(?:kor|rakh))/gi, '$1ase').replace(/আচে/g, 'আছে');

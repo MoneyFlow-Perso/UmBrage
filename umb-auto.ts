@@ -990,14 +990,6 @@ async function run(mid: string, ex: Extra) {
   const today = new Date().toLocaleDateString('en-CA', { timeZone: tz });
   const rows = (rr.data ?? []).filter((r: any) => !r.review_on || String(r.review_on) >= today);
   const prods: any[] = pp.data ?? [];
-  // v3.7: optional Bangla price reply per product (column umb_products.price_reply). If the column is not there yet, there is simply none.
-  try {
-    const prr = await sb.from('umb_products').select('id,price_reply').eq('business_id', biz).eq('active', true);
-    (prr.data ?? []).forEach((x: any) => { const q = prods.find((y: any) => y.id === x.id); if (q) q.price_reply = String(x.price_reply ?? '').trim(); });
-    // v3.27: English price reply per product (column umb_products.price_reply_en). Read on its own, so a missing column cannot break the Bangla one.
-    const prE = await sb.from('umb_products').select('id,price_reply_en').eq('business_id', biz).eq('active', true);
-    (prE.data ?? []).forEach((x: any) => { const q = prods.find((y: any) => y.id === x.id); if (q) q.price_reply_en = String(x.price_reply_en ?? '').trim(); });
-  } catch { /* column not there yet */ }
   // v3.29: details for customers. English = the product's Description (only when in English), Bangla = column details_bn. Each 300 letters at most.
   try {
     const de = await sb.from('umb_products').select('id,description').eq('business_id', biz).eq('active', true);
@@ -1115,9 +1107,9 @@ const discQ = isDiscQ(text);
         const det = String((op && (lg === 'bn' ? op.details_bn : op.details_en)) || '').trim();
         const ask = lg === 'bn' ? (picked ? 'অর্ডারটি কনফার্ম করবো?' : 'কোন কালারের কোন সাইজ নিতে চান?') : (picked ? 'Shall I confirm your order?' : 'Which colour and size would you like?');
         const STD2 = det && det.length <= 300 ? STD.replace(ask, () => det + (/[.!?।]$/.test(det) ? ' ' : (lg === 'bn' ? '। ' : '. ')) + ask) : STD;
-        const own = !op ? '' : String((lg === 'bn' ? op.price_reply : op.price_reply_en) || '');
-        // a discount / offer question on a product with nothing written is still answered with the offer (below)
-        const prT = !op ? '' : own || (forceOffer && !op.price_reply ? '' : STD2);
+        // v3.30: one standard reply for every product (the per-product price reply boxes were removed)
+        // a discount / offer question is answered with the offer (below)
+        const prT = !op || forceOffer ? '' : STD2;
         const pr = prT ? fill(prT, { p: op, name: nm }).trim() : '';
     const FIRM = {
       bn: 'আপনার কথাটি বুঝতে পারছি। পণ্যের মান বজায় রেখেই আমরা দাম নির্ধারণ করেছি, তাই এই দামটি কমানো সম্ভব হচ্ছে না। আপনি চাইলে এখনই অর্ডারটি কনফার্ম করে দিতে পারি। কনফার্ম করবো?',
