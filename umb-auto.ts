@@ -887,6 +887,55 @@ function unExisting(s: unknown): 'cancel' | 'status' | 'none' {
   return st ? 'status' : 'none';
 }
 // ===== end UNDERSTAND v2 =====
+// v3.33: the saved order card of a chat (table umb_order_cards)
+function cardItems(reply: string, draft: any): any[] {
+  if (draft) {
+    const ps: any[] = Array.isArray(draft.products) && draft.products.length ? draft.products : [draft];
+    return ps.flatMap((p: any) => (p.items ?? []).map((l: any) => ({ product: p.product_name, color: l.color || null, size: l.size || null, qty: l.qty })));
+  }
+  const out: any[] = [];
+  const en = (d: string) => Number(d.replace(/[০-৯]/g, (x) => String('০১২৩৪৫৬৭৮৯'.indexOf(x))));
+  for (const m of reply.matchAll(/([A-Za-z][A-Za-z0-9 \-]*?) — ([^,;।\n]*?)\s*(?:× ?([0-9০-৯]+)|([0-9০-৯]+) ?টি)/g)) {
+    const w = m[2].trim().split(/\s+/).filter(Boolean);
+    const size = w.length && /^(XXXL|3XL|XXL|XL|XS|S|M|L|[0-9]{2})$/i.test(w[w.length - 1]) ? w.pop()! : null;
+    out.push({ product: m[1].trim(), color: w.join(' ') || null, size, qty: en(m[3] ?? m[4]) });
+  }
+  return out;
+}
+async function saveCard(sb: any, biz: string, conv: string, x: { said: string; reply: string; draft: any; hint: any; product: string | null }) {
+  const T = 'umb_order_cards';
+  const q = await sb.from(T).select('*').eq('business_id', biz).eq('conversation_id', conv).in('stage', ['choosing', 'details', 'team']).limit(1);
+  if (q.error) throw q.error;
+  let card: any = (q.data ?? [])[0] ?? null;
+  const now = new Date().toISOString();
+  if (card && card.stage !== 'team' && Date.now() - new Date(card.updated_at).getTime() > 7 * 86400000) {
+    await sb.from(T).update({ stage: 'expired' }).eq('id', card.id); card = null;
+  }
+  if (card && card.stage !== 'team' && /cancel|\b(nibo|nebo|lagbe) na\b|নিবো না|নেবো না|নিব না|লাগবে না/i.test(x.said)) {
+    await sb.from(T).update({ stage: 'cancelled', updated_at: now }).eq('id', card.id); return;
+  }
+  const items = cardItems(x.reply, x.draft);
+  const sent = !!x.draft || /টিম তথ্যগুলো যাচাই|team will check (the|your) details/i.test(x.reply);
+  const asks = /(ফোন|ঠিকানা|নাম)[^।?]*(পাঠিয়ে|দিন)|send [^.?]*(name|phone|address|11-digit)|which area|কোন এলাকা/i.test(x.reply);
+  // an order already with the team is only changed by a new complete order; anything else is left to the team
+  if (card && card.stage === 'team' && !sent) return;
+  if (!card && !items.length && !x.product) return;
+  const rank: Record<string, number> = { choosing: 0, details: 1, team: 2 };
+  let stage = sent ? 'team' : (asks || items.length) ? 'details' : 'choosing';
+  if (card && rank[card.stage] > rank[stage]) stage = card.stage;
+  const d: any = x.draft ?? {}, h: any = x.hint ?? {};
+  const line = (re: RegExp) => re.exec(x.reply)?.[1]?.trim() || null;
+  const row: any = {
+    stage, updated_at: now,
+    name: d.name || h.name || line(/(?:^|\n)\s*(?:নাম|Name): ?(.+)/) || card?.name || null,
+    phone: d.phone || h.phone || line(/(?:^|\n)\s*(?:ফোন|Phone): ?(.+)/) || card?.phone || null,
+    address: d.address || h.address || line(/(?:^|\n)\s*(?:ঠিকানা|Address): ?(.+)/) || card?.address || null,
+  };
+  if (items.length) row.items = items;
+  else if (x.product && !(card?.items ?? []).some((i: any) => i.color || i.size)) row.items = [{ product: x.product }];
+  const r = card ? await sb.from(T).update(row).eq('id', card.id) : await sb.from(T).insert({ business_id: biz, conversation_id: conv, items: [], ...row });
+  if (r.error) throw r.error;
+}
 async function run(mid: string, ex: Extra) {
   const { data: m } = await sb.from('umb_messages')
     .select('id,business_id,conversation_id,direction,body').eq('id', mid).maybeSingle();
@@ -1055,6 +1104,7 @@ async function run(mid: string, ex: Extra) {
   let flagCode = 'other';
   let flagAfter = false;
   let orderDraft: any = null;
+  let cardHint: any = null; // v3.33: name / phone / address the brain has read so far (order card)
   let detTeam = false; // v3.29: a details question with no details written goes to the team, not to the brain
 
   // v3.10: a customer who does not want it ("nebo na", "thak", "no thanks") and a third price push get a warm exit instead of a hand-over line. The chat is still flagged for him silently.
@@ -1100,6 +1150,8 @@ const discQ = isDiscQ(text);
   } else if (unreadable) {
     reason = 'message cannot be read (image, voice or similar)';
   } else if (leaving) {
+    // v3.33: the customer does not want it -> close the unfinished order card (a failure is ignored)
+    try { await sb.from('umb_order_cards').update({ stage: 'cancelled', updated_at: new Date().toISOString() }).eq('business_id', biz).eq('conversation_id', c.id).in('stage', ['choosing', 'details']); } catch { /* card only */ }
     // the customer does not want it: warm exit, no pushing; he is flagged silently
     hold.bn = EXIT.bn; hold.en = EXIT.en; flagCode = 'discount';
     lg = (/not interested|no thanks|no thank you|will not buy|wont buy|not now|later|nope|dont want|do not want|dont need|no need/.test(ntx) || /(^| )no( |$)/.test(ntx)) ? 'en' : 'bn'; // short Banglish like "Thak" is Bangla
@@ -1286,7 +1338,7 @@ const isLive = live.includes(btype) || freeMode || (timeQ && (bfx.includes('topi
                                                                                                                                         const typeOk = discQ || bfx.includes('topics') ? true : btype === 'pay' ? (res === 'OK' && !!payFx) : btype === 'price' ? (res === 'CLARIFY' || /[0-9\u09E6-\u09EF]{3}/.test(btxt)) : true;
                                                                                                                                                 if (isLive && btxt && (res === 'OK' || res === 'CLARIFY') && typeOk) {
                                                                                                                                                           decision = 'send'; outParts = [{ kind: 'text', text: btxt }]; replyId = null; lg = /[\u0980-\u09FF]/.test(btxt) ? 'bn' : 'en';
-                                                                                                                                                                    flagAfter = bj.needs_human === true; flagCode = String(bj.reason ?? 'other'); orderDraft = bj.order_draft && typeof bj.order_draft === 'object' ? bj.order_draft : null;
+                                                                                                                                                                    flagAfter = bj.needs_human === true; flagCode = String(bj.reason ?? 'other'); orderDraft = bj.order_draft && typeof bj.order_draft === 'object' ? bj.order_draft : null; cardHint = bj.card ?? null;
                                                                                                                                                                               reason = 'brain ' + res + ' [' + btype + ']' + (bfx.length ? ' (' + bfx.join(',') + ')' : '') + ': ' + String(bj.staff_note ?? bj.topic ?? 'reply').slice(0, 100);
                                                                                                                                                                                       } else if (res === 'HANDOVER') {
                                                                                                                                                                                                 reason = reason + ' · brain HANDOVER [' + btype + ']: ' + String(bj.staff_note ?? '').slice(0, 100);
@@ -1378,6 +1430,13 @@ const isLive = live.includes(btype) || freeMode || (timeQ && (bfx.includes('topi
     return { error: 'send failed' };
   }
   await logIt(decision, reason, preview, true, replyId);
+  // v3.33 (order card, step 2): only records what happened. It never changes a reply, and a failure here is ignored.
+  if (decision === 'send') {
+    try {
+      const prod: any = findProd(norm(text).split(' '), norm(text), prods) || ctxProd;
+      await saveCard(sb, biz, c.id as string, { said: text, reply: outParts.map((p: any) => String(p.text ?? '')).join('\n'), draft: orderDraft, hint: cardHint, product: prod?.name ?? null });
+    } catch (e) { console.log('order card not saved', String((e as Error).message ?? e)); }
+  }
   // v3.17 (W7 step 2): the reply went out and the brain had worked out a complete order: save it as a DRAFT (never confirmed, stock untouched). One open chat-draft per chat; the team checks it and confirms.
   if (orderDraft && decision === 'send') {
   try {
