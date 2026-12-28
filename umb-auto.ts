@@ -1110,7 +1110,8 @@ const discQ = isDiscQ(text);
         // v3.30: one standard reply for every product (the per-product price reply boxes were removed)
         // a discount / offer question is answered with the offer (below)
         const prT = !op || forceOffer ? '' : STD2;
-        const pr = prT ? fill(prT, { p: op, name: nm }).trim() : '';
+        let pr = prT ? fill(prT, { p: op, name: nm }).trim() : '';
+        if (pr && lg === 'bn') pr = pr.split(String(op.price)).join(bnNum(String(op.price))); // Bangla digits for the price
     const FIRM = {
       bn: 'আপনার কথাটি বুঝতে পারছি। পণ্যের মান বজায় রেখেই আমরা দাম নির্ধারণ করেছি, তাই এই দামটি কমানো সম্ভব হচ্ছে না। আপনি চাইলে এখনই অর্ডারটি কনফার্ম করে দিতে পারি। কনফার্ম করবো?',
       en: 'I understand. We have set the price to keep the quality of the product, so we cannot reduce it. If you like, I can confirm your order right now. Shall I confirm it?',
@@ -1139,14 +1140,16 @@ const discQ = isDiscQ(text);
       reason = 'price objection (' + op.name + '): pushed a third time, polite exit, team flagged';
     }
   } else if (/quality|fabric|material|\bgsm\b|\bcotton\b|\bkapor\b|\bdetails?\b|কোয়ালিটি|কাপ(?=[\u09A1\u09DC\u09B0])|ফেব্রিক|ম্যাটেরিয়াল|কটন|সুতি|বিস্তারিত/i.test(text)
-    && !/price|how much|\bdam\b|\bkoto\b|delivery|order|return|exchange|bad|poor|kharap|damage|problem|complain|দাম|কত|ডেলিভারি|অর্ডার|রিটার্ন|এক্সচেঞ্জ|খারাপ|বাজে|সমস্যা|নষ্ট/i.test(text)
+    && !/delivery|order|return|exchange|bad|poor|kharap|damage|problem|complain|ডেলিভারি|অর্ডার|রিটার্ন|এক্সচেঞ্জ|খারাপ|বাজে|সমস্যা|নষ্ট/i.test(text)
     && (() => { const p = findProd(norm(text).split(' '), norm(text), prods) || ctxProd; return !!p; })()) {
     // v3.29: a question only about quality / fabric / details -> answered from the product's own text, no AI
     const p: any = findProd(norm(text).split(' '), norm(text), prods) || ctxProd;
     const det = String((lg === 'bn' ? p.details_bn : p.details_en) || '').trim();
     if (det) {
       decision = 'send'; replyId = null; flagCode = 'other';
-      outParts = [{ kind: 'text', text: fill(det, { p, name: nm }).trim() + (/[.!?।]$/.test(det) ? ' ' : (lg === 'bn' ? '। ' : '. ')) + (lg === 'bn' ? 'কোন কালারের কোন সাইজ নিতে চান?' : 'Which colour and size would you like?') }];
+      const ap = /price|how much|\bdam\b|\bkoto\b|দাম|কত/i.test(text); // v3.31: price and details asked together
+      const pl = !ap ? '' : lg === 'bn' ? p.name + '-এর দাম ' + bnNum(String(p.price)) + ' টাকা। ' : p.name + ' is ' + p.price + ' taka. ';
+      outParts = [{ kind: 'text', text: pl + fill(det, { p, name: nm }).trim() + (/[.!?।]$/.test(det) ? ' ' : (lg === 'bn' ? '। ' : '. ')) + (lg === 'bn' ? 'কোন কালারের কোন সাইজ নিতে চান?' : 'Which colour and size would you like?') }];
       reason = 'details question: sent the details of ' + p.name;
     } else { detTeam = true; flagCode = 'unknown_detail'; reason = 'details question (' + p.name + '): no details written in this language - left to the team'; }
   } else {
@@ -1220,6 +1223,14 @@ const discQ = isDiscQ(text);
   // v3.11: a wish for an out-of-stock colour / size is kept silently for the restock list.
   if (restock) await noteRestock(biz, restock.p, restock.want, c.id as string, (c.customer_id as string) ?? null, m.id as string, shadow);
 
+    // v3.31: a plain delivery charge question with no saved reply -> answered from Settings, no AI
+    if (decision === 'hold' && !leaving && !detTeam && reason.startsWith('no saved reply matches')
+      && /deliv|ডেলিভারি/i.test(text) && /charge|cost|fee|how much|\bkoto\b|\bkoto\b|চার্জ|কত|খরচ/i.test(text)
+      && !/\bdin\b|days?\b|when|kobe|time|order|\bdam\b|price|কবে|দিন|সময়|অর্ডার|দাম/i.test(text)) {
+      decision = 'send'; replyId = null; flagCode = 'other'; reason = 'delivery charge question: answered from Settings';
+      outParts = [{ kind: 'text', text: lg === 'bn' ? 'ডেলিভারি চার্জ ঢাকার ভিতরে ' + bnNum(String(DELIV.d)) + ' টাকা এবং ঢাকার বাইরে ' + bnNum(String(DELIV.o)) + ' টাকা।' : 'Delivery charge is ' + DELIV.d + ' taka inside Dhaka and ' + DELIV.o + ' taka outside Dhaka.' }];
+    }
+
     // v3.14 (Phase 1C): the brain (umb-draft) is asked about every message that would only get the holding reply (not "I do not want it" or price pushes - Auto answers those itself). The message gets a TYPE (pay, order, price, other). If that type is LIVE the brain's OK / CLARIFY reply is sent; if not, it is only written in the Auto Log ("brain would say"). A HANDOVER always keeps the holding reply and the team flag.
       // Live types = column umb_settings.brain_live (a list such as ["pay","price"]). Column empty = pay + price. [] = the brain never sends.
         if (decision === 'hold' && !leaving && !detTeam && (discQ || !bargains(text, pset))) {
@@ -1269,6 +1280,11 @@ const isLive = live.includes(btype) || freeMode || (timeQ && (bfx.includes('topi
                                                                                                                                                                                       }
                                                                                                                                                                                                                   } catch (e) { reason = reason + ' · brain: ' + String((e as Error).message ?? e).slice(0, 60); }
                                                                                                                                                                                                                     }
+  // v3.31: after a delivery or discount answer, ask the colour / size question again, so the next message is read as the order
+  if (decision === 'send' && (discQ || reason.startsWith('delivery charge question')) && /কোন কালারের কোন সাইজ|which colou?r and size/i.test(String((hist[0] as any)?.body ?? ''))) {
+    const t = String(outParts[0]?.text ?? '');
+    if (t && !/[?？]/.test(t)) outParts = [{ kind: 'text', text: t + (lg === 'en' ? ' Which colour and size would you like?' : ' কোন কালারের কোন সাইজ নিতে চান?') }, ...outParts.slice(1)];
+  }
   // Never send broken letters (also from an old saved reply): hold it, the holding reply goes out and the team is flagged.
   if (decision === 'send') {
     const badL = ([] as string[]).concat(...outParts.filter((x) => x.kind === 'text').map((x) => brokenIn(x.text || '', nm)));
