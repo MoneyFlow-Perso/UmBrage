@@ -399,11 +399,35 @@ function emit(t,p){(L[t]||[]).forEach(function(f){try{f(p)}catch(e){}});try{if(p
 function prods(){if(sb)return realProds();return KB.products.split("\n").map(function(l){return l.split("|").map(function(s){return s.trim()})}).filter(function(a){return a[0]}).map(function(a){return{n:a[0],p:a[1]||"",s:parseInt(a[2]||"0",10)||0,z:a[3]||""}})}
 
 /* one language rule for page messages: the customer's last clear message; taka signs ignored; Banglish -> Bangla */
+/* the same word list as draft and auto (table umb_words). Only the words seen in chats are looked up; if it cannot be read, the older rule decides. */
+var WL={},WL_ASKED={},WL_SKIP={};
+['a', 'ar', 'beige', 'bkash', 'black', 'blue', 'bro', 'brown', 'cancel', 'charge', 'chart', 'cod', 'color', 'colour', 'confirm', 'cream', 'delivery', 'den', 'discount', 'e', 'er', 'exchange', 'golden', 'gray', 'green', 'grey', 'hello', 'hi', 'hoodie', 'jacket', 'maroon', 'me', 'na', 'nagad', 'navy', 'o', 'offer', 'ok', 'okay', 'olive', 'on', 'or', 'orange', 'order', 'pant', 'pcs', 'photo', 'piece', 'pink', 'price', 'purple', 'red', 'same', 'shirt', 'shop', 'silver', 'sir', 'size', 'so', 'stock', 'taka', 'thanks', 'tk', 'to', 'trouser', 'white', 'xl', 'xxl', 'yellow'].forEach(function(w){WL_SKIP[w]=1});
+function wlWords(t){return String(t||'').replace(/^\[(image|video|document|audio)\]\s*/i,'').toLowerCase().replace(/['\u2019]/g,'').split(/[^a-z]+/).filter(function(w){return (w.length>1||w==='i')&&w.length<30&&!WL_SKIP[w]})}
+function wlStems(w){return [w].concat(['s','es','ed','ing','d'].filter(function(e){return w.slice(-e.length)===e&&w.length-e.length>1}).map(function(e){return w.slice(0,-e.length)}))}
+async function wlLoad(texts){
+ try{
+  if(!sb)return;var want=[];
+  texts.forEach(function(t){wlWords(t).forEach(function(w){wlStems(w).forEach(function(x){if(!WL_ASKED[x]&&want.length<300){WL_ASKED[x]=1;want.push(x)}})})});
+  if(!want.length)return;
+  var r=await sb.from('umb_words').select('word,lang').in('word',want);
+  if(r.error){want.forEach(function(x){delete WL_ASKED[x]});return}
+  (r.data||[]).forEach(function(x){WL[x.word]=x.lang});
+ }catch(e){}
+}
+function listLang(t){
+ if(/[\u0980-\u09F1\u09F4-\u09FF]/.test(t))return null;
+ if(/\bbad\s+(den|din|diye|dao)\b/i.test(t))return'bn';
+ var k=wlWords(t);
+ if(k.some(function(w){return WL[w]==='bn'}))return'bn';
+ var en=k.filter(function(w){return wlStems(w).some(function(x){return WL[x]==='en'})}).length;
+ return en&&en>=2*(k.length-en)?'en':null}
+setInterval(function(){try{var a=[];(convs||[]).forEach(function(c){(c.msgs||[]).slice(-8).forEach(function(m){if(m.r==='c')a.push(m.t)})});if(a.length)wlLoad(a)}catch(e){}},5000);
 function chatLang(a){
  var BL=/\b(ami|amar|amr|apni|apnar|apnader|ki|koto|koy|dam|taka|ache|ase|asa|achhe|nai|nei|hobe|hbe|lagbe|nibo|nebo|nite|den|dao|diben|dibo|dibe|pabo|paben|kobe|kokhon|kothay|koren|korun|korbo|korben|kore|korte|chai|bhai|vai|apu|jonno|kemon|kivabe|kibhabe|janan|bolen|pathan|pathaben|kinbo|ji|jee|thik|accha|acha|dhonnobad|ekta|duita|kom|bolte|hoyeche|hoise)\b/i,
  EN=/\b(the|is|are|am|what|how|when|where|which|why|who|please|pls|plz|want|need|can|could|would|do|does|have|has|my|your|i|we|you|this|that|much|many|price|available|hello|change|cancel)\b/i;
  for(var i=a.length-1;i>=0;i--){var t=String(a[i]||'').replace(/[\u09F2\u09F3]/g,' ');
-  if(/[\u0980-\u09FF]/.test(t)||BL.test(t))return'bn';
+  var wl=listLang(t);if(wl)return wl;
+   if(/[\u0980-\u09FF]/.test(t)||BL.test(t))return'bn';
   if(EN.test(t))return'en'}
  return'bn'}
 function convLang(id){var c=get(id);return chatLang(c?c.msgs.filter(function(m){return m.r==='c'}).map(function(m){return m.t}):[])}
@@ -5018,7 +5042,8 @@ confirmOrder=async function(o){
   if(cv.error||!cv.data||cv.data.channel!=='whatsapp'){note('No WhatsApp chat linked, so no confirmation message was sent.');return}
   var its=(await sb.from('umb_order_items').select('*').eq('order_id',o.id)).data||[];
   var inc=(await sb.from('umb_messages').select('body').eq('conversation_id',o.conversation_id).eq('direction','in').order('created_at',{ascending:false}).limit(10)).data||[];
-  var text=build(q.data,its,chatLang(inc.map(function(x){return x.body||''}).reverse()));
+  await wlLoad(inc.map(function(x){return x.body||''}));
+ var text=build(q.data,its,chatLang(inc.map(function(x){return x.body||''}).reverse()));
   D.push('built:'+text.length);
   var od=await sb.from('umb_messages').select('id,ai_generated,edited').eq('conversation_id',o.conversation_id).eq('direction','out').eq('status','draft').limit(1);
   D.push('open-draft:'+(od.data&&od.data.length?(od.data[0].ai_generated&&!od.data[0].edited?'ai':'staff'):'none'));

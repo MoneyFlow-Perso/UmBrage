@@ -1099,7 +1099,7 @@ const discQ = isDiscQ(text);
       .order('created_at', { ascending: false }).limit(12);
     const earlier = (back.data ?? []).filter((x: any) => !isDiscQ(String(x.body ?? '')) && bargains(String(x.body ?? ''), pset)).length;
     // v3.27: every language gets the price reply. English: the product's English text; if only the Bangla one is written, a standard English one.
-        const prT = !op ? '' : lg === 'bn' ? (op.price_reply || '') : (op.price_reply_en || (op.price_reply ? 'I understand. {product} is {price} Tk, and the price reflects its quality. Shall I confirm your order?' : ''));
+        const prT = !op ? '' : lg === 'bn' ? (op.price_reply || '') : (op.price_reply_en || (op.price_reply ? 'I understand. {product} is {price} Tk, and the price reflects its quality. ' + ([text, ...(back.data ?? []).map((x: any) => String(x.body ?? ''))].some((t) => /\b(black|white|navy|grey|gray|red|blue|green|yellow|pink|brown|maroon|xs|s|m|l|xl|xxl|2xl|3xl|2[6-9]|3[0-9]|4[0-4])\b/i.test(String(t).replace(/['\u2019]/g, ''))) ? 'Shall I confirm your order?' : 'Which colour and size would you like?') : ''));
         const pr = prT ? fill(prT, { p: op, name: nm }).trim() : '';
     const FIRM = {
       bn: 'আপনার কথাটি বুঝতে পারছি। পণ্যের মান বজায় রেখেই আমরা দাম নির্ধারণ করেছি, তাই এই দামটি কমানো সম্ভব হচ্ছে না। আপনি চাইলে এখনই অর্ডারটি কনফার্ম করে দিতে পারি। কনফার্ম করবো?',
