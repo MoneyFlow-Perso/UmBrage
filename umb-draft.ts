@@ -292,8 +292,30 @@ BNW.push(...'ase ashe asey asche asbe ashbe achi achen acho asen asi nai nei nay
 BNW.push(...'o ar ebong kintu tobe tahole tahle othoba ba jodi tai karon mane mone moto shudhu sudhu ektu aro aaro abar abr ekhon ekhoni akhon akhoni aj aaj kal pore tarpor tarpore sathe sathey sheshe shesh se tar tara ora eta ota eita oita ei oi emon oirokom erokom ekhane okhane ekhaney okhaney onek kom besi beshi sob shob shobgulo sobgulo gulo guli khana tuku duita tinta charta dui naki kina kine keu kar kake konta kotota koyta koita koy kotodin kothay kothai keno kemon kibhabe kivabe kemne kobe kokhon nite niye nibo nebo nilam nisi nichi nicchi kinbo kinlam kinte kena kenar dite dibo diben dilam disi dichi dicchi diyen diyo dao den pathao pathan pathaiyen pathaiben pathaiso pathailam pathaisi pathaichi pathaichhi pathabo pathaben dekhao dekhaben dekhan dekhi dekhbo dekhlam dekhsi korbo korben korlam korsi korchi korechi korechen korte kore koro korun koren hoise hoyeche hoyese hosse hoilo hoye holo hoy hobe hobena hoyni hoyto hoite hocche hochhe hoche hoitese hoibo hoibe gese gechhe gelo jabe jabo jaben jacche ashbo ashben ashche ashle esechi ese pelam pelei peyechi paici paisi pailam painai paini pabo paba paben pabona pawa pete pai lagbe lagse lagtese lagche laage lagena lage laagbe chai chaichi chaitesi chaitechi chacchi chaibo chaiben chaina chaite chaitam dorkar dorkari bolbo bolen bolun boli bolsi bolechi bolchi bolte janaben janan janabo janaiyen janaite jani janina jante bujhi bujhlam bujhsi bujhte bujhini thik thikase thikache valo bhalo bhal accha acha achha hya haa ha hae ji jii na nah nahi nai nei nam thikana thikanay baire bahire bahir taka tk dam daam mullo mulyo taratari jaldi vai bhai bhaiya vaiya apu apa dada didi salam slm walaikum wassalam waalaikum assalamualaikum assalamu dhonnobad dhonyobad dhonnobaad kalo sada lal sobuj holud golapi khoyeri komola boro choto chhoto ta ti'.split(' '));
 const hasBn = (s: string) => /[\u0980-\u09F1\u09F4-\u09FF]/.test(s); // v10.42: ৳ is not a Bangla letter
 // v10.42: the language of the chat = the customer's last message that clearly shows one (null = none does)
+// One shared word list (table umb_words: word, lang 'bn' | 'en'). If the table is empty or cannot be read, the older rules below decide as before.
+const WL = new Map<string, string>();
+const WL_SKIP = new Set(['a', 'ar', 'beige', 'bkash', 'black', 'blue', 'bro', 'brown', 'cancel', 'charge', 'chart', 'cod', 'color', 'colour', 'confirm', 'cream', 'delivery', 'den', 'discount', 'e', 'er', 'exchange', 'golden', 'gray', 'green', 'grey', 'hello', 'hi', 'hoodie', 'jacket', 'maroon', 'me', 'na', 'nagad', 'navy', 'o', 'offer', 'ok', 'okay', 'olive', 'on', 'or', 'orange', 'order', 'pant', 'pcs', 'photo', 'piece', 'pink', 'price', 'purple', 'red', 'same', 'shirt', 'shop', 'silver', 'sir', 'size', 'so', 'stock', 'taka', 'thanks', 'tk', 'to', 'trouser', 'white', 'xl', 'xxl', 'yellow']);
+const wlWords = (s: string) => String(s ?? '').toLowerCase().replace(/['\u2019]/g, '').split(/[^a-z]+/).filter((w) => (w.length > 1 || w === 'i') && w.length < 30 && !WL_SKIP.has(w));
+const wlStems = (w: string) => [w, ...['s', 'es', 'ed', 'ing', 'd'].filter((e) => w.endsWith(e) && w.length - e.length > 1).map((e) => w.slice(0, -e.length))];
+async function loadWords(db: any, texts: string[]) {
+  try {
+    const want = [...new Set(texts.flatMap(wlWords).flatMap(wlStems))].slice(0, 600);
+    if (!want.length) return;
+    const r = await db.from('umb_words').select('word,lang').in('word', want);
+    (r.data ?? []).forEach((x: any) => WL.set(x.word, x.lang));
+  } catch (_) { /* keep the older rules */ }
+}
+const listLang = (s: string): 'bn' | 'en' | null => {
+  if (!WL.size || /[\u0980-\u09F1\u09F4-\u09FF]/.test(s)) return null;
+  if (/\bbad\s+(den|din|diye|dao)\b/i.test(s)) return 'bn';
+  const k = wlWords(s.replace(/^\[(image|video|document|audio)\]\s*/i, ''));
+  if (k.some((w) => WL.get(w) === 'bn')) return 'bn';
+  const en = k.filter((w) => wlStems(w).some((x) => WL.get(x) === 'en')).length;
+  return en && en >= 2 * (k.length - en) ? 'en' : null;
+};
 const custLang = (list: string[]): 'bn' | 'en' | null => {
   for (let i = list.length - 1; i >= 0; i--) {
+    const wl = listLang(list[i]); if (wl) return wl;
     if (custBn(list[i])) return 'bn';
     if (/\b(the|is|are|was|what|how|which|where|when|why|can|could|do|does|have|has|will|would|you|your|i|my|we|want|need|with|for|please|any|available|much|change|instead|remove|switch|give)\b/i.test(list[i])) return 'en';
   }
@@ -1964,6 +1986,7 @@ const QTY_ASK = new RegExp('\\b(give me|send me|send|want|need|take|order)\\s+([
 for (const x of msgs) if (x.role === 'user') x.content = String(x.content).replace(QTY_ASK, (_m: string, a: string, n: string) => a + ' ' + (['one', 'two', 'three', 'four', 'five'].indexOf(n.toLowerCase()) + 1 || n) + ' pcs ');
 // v10.45: every way of swapping one product for another is read as "X er bodole Y", and English order openings as "... nibo"
 const RAW_USER = msgs.filter((x) => x.role === 'user').map((x) => String(x.content));
+await loadWords(sb, RAW_USER);
 const SWAP_OFF = /(?<![a-z])(bad\s*(?:den|din|dao|diye|diya)?|na|nah|lagbe\s*na|nibo\s*na|nebo\s*na|remove|cancel\s*kor[ea]|er\s*bodole?|er\s*bodle|er\s*poriborte)(?![a-z])|বাদ|লাগবে না|নিব না|নেব না|বদলে|পরিবর্তে/i;
 {
   let had: any[] = [];

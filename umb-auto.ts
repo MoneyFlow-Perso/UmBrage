@@ -63,7 +63,29 @@ AL.push(['kobe', 'kokhon', 'কবে', 'কখন']);
 AL.push(['warranty', 'waranty', 'guarantee', 'gurantee', 'ওয়ারেন্টি', 'গ্যারান্টি']);
 // v3.13: ONE place that decides the language of a message. null = no sign either way (Grey M, 2, ok): the caller then follows the chat.
 const EN_STRONG = new Set(['the', 'is', 'are', 'was', 'were', 'what', 'how', 'which', 'where', 'when', 'why', 'can', 'could', 'do', 'does', 'did', 'have', 'has', 'had', 'will', 'would', 'shall', 'should', 'you', 'your', 'yours', 'i', 'my', 'me', 'we', 'our', 'it', 'its', 'this', 'that', 'these', 'those', 'want', 'need', 'with', 'for', 'of', 'and', 'or', 'not', 'there', 'here', 'any', 'some', 'from', 'about', 'also', 'just']);
+// One shared word list (table umb_words: word, lang 'bn' | 'en'). If the table is empty or cannot be read, the older rules below decide as before.
+const WL = new Map<string, string>();
+const WL_SKIP = new Set(['a', 'ar', 'beige', 'bkash', 'black', 'blue', 'bro', 'brown', 'cancel', 'charge', 'chart', 'cod', 'color', 'colour', 'confirm', 'cream', 'delivery', 'den', 'discount', 'e', 'er', 'exchange', 'golden', 'gray', 'green', 'grey', 'hello', 'hi', 'hoodie', 'jacket', 'maroon', 'me', 'na', 'nagad', 'navy', 'o', 'offer', 'ok', 'okay', 'olive', 'on', 'or', 'orange', 'order', 'pant', 'pcs', 'photo', 'piece', 'pink', 'price', 'purple', 'red', 'same', 'shirt', 'shop', 'silver', 'sir', 'size', 'so', 'stock', 'taka', 'thanks', 'tk', 'to', 'trouser', 'white', 'xl', 'xxl', 'yellow']);
+const wlWords = (s: string) => String(s ?? '').toLowerCase().replace(/['\u2019]/g, '').split(/[^a-z]+/).filter((w) => (w.length > 1 || w === 'i') && w.length < 30 && !WL_SKIP.has(w));
+const wlStems = (w: string) => [w, ...['s', 'es', 'ed', 'ing', 'd'].filter((e) => w.endsWith(e) && w.length - e.length > 1).map((e) => w.slice(0, -e.length))];
+async function loadWords(db: any, texts: string[]) {
+  try {
+    const want = [...new Set(texts.flatMap(wlWords).flatMap(wlStems))].slice(0, 600);
+    if (!want.length) return;
+    const r = await db.from('umb_words').select('word,lang').in('word', want);
+    (r.data ?? []).forEach((x: any) => WL.set(x.word, x.lang));
+  } catch (_) { /* keep the older rules */ }
+}
+const listLang = (s: string): 'bn' | 'en' | null => {
+  if (!WL.size || /[\u0980-\u09F1\u09F4-\u09FF]/.test(s)) return null;
+  if (/\bbad\s+(den|din|diye|dao)\b/i.test(s)) return 'bn';
+  const k = wlWords(s.replace(/^\[(image|video|document|audio)\]\s*/i, ''));
+  if (k.some((w) => WL.get(w) === 'bn')) return 'bn';
+  const en = k.filter((w) => wlStems(w).some((x) => WL.get(x) === 'en')).length;
+  return en && en >= 2 * (k.length - en) ? 'en' : null;
+};
 const lang0 = (s: string): 'bn' | 'en' | null => {
+  const wl = listLang(s); if (wl) return wl;
   if (isBn(s)) return 'bn';
     const tk = norm(s).split(' ').filter(Boolean);
       if (tk.some((w) => BN.indexOf(w) > -1)) return 'bn';
@@ -997,11 +1019,11 @@ async function run(mid: string, ex: Extra) {
                           }
                             // v3.13 (2/2): ONE language for this message, used by every reply path below. A message with Bangla letters or a Banglish word is Bangla, a clearly English one is English; a message with no sign either way (Grey M, 2, ok, Black) follows the chat: the customer's earlier messages first, then our last reply.
                               {
-                                  let cl = lang0(text);
+                                  await loadWords(sb, [text]); let cl = lang0(text);
                                       if (!cl && !unreadable) {
                                             const pv2 = await sb.from('umb_messages').select('body').eq('conversation_id', c.id).eq('direction', 'in').neq('id', m.id)
                                                     .gte('created_at', dayAgo).order('created_at', { ascending: false }).limit(8);
-                                                          for (const x of pv2.data ?? []) { const r0 = lang0(String(x.body ?? '').replace(/^\[(image|video|document)\]\s*/i, '')); if (r0) { cl = r0; break; } }
+                                                          await loadWords(sb, (pv2.data ?? []).map((x: any) => String(x.body ?? ''))); for (const x of pv2.data ?? []) { const r0 = lang0(String(x.body ?? '').replace(/^\[(image|video|document)\]\s*/i, '')); if (r0) { cl = r0; break; } }
                                                               }
                                                                   if (!cl && hist[0]) cl = isBn(String((hist[0] as any).body ?? '')) ? 'bn' : 'en';
                                                                       if (LANG_HINT.size > 300) LANG_HINT.clear();
