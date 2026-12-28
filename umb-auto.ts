@@ -1098,8 +1098,14 @@ const discQ = isDiscQ(text);
       .gte('created_at', new Date(Date.now() - 60 * 60 * 1000).toISOString())
       .order('created_at', { ascending: false }).limit(12);
     const earlier = (back.data ?? []).filter((x: any) => !isDiscQ(String(x.body ?? '')) && bargains(String(x.body ?? ''), pset)).length;
-    // v3.27: every language gets the price reply. English: the product's English text; if only the Bangla one is written, a standard English one.
-        const prT = !op ? '' : lg === 'bn' ? (op.price_reply || '') : (op.price_reply_en || (op.price_reply ? 'I understand. {product} is {price} Tk, and the price reflects its quality. ' + ([text, ...(back.data ?? []).map((x: any) => String(x.body ?? ''))].some((t) => /\b(black|white|navy|grey|gray|red|blue|green|yellow|pink|brown|maroon|xs|s|m|l|xl|xxl|2xl|3xl|2[6-9]|3[0-9]|4[0-4])\b/i.test(String(t).replace(/['\u2019]/g, ''))) ? 'Shall I confirm your order?' : 'Which colour and size would you like?') : ''));
+    // v3.28: the product's own price reply comes first; with none written, one standard reply covers every product (his rule, 28 Dec).
+        const picked = [text, ...(back.data ?? []).map((x: any) => String(x.body ?? ''))].some((t) => /\b(black|white|navy|grey|gray|red|blue|green|yellow|pink|brown|maroon|xs|s|m|l|xl|xxl|2xl|3xl|2[6-9]|3[0-9]|4[0-4])\b|কালো|সাদা|নেভি|গ্রে|ধূসর|লাল|নীল|সবুজ|হলুদ/i.test(String(t).replace(/['\u2019]/g, '')));
+        const STD = lg === 'bn'
+          ? 'বুঝতে পারছি। {product}-এর দাম {price} টাকা, পণ্যের মান, উন্নত ফিনিশিং ও টেকসইয়ের কথা ভেবেই দাম রাখা হয়েছে। ' + (picked ? 'অর্ডারটি কনফার্ম করবো?' : 'কোন কালারের কোন সাইজ নিতে চান?')
+          : 'I understand. {product} is {price} Tk, and the price reflects its quality, superior finishing and durability. ' + (picked ? 'Shall I confirm your order?' : 'Which colour and size would you like?');
+        const own = !op ? '' : String((lg === 'bn' ? op.price_reply : op.price_reply_en) || '');
+        // a discount / offer question on a product with nothing written is still answered with the offer (below)
+        const prT = !op ? '' : own || (forceOffer && !op.price_reply ? '' : STD);
         const pr = prT ? fill(prT, { p: op, name: nm }).trim() : '';
     const FIRM = {
       bn: 'আপনার কথাটি বুঝতে পারছি। পণ্যের মান বজায় রেখেই আমরা দাম নির্ধারণ করেছি, তাই এই দামটি কমানো সম্ভব হচ্ছে না। আপনি চাইলে এখনই অর্ডারটি কনফার্ম করে দিতে পারি। কনফার্ম করবো?',
@@ -1108,7 +1114,7 @@ const discQ = isDiscQ(text);
     flagCode = 'discount';
     if (!op) reason = 'customer says the price is high - product not clear, left to the team';
     else if (earlier === 0) {
-      // 1st push: the product's own price reply (with the offer line)
+      // 1st push: the product's own price reply, else the standard one (with the offer line)
       if (pr) { decision = 'send'; outParts = [{ kind: 'text', text: pr }]; replyId = null; flagCode = 'other'; reason = 'price objection: sent the price reply of ' + op.name; wantOffer = true; offerProd = op; }
       else {
         // no price reply written (or English): when he asked about a discount / offer and the offer applies, the offer itself is the answer
