@@ -998,6 +998,13 @@ async function run(mid: string, ex: Extra) {
     const prE = await sb.from('umb_products').select('id,price_reply_en').eq('business_id', biz).eq('active', true);
     (prE.data ?? []).forEach((x: any) => { const q = prods.find((y: any) => y.id === x.id); if (q) q.price_reply_en = String(x.price_reply_en ?? '').trim(); });
   } catch { /* column not there yet */ }
+  // v3.29: short product details for customers, columns details_en and details_bn. Description is never sent.
+  try {
+    const de = await sb.from('umb_products').select('id,details_en').eq('business_id', biz).eq('active', true);
+    (de.data ?? []).forEach((x: any) => { const q = prods.find((y: any) => y.id === x.id); if (q) q.details_en = String(x.details_en ?? '').trim(); });
+    const db = await sb.from('umb_products').select('id,details_bn').eq('business_id', biz).eq('active', true);
+    (db.data ?? []).forEach((x: any) => { const q = prods.find((y: any) => y.id === x.id); if (q) q.details_bn = String(x.details_bn ?? '').trim(); });
+  } catch { /* column not there yet */ }
   const offer = await loadOffer(biz, today);
   let nm = String(cu.data?.name ?? '').trim().split(' ')[0];
   if (/^customer$/i.test(nm)) nm = '';
@@ -1056,6 +1063,7 @@ async function run(mid: string, ex: Extra) {
   let flagCode = 'other';
   let flagAfter = false;
   let orderDraft: any = null;
+  let detTeam = false; // v3.29: a details question with no details written goes to the team, not to the brain
 
   // v3.10: a customer who does not want it ("nebo na", "thak", "no thanks") and a third price push get a warm exit instead of a hand-over line. The chat is still flagged for him silently.
   const EXIT = {
@@ -1103,9 +1111,13 @@ const discQ = isDiscQ(text);
         const STD = lg === 'bn'
           ? 'বুঝতে পারছি। {product}-এর দাম {price} টাকা, পণ্যের মান, উন্নত ফিনিশিং ও টেকসইয়ের কথা ভেবেই দাম রাখা হয়েছে। ' + (picked ? 'অর্ডারটি কনফার্ম করবো?' : 'কোন কালারের কোন সাইজ নিতে চান?')
           : 'I understand. {product} is {price} Tk, and the price reflects its quality, superior finishing and durability. ' + (picked ? 'Shall I confirm your order?' : 'Which colour and size would you like?');
+        // v3.29: the product details, when written, go in before the closing question of the standard reply
+        const det = String((op && (lg === 'bn' ? op.details_bn : op.details_en)) || '').trim();
+        const ask = lg === 'bn' ? (picked ? 'অর্ডারটি কনফার্ম করবো?' : 'কোন কালারের কোন সাইজ নিতে চান?') : (picked ? 'Shall I confirm your order?' : 'Which colour and size would you like?');
+        const STD2 = det && det.length <= 300 ? STD.replace(ask, () => det + (/[.!?।]$/.test(det) ? ' ' : (lg === 'bn' ? '। ' : '. ')) + ask) : STD;
         const own = !op ? '' : String((lg === 'bn' ? op.price_reply : op.price_reply_en) || '');
         // a discount / offer question on a product with nothing written is still answered with the offer (below)
-        const prT = !op ? '' : own || (forceOffer && !op.price_reply ? '' : STD);
+        const prT = !op ? '' : own || (forceOffer && !op.price_reply ? '' : STD2);
         const pr = prT ? fill(prT, { p: op, name: nm }).trim() : '';
     const FIRM = {
       bn: 'আপনার কথাটি বুঝতে পারছি। পণ্যের মান বজায় রেখেই আমরা দাম নির্ধারণ করেছি, তাই এই দামটি কমানো সম্ভব হচ্ছে না। আপনি চাইলে এখনই অর্ডারটি কনফার্ম করে দিতে পারি। কনফার্ম করবো?',
@@ -1134,6 +1146,17 @@ const discQ = isDiscQ(text);
       hold.bn = EXIT.bn; hold.en = EXIT.en;
       reason = 'price objection (' + op.name + '): pushed a third time, polite exit, team flagged';
     }
+  } else if (/quality|fabric|material|\bgsm\b|\bcotton\b|\bkapor\b|\bdetails?\b|কোয়ালিটি|কাপ(?=[\u09A1\u09DC\u09B0])|ফেব্রিক|ম্যাটেরিয়াল|কটন|সুতি|বিস্তারিত/i.test(text)
+    && !/price|how much|\bdam\b|\bkoto\b|delivery|order|return|exchange|bad|poor|kharap|damage|problem|complain|দাম|কত|ডেলিভারি|অর্ডার|রিটার্ন|এক্সচেঞ্জ|খারাপ|বাজে|সমস্যা|নষ্ট/i.test(text)
+    && (() => { const p = findProd(norm(text).split(' '), norm(text), prods) || ctxProd; return !!p; })()) {
+    // v3.29: a question only about quality / fabric / details -> answered from the product's own text, no AI
+    const p: any = findProd(norm(text).split(' '), norm(text), prods) || ctxProd;
+    const det = String((lg === 'bn' ? p.details_bn : p.details_en) || '').trim();
+    if (det) {
+      decision = 'send'; replyId = null; flagCode = 'other';
+      outParts = [{ kind: 'text', text: fill(det, { p, name: nm }).trim() + (/[.!?।]$/.test(det) ? ' ' : (lg === 'bn' ? '। ' : '. ')) + (lg === 'bn' ? 'কোন কালারের কোন সাইজ নিতে চান?' : 'Which colour and size would you like?') }];
+      reason = 'details question: sent the details of ' + p.name;
+    } else { detTeam = true; flagCode = 'unknown_detail'; reason = 'details question (' + p.name + '): no details written in this language - left to the team'; }
   } else {
     const o = match(text, rows, 'whatsapp', prods, ctxProd);
     lg = o.lang;
@@ -1207,7 +1230,7 @@ const discQ = isDiscQ(text);
 
     // v3.14 (Phase 1C): the brain (umb-draft) is asked about every message that would only get the holding reply (not "I do not want it" or price pushes - Auto answers those itself). The message gets a TYPE (pay, order, price, other). If that type is LIVE the brain's OK / CLARIFY reply is sent; if not, it is only written in the Auto Log ("brain would say"). A HANDOVER always keeps the holding reply and the team flag.
       // Live types = column umb_settings.brain_live (a list such as ["pay","price"]). Column empty = pay + price. [] = the brain never sends.
-        if (decision === 'hold' && !leaving && (discQ || !bargains(text, pset))) {
+        if (decision === 'hold' && !leaving && !detTeam && (discQ || !bargains(text, pset))) {
             const PAYISH = /payment|paid|advance|bkash|bikash|nagad|rocket|trx|txn|transaction|send\s*money|\bbank\b|\bcod\b|cash\s*on|(?:taka|tk|টাকা)\s*(?:pathai|pathiy|pathal|dil|diy|dis)|(?:pathai|pathiy|pathal)(?:si|sh|chi|chhi|echi|am|lam)\b|trxid|tnx|পাঠিয়েছি|পাঠাইছি|পাঠালাম|পাঠাচ্ছি|টাকা\s*(?:দিয়েছি|দিলাম|দিছি)|পেমেন্ট|বিকাশ|নগদ|রকেট|ট্রানজেকশন|অ্যাডভান্স|এডভান্স|অগ্রিম|আগাম|ব্যাংক|ক্যাশ/i;
                 const ORDERISH = /size|সাইজ|colou?r|\brong\b|রং|রঙ|order|অর্ডার|\b(?:nibo|nebo|nite|kinbo|lagbe|chai|chaichi)\b|নিবো|নেবো|নিতে|লাগবে|চাই/i;
                 const HOBE_ORD = (s: string) => /\S\s+(?:hobe|হবে)[\s.!]*$/i.test(s) && !/^\s*(?:ji+|jee+|ok+|okay|haa?|han|yes|জি|ওকে|হ্যাঁ)\s/i.test(s) && !/[?？]|\b(?:koto|kto|dam|price|charge|delivery|na|nah|ki|kobe|kokhon|kemon)\b|কত|দাম|চার্জ|ডেলিভারি|না|কবে|কখন/i.test(s);

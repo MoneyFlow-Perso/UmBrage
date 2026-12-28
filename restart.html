@@ -4454,6 +4454,48 @@ prodCard=function(p){
  }catch(e){}
  return box}
 })();
+/* ===== Customer details (v32): short Bangla and English text, saved in umb_products.details_bn / details_en ===== */
+(function(){
+var _pc=prodCard;
+prodCard=function(p){
+ var box=_pc(p);
+ try{
+  var d=box.querySelector('textarea[name=d]');
+  if(!d||box.querySelector('[data-den]'))return box;
+  var te=h('textarea',{rows:'3',placeholder:'Soft warm fabric, neat stitching, comfortable for winter.'});
+  var tb=h('textarea',{rows:'3',placeholder:'নরম ও আরামদায়ক কাপড়, সুন্দর সেলাই।'});
+  var st=h('div',{style:'font-size:13px;line-height:1.5;margin:4px 0'});
+  var say=function(t,c){st.textContent=t;st.style.color=c||'var(--muted)'};
+  var sv=h('button',{class:'pri',type:'button'},'Save details');
+  var ok=!p.id;
+  sv.addEventListener('click',async function(){
+   var v=te.value.trim(),b=tb.value.trim();
+   if(!p.id){say('Save the product first, then write the details.','#fb7185');return}
+   if(!ok){say('The saved text has not loaded. Open the product again.','#fb7185');return}
+   if(/[\u0980-\u09FF]/.test(v.replace(/\u09F3/g,''))){say('Write the English box in English.','#fb7185');return}
+   if(b&&!/[\u0980-\u09FF]/.test(b)){say('Write the Bangla box in Bangla.','#fb7185');return}
+   if(v.length>300||b.length>300){say('Too long. Keep each box under 300 letters.','#fb7185');return}
+   sv.disabled=true;say('Saving...');
+   try{
+    var r=await sb.from('umb_products').update({details_en:v||null,details_bn:b||null}).eq('id',p.id).select('id');
+    if(r.error)throw r.error;
+    if(!r.data||!r.data.length)throw new Error('not saved (no permission, or the product no longer exists)');
+    say('Saved.','#34d399');
+   }catch(e){say('Could not save: '+((e&&e.message)||e),'#fb7185')}
+   sv.disabled=false});
+  d.after(h('div',{'data-den':'1'},h('label',{},'Bangla details for customers (short: fabric, quality)'),tb,h('label',{},'English details for customers'),te,h('p',{class:'ac'},sv),st));
+  if(p.id)(async function(){
+   try{
+    var r=await sb.from('umb_products').select('details_en,details_bn').eq('id',p.id).maybeSingle();
+    if(r.error)throw r.error;
+    if(r.data&&r.data.details_en!=null)te.value=r.data.details_en;
+    if(r.data&&r.data.details_bn!=null)tb.value=r.data.details_bn;
+    ok=true;
+   }catch(e){say('Details could not be loaded: '+((e&&e.message)||e),'#fb7185')}
+  })();
+ }catch(e){}
+ return box}
+})();
 /* ===== Size chart (optional): chest or waist + length for each size, saved in umb_products.size_chart ===== */
 (function(){
 var _pc=prodCard;
