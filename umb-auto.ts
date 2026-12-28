@@ -1081,7 +1081,23 @@ const discQ = isDiscQ(text);
     return offerText(of, lg === 'en');
   };
   const pset = new Set(prods.map((p: any) => Number(p.price)).filter((n: number) => n > 0));
-  if (unreadable) {
+  // v3.32: a letter size the product does not list at all (L removed or never added) -> say so, never drop it from the order
+  let noSize: string[] = [], haveSize: string[] = [], sizeP: any = null;
+  const askedSz = [...new Set([...String(text).matchAll(/(?<![A-Za-z'’.])(xxxl|3xl|xxl|xl|xs|s|m|l)(?![A-Za-z'’.])/gi)].map((m) => m[1].toUpperCase()))];
+  if (askedSz.length && String(text).length < 60) {
+    sizeP = findProd(norm(text).split(' '), norm(text), prods) || ctxProd;
+    if (sizeP) {
+      const vq = await sb.from('umb_variants').select('size').eq('business_id', biz).eq('product_id', sizeP.id).eq('active', true);
+      haveSize = [...new Set((vq.data ?? []).map((v: any) => String(v.size ?? '').trim().toUpperCase()).filter((z: string) => /^(XXXL|3XL|XXL|XL|XS|S|M|L)$/.test(z)))] as string[];
+      if (haveSize.length) noSize = askedSz.filter((z) => !haveSize.includes(z));
+    }
+  }
+  if (noSize.length && !unreadable && !leaving) {
+    decision = 'send'; replyId = null; flagCode = 'other'; reason = 'size not listed for ' + sizeP.name + ': ' + noSize.join(', ');
+    const z = noSize.join(', '), h = s.show_sizes === false ? '' : haveSize.join(', ');
+    outParts = [{ kind: 'text', text: lg === 'en' ? 'Sorry, ' + sizeP.name + ' is not available in size ' + z + ' right now.' + (h ? ' Available sizes: ' + h + '.' : '') + ' Which size would you like?'
+      : 'দুঃখিত, ' + sizeP.name + '-এর ' + z + ' সাইজ এই মুহূর্তে নেই।' + (h ? ' আছে: ' + h + '।' : '') + ' কোন সাইজটি নিতে চান?' }];
+  } else if (unreadable) {
     reason = 'message cannot be read (image, voice or similar)';
   } else if (leaving) {
     // the customer does not want it: warm exit, no pushing; he is flagged silently

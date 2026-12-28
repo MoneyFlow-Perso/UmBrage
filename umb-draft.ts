@@ -127,9 +127,9 @@ function nameIn(msgs: { role: string; content: string }[], prods: any[]): string
     if (m.role !== 'user') { if (/(নাম|name)/i.test(m.content) && /(পাঠিয়ে|পাঠান|দিন|send)/i.test(m.content)) asked = true; continue; }
     const u = String(m.content).trim();
     const said = /(?:(?:amar|my)\s+(?:nam|name)(?:\s+is)?|name|nam|আমার নাম|নাম)\s*[:\-ঃ]?\s+([A-Za-z\u0980-\u09FF. ]{2,40})/i.exec(u);
-    const hasPhone = PHONE_RE.test(toEn(u));
+    const hasPhone = PHONE_RE.test(toEn(u)) || toEn(u).search(BADNUM_G) >= 0;
     if (!said && !hasPhone && !asked) continue;
-    const parts = said ? [said[1]] : toEn(u).split(PHONE_RE).join('\n').split(/[\n,।;|]+/);
+    const parts = said ? [said[1]] : toEn(u).split(PHONE_RE).join('\n').replace(BADNUM_G, '\n').split(/[\n,।;|]+/);
     for (let c of parts) {
       c = c.replace(/^\s*(name|nam|নাম)\s*[:\-ঃ]?\s*/i, '').trim().replace(/[.।]+$/, '');
       if (!/^[A-Za-z\u0980-\u09FF][A-Za-z\u0980-\u09FF. ]{1,39}$/.test(c) || c.split(/\s+/).length > 4) continue;
@@ -143,7 +143,7 @@ const phoneIn = (us: string[]) => { for (let i = us.length - 1; i >= 0; i--) { c
 const isAddr = (u: string) => !NOT_ADDR.test(u) && (ADDR_RE.test(u) || shortAddr(u));
 const addrIn = (us: string[], name: string, prods: any[] = []) => {
   for (let i = us.length - 1; i >= 0; i--) {
-    const rest = toEn(us[i]).replace(PHONE_G, '\n');
+    const rest = toEn(us[i]).replace(PHONE_G, '\n').replace(BADNUM_G, '\n');
     if (!isAddr(rest.replace(/\n/g, ' ')) && !(PHONE_RE.test(toEn(us[i])) && shortAddr(rest.replace(/\n/g, ' ')))) continue;
     const lab = /(?:address|thikana|ঠিকানা)(?:\s+is)?(?:\s*[:\-ঃ]\s*|\s+)((?=[\s\S]*[,\d০-৯])[\s\S]+)$/i.exec(rest);
     return (lab ? lab[1] : rest).split(/[\n,;|]+/).map((x) => (name ? x.split(name).join(' ') : x).replace(/^\s*(amar\s+)?(nam|name|number|num|phone number|mobile number)\s*$/i, '').replace(/^\s*(amar\s+)?(basa|thikana)\s+/i, '').replace(/^\s*(name|nam|নাম|phone|mobile|ফোন|মোবাইল)\s*[:\-ঃ]?\s*/i, '').replace(/\s+/g, ' ').trim()).filter((x) => /[A-Za-z\u0980-\u09FF0-9]/.test(x) && !namedProds(x, prods).length && !/(^|\s)(nibo|nebo|lagbe|order)(\s|$)|নিবো|নেবো|লাগবে|অর্ডার/i.test(x)).join(', ');
@@ -499,7 +499,9 @@ const QTY_NEXT = new Set(['ta', 'ti', 'pis', 'pcs', 'piece', 'pieces', 'pic', '�
 // Bangladesh mobile number: 01[3-9] + 8 digits, spaces or hyphens allowed. Tested one message at a time (never across messages).
 const PHONE_G = /(?<!\d)(?:\+?88[ -]?)?0?1[3-9](?:[ -]?\d){8}(?!\d)/g;
 const PHONE_RE = /(?<!\d)(?:\+?88[ -]?)?0?1[3-9](?:[ -]?\d){8}(?!\d)/;
-const stripPhone = (s: string) => toEn(s).replace(PHONE_G, ' ');
+// a phone number with too few or too many digits: never part of the name or the address
+const BADNUM_G = /(?<!\d)(?:\+?88[ -]?)?0?1[3-9](?:[ -]?\d){5,12}(?!\d)/g;
+const stripPhone = (s: string) => toEn(s).replace(PHONE_G, ' ').replace(BADNUM_G, ' ');
 const ADDR_RE = /\b(road|rd|house|village|vill|gram|post|thana|upazila|upozila|district|zila|jela|flat|block|sector|ward|holding|bazar|bazaar)\b|ঠিকানা|বাড়ি|রোড|গ্রাম|থানা|উপজেলা|জেলা|পোস্ট|বাজার|ঢাকা|চট্টগ্রাম|সিলেট|খুলনা|রাজশাহী|বরিশাল|রংপুর|ময়মনসিংহ|কুমিল্লা|গাজীপুর|নারায়ণগঞ্জ/i;
 const ORDER_RE = /\border\b|\boder\b|\bnibo\b|\bnebo\b|\bnibo\b|nite chai|\bkinbo\b|\bkinte chai\b|confirm|কনফার্ম|অর্ডার|নিব|নেব|কিনব|নিতে চাই|নিতে চাচ্ছি/i;
 // Numbers that belong to an address (house 34, road 5, flat 3B) are not sizes or budgets.
