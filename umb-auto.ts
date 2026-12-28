@@ -998,12 +998,12 @@ async function run(mid: string, ex: Extra) {
     const prE = await sb.from('umb_products').select('id,price_reply_en').eq('business_id', biz).eq('active', true);
     (prE.data ?? []).forEach((x: any) => { const q = prods.find((y: any) => y.id === x.id); if (q) q.price_reply_en = String(x.price_reply_en ?? '').trim(); });
   } catch { /* column not there yet */ }
-  // v3.29: short product details for customers, columns details_en and details_bn. Description is never sent.
+  // v3.29: details for customers. English = the product's Description (only when in English), Bangla = column details_bn. Each 300 letters at most.
   try {
-    const de = await sb.from('umb_products').select('id,details_en').eq('business_id', biz).eq('active', true);
-    (de.data ?? []).forEach((x: any) => { const q = prods.find((y: any) => y.id === x.id); if (q) q.details_en = String(x.details_en ?? '').trim(); });
+    const de = await sb.from('umb_products').select('id,description').eq('business_id', biz).eq('active', true);
+    (de.data ?? []).forEach((x: any) => { const q = prods.find((y: any) => y.id === x.id); const d = String(x.description ?? '').trim(); if (q) q.details_en = d.length <= 300 && !/[\u0980-\u09FF]/.test(d) ? d : ''; });
     const db = await sb.from('umb_products').select('id,details_bn').eq('business_id', biz).eq('active', true);
-    (db.data ?? []).forEach((x: any) => { const q = prods.find((y: any) => y.id === x.id); if (q) q.details_bn = String(x.details_bn ?? '').trim(); });
+    (db.data ?? []).forEach((x: any) => { const q = prods.find((y: any) => y.id === x.id); const d = String(x.details_bn ?? '').trim(); if (q) q.details_bn = d.length <= 300 ? d : ''; });
   } catch { /* column not there yet */ }
   const offer = await loadOffer(biz, today);
   let nm = String(cu.data?.name ?? '').trim().split(' ')[0];
