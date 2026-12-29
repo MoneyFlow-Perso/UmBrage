@@ -2053,6 +2053,7 @@ if (b.conversation_id && !follow && msgs.length && msgs[msgs.length - 1].role ==
         const saved = card.name && card.phone && card.address ? [{ role: 'user', content: `নাম: ${card.name}\nফোন: ${card.phone}\nঠিকানা: ${card.address}` }, { role: 'assistant', content: 'জি।' }] : [];
         const said = en9 ? `Sure, your order: ${list}. To confirm your order, please send your name, phone number and full address.` : `জি, আপনার অর্ডার: ${list}। অর্ডার কনফার্ম করতে আপনার নাম, ফোন নম্বর ও সম্পূর্ণ ঠিকানা পাঠিয়ে দিন।`;
         const now9 = msgs[msgs.length - 1];
+        (rq as any).resumed = true; // v10.54: offer and delivery line were told before, not again
         msgs.splice(0, msgs.length, ...([...saved, { role: 'user', content: order }, { role: 'assistant', content: said }] as any[]), now9);
       }
     }
@@ -2109,6 +2110,7 @@ const SWAP_OFF = /(?<![a-z])(bad\s*(?:den|din|dao|diye|diya)?|na|nah|lagbe\s*na|
   }
 }
 const DROPPED: any[] = []; // v10.51: replies cut by v10.50 below, so an offer already told is not told again
+if ((rq as any).resumed) DROPPED.push({ role: 'assistant', content: { includes: () => true, toString: () => '' } });
 // v10.50: after "Thak, nebo na" the old order is over as soon as the customer names a product again ("Thak nebo na. Hoodie ase" too).
 // A piece that names a product, colour or size is a change to the order, not a goodbye; a bare "na" is only an answer.
 {
@@ -3888,7 +3890,7 @@ const gross = cm ? cm.gross : price * total;
                         const won = freeNow || discNow > 0;
                         const area = areaOf(msgs);
                         const dc = area === 'Dhaka' ? DC_IN : DC_OUT;
-                        const dl = !freeNow && !area && st.data?.delivery ? deliveryLine(String(st.data.delivery), cBn) : '';
+                        const dl = !(rq as any).resumed && !freeNow && !area && st.data?.delivery ? deliveryLine(String(st.data.delivery), cBn) : '';
                         let ol = ofr && !won ? offerText(ofr, !cBn) : '';
                         if (ol && !ASKED_OFFER.test(fresh) && msgs.concat(DROPPED).some((x) => x.role === 'assistant' && x.content.includes(ol))) ol = '';
                         const net = Math.max(0, gross - discNow);
@@ -4448,7 +4450,7 @@ fixes.push('details_known');
                 if (keep.length) o.text = keep.join(' ').trim();
             }
             const area = areaOf(msgs);
-            const dl = !freeDel && st.data?.delivery ? (area ? L('ডেলিভারি চার্জ ' + toBn(area === 'Dhaka' ? DC_IN : DC_OUT) + ' টাকা।', 'Delivery charge: ' + (area === 'Dhaka' ? DC_IN : DC_OUT) + ' taka.') : deliveryLine(String(st.data.delivery), cBn)) : '';
+            const dl = !(rq as any).resumed && !freeDel && st.data?.delivery ? (area ? L('ডেলিভারি চার্জ ' + toBn(area === 'Dhaka' ? DC_IN : DC_OUT) + ' টাকা।', 'Delivery charge: ' + (area === 'Dhaka' ? DC_IN : DC_OUT) + ' taka.') : deliveryLine(String(st.data.delivery), cBn)) : '';
             const hasDel = /ডেলিভারি|delivery/i.test(String(o.text));
             if (dl && !hasDel && !assistantSaid(dl)) {
                 // at order time always; in the first reply only when Settings says so

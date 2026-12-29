@@ -1,0 +1,81 @@
+// UmBrage reply tests (umb-draft). Run: node --experimental-strip-types umb-tests.mjs umb-draft.ts
+// Fake products, fake database, AI switched off. Each chat below is a fault that was found and fixed once.
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
+import { pathToFileURL } from 'url';
+
+const file = process.argv[2] || 'umb-draft.ts';
+const src = fs.readFileSync(file, 'utf8').replace(/^import .*createClient.*$/m, 'const createClient = globalThis.__cc;');
+const tmp = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'umb-')), 'draft.mts');
+fs.writeFileSync(tmp, src);
+
+const prods = [['Jacket', 2000], ['Hoodie', 1200], ['T-Shirt', 500], ['Trouser', 1050]].map(([name, price], i) => ({ product_id: i + 1, name, price, description: '', business_id: 'b' }));
+const variants = [];
+for (const p of prods) for (const color of ['Black', 'Navy']) for (const size of ['M', 'L']) variants.push({ id: variants.length + 1, product_id: p.product_id, color, size, ok: true, in_stock: true, left_qty: 10, business_id: 'b' });
+const tables = {};
+const query = (t) => { const d = tables[t] ?? []; const q = new Proxy({}, { get(_, k) {
+  if (k === 'then') return (r) => r({ data: d, error: null });
+  if (k === 'maybeSingle' || k === 'single') return () => Promise.resolve({ data: Array.isArray(d) ? d[0] ?? null : d, error: null });
+  return () => q; } }); return q; };
+globalThis.__cc = () => ({ from: query, rpc: async (n) => ({ data: n === 'umb_ai_left' ? 0 : null, error: null }) });
+let handler;
+globalThis.Deno = { env: { get: () => 'x' }, serve: (f) => { handler = f; } };
+globalThis.fetch = async () => { throw new Error('AI is off in tests'); };
+const log = console.log; console.log = () => {}; console.warn = () => {}; console.error = () => {};
+await import(pathToFileURL(tmp).href);
+
+async function chat(turns, o = {}) {
+  Object.assign(tables, { umb_ai_products: prods, umb_ai_variants: variants, umb_messages: [],
+    umb_settings: { tone: '', delivery: 'ঢাকা ৳৬০, ঢাকার বাইরে ৳১২০, ১ থেকে ৩ দিন', hours: '', show_sizes: true, delivery_dhaka: 60, delivery_outside: 120 },
+    umb_conversations: { business_id: 'b', last_inbound_at: new Date().toISOString() },
+    umb_compromise: o.offer ? { enabled: true, free_delivery_pieces: 3, free_delivery_min_amount: 3000, bundle_scope: 'same' } : [],
+    umb_product_compromise: [],
+    umb_order_cards: o.card ? [{ stage: 'details', items: [{ product: 'Jacket', color: 'Black', size: 'M', qty: 1 }], updated_at: new Date(Date.now() - o.card * 3600e3).toISOString() }] : [] });
+  const replies = []; let t = Date.now() - 60000;
+  for (const [i, body] of turns.entries()) {
+    tables.umb_messages.unshift({ id: i, direction: 'in', body, created_at: new Date(t += 1000).toISOString(), status: 'received' });
+    const res = await handler(new Request('http://x', { method: 'POST', body: JSON.stringify({ conversation_id: 'c' }), headers: { Authorization: 'Bearer x' } }));
+    const j = await res.json();
+    replies.push(String(j.text ?? j.error ?? ''));
+    tables.umb_messages.unshift({ id: 100 + i, direction: 'out', body: j.text || 'আমাদের টিম দেখে জানাবে।', created_at: new Date(t += 1000).toISOString(), status: 'sent' });
+  }
+  return replies;
+}
+
+const J = 'Jacket er dam koto', B = 'Black M 1 ta nibo', TWO = 'Black M 1 ta ar Hoodie Navy L 1 ta nibo';
+const both = [/Jacket — Black M/, /Hoodie — Navy L/];
+// [name, messages, last reply must match, last reply must NOT match, options]
+const CASES = [
+  ['two products, first one unnamed', [J, TWO], both],
+  ['two products with a quote mark', [J, TWO + '"'], both],
+  ['two products in Bangla', [J, 'কালো M ১টা আর হুডি নেভি L ১টা নিবো'], [/Jacket — Black M/, /Hoodie — Navy L/]],
+  ['two products in English', [J, 'I want 1 Black M and Hoodie Navy L'], both],
+  ['"leave it" does not resend the order', [J, TWO, "Leave it I'll not take it now"], [], [/Jacket —/]],
+  ['declined order does not come back', [J, TWO, 'thak nebo na', J, B], [/Jacket — Black M/], [/Hoodie/, /বদলে/]],
+  ['decline plus a new question', [J, B, 'Thak nebo na. Hoodie ase'], [/Hoodie/], [/Jacket/]],
+  ['new product after decline', [J, B, 'Thak nebo na. Hoodie ase', 'Navy L 1 ta'], [/Hoodie — Navy L/], [/Jacket/]],
+  ['offer not told twice', [J, B, 'Thak nebo na. Hoodie ase'], [/Hoodie/], [/বিশেষ অফার/], { offer: true }],
+  ['product name after a pause', [J, B, 'pore janabo', 'ok confirm koren'], [/Jacket — Black M/]],
+  ['"not now" is not a name', [J, B, 'not now', 'yes please confirm'], [/name/i]],
+  ['name with উদ্দিন', [J, B, 'রহিম উদ্দিন'], [/নাম পেয়েছি/]],
+  ['card: comes back after 5 hours', ['ok confirm koren'], [/Jacket — Black M/], [], { card: 5 }],
+  ['card: no offer or delivery line again', ['ok confirm koren'], [/Jacket — Black M/], [/বিশেষ অফার/, /ডেলিভারি: /], { card: 5, offer: true }],
+  ['card: details after coming back', ['ok confirm koren', 'Karim 01811112222 Savar, Dhaka'], [/Karim/, /২০৬০/], [/বিশেষ অফার/], { card: 5, offer: true }],
+  ['new order still shows delivery', [J, B], [/ডেলিভারি: /], [], { offer: true }],
+  ['card: asks after 2 days', ['ok confirm koren'], [/আগের অর্ডার/], [], { card: 48 }],
+  ['card: yes after the question', ['order confirm korbo', 'ji'], [/Jacket — Black M/], [/আগের/], { card: 48 }],
+  ['card: dropped after 8 days', ['ok confirm koren'], [], [/Jacket — Black M/], { card: 192 }],
+  ['card: not used for another product', ['Hoodie nibo'], [/Hoodie/], [/Jacket/], { card: 5 }],
+];
+
+let bad = 0;
+for (const [name, turns, must = [], mustNot = [], opt = {}] of CASES) {
+  let last = '';
+  try { last = (await chat(turns, opt)).at(-1); } catch (e) { last = 'CRASH ' + e.message; }
+  const ok = last && !last.startsWith('CRASH') && must.every((r) => r.test(last)) && !mustNot.some((r) => r.test(last));
+  if (!ok) bad++;
+  log((ok ? 'PASS  ' : 'FAIL  ') + name + (ok ? '' : '\n      got: ' + last.replace(/\n/g, ' / ').slice(0, 200)));
+}
+log('\n' + (CASES.length - bad) + ' of ' + CASES.length + ' passed');
+process.exit(bad ? 1 : 0);
