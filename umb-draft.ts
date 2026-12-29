@@ -2073,6 +2073,7 @@ const SWAP_OFF = /(?<![a-z])(bad\s*(?:den|din|dao|diye|diya)?|na|nah|lagbe\s*na|
     if (namedProds(c9, prods).length) known = true;
   }
 }
+const DROPPED: any[] = []; // v10.51: replies cut by v10.50 below, so an offer already told is not told again
 // v10.50: after "Thak, nebo na" the old order is over as soon as the customer names a product again ("Thak nebo na. Hoodie ase" too).
 // A piece that names a product, colour or size is a change to the order, not a goodbye; a bare "na" is only an answer.
 {
@@ -2093,6 +2094,7 @@ const SWAP_OFF = /(?<![a-z])(bad\s*(?:den|din|dao|diye|diya)?|na|nah|lagbe\s*na|
     const lead: any[] = [{ ...msgs[k], role: 'user', content: n && p && a ? `নাম: ${n}\nফোন: ${p}\nঠিকানা: ${a}` : 'hi' }, { ...msgs[k], role: 'assistant', content: 'জি।' }];
     const tail = here ? [{ ...msgs[k], content: rest }, ...msgs.slice(k + 1)] : msgs.slice(k + 1);
     while (tail.length && tail[0].role !== 'user') tail.shift();
+    DROPPED.push(...msgs.filter((x) => x.role === 'assistant' && !tail.includes(x)));
     msgs.splice(0, msgs.length, ...lead, ...(tail as any[]));
     break;
   }
@@ -3406,7 +3408,7 @@ if (sess && st.data?.delivery && !sess.wants_to_order && !OBJ.test(fresh) && !co
                                             const ofr5 = offerSet ? offerSet.of(sprod) : null;
                                                 if (ofr5) {
                                                     const ol5 = offerText(ofr5, !cBn);
-                                                        if (ol5 && (ASKED_OFFER.test(fresh) || !ofr5.once || !msgs.some((x) => x.role === 'assistant' && x.content.includes(ol5)))) t5 = withLine(t5, ol5);
+                                                        if (ol5 && (ASKED_OFFER.test(fresh) || !ofr5.once || !msgs.concat(DROPPED).some((x) => x.role === 'assistant' && x.content.includes(ol5)))) t5 = withLine(t5, ol5);
                                                             }
                                                                 if (!prevA.some((pv) => similar(pv, t5)))
                                                                     return J({ text: addGreeting(t5), language: cBn ? 'bn' : 'en', intent: 'ship', needs_human: false, reason: null, model: 'rules', left: t.data, script_ok: true, fixes: ['delivery_template'], session: sess });
@@ -3432,7 +3434,7 @@ if (sess && st.data?.delivery && !sess.wants_to_order && !OBJ.test(fresh) && !co
                                                                                                                                                                                                                                                                                                                                                 const ofr2 = offerSet ? offerSet.of(sprod) : null;
                                                                                                                                                                                                                                                                                                                                                                     if (ofr2) {
                                                                                                                                                                                                                                                                                                                                                                                             const ol2 = offerText(ofr2, !cBn);
-                                                                                                                                                                                                                                                                                                                                                                                                                    if (ol2 && (ASKED_OFFER.test(fresh) || !ofr2.once || !msgs.some((x) => x.role === 'assistant' && x.content.includes(ol2)))) t2 = withLine(t2, ol2);
+                                                                                                                                                                                                                                                                                                                                                                                                                    if (ol2 && (ASKED_OFFER.test(fresh) || !ofr2.once || !msgs.concat(DROPPED).some((x) => x.role === 'assistant' && x.content.includes(ol2)))) t2 = withLine(t2, ol2);
                                                                                                                                                                                                                                                                                                                                                                                                                                         }
                                                                                                                                                                                         t2 += stock2;
                                                                                                                                                                                                                                                                                                                                                                                                                                         if (prevA.some((pv) => similar(pv, t2))) t2 = L(`জি, ${pName} এর দাম ${toBn(pPrice)} টাকা। অর্ডার করতে চাইলে কালার ও সাইজ জানাবেন।`, `${pName} costs ${pPrice} taka. Let me know the colour and size when you would like to order.`);
@@ -3496,7 +3498,7 @@ t7 = L(`জি, ${pN} অর্ডার করতে পারবেন। ${q7
                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 const ofr7 = offerSet ? offerSet.of(sprod) : null;
                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 if (ofr7) {
                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 const ol7 = offerText(ofr7, !cBn);
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                if (ol7 && (ASKED_OFFER.test(fresh) || !ofr7.once || !msgs.some((x) => x.role === 'assistant' && x.content.includes(ol7)))) t7 = withLine(t7, ol7);
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                if (ol7 && (ASKED_OFFER.test(fresh) || !ofr7.once || !msgs.concat(DROPPED).some((x) => x.role === 'assistant' && x.content.includes(ol7)))) t7 = withLine(t7, ol7);
                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 }
                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 if (!prevA.some((pv) => similar(pv, t7)))
                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 return J({ text: addGreeting(t7), language: cBn ? 'bn' : 'en', intent: 'stock', needs_human: false, reason: null, model: 'rules', left: t.data, script_ok: true, fixes: ['availability_template'], session: sess });
@@ -3808,7 +3810,7 @@ const prL = price && !msgs.some((x) => x.role === 'assistant' && (x.content.incl
 if (prL) text4 = withLine(text4, prL);
 const ofr4 = offerSet && sprod ? offerSet.of(sprod) : null;
 const ol4 = ofr4 ? offerText(ofr4, !cBn) : '';
-if (ofr4 && ol4 && (ASKED_OFFER.test(fresh) || !ofr4.once || !msgs.some((x) => x.role === 'assistant' && x.content.includes(ol4)))) text4 = withLine(text4, ol4);
+if (ofr4 && ol4 && (ASKED_OFFER.test(fresh) || !ofr4.once || !msgs.concat(DROPPED).some((x) => x.role === 'assistant' && x.content.includes(ol4)))) text4 = withLine(text4, ol4);
 if (what4) { const stkL = Object.entries(byCol).filter(([c, a]) => a.length && (c === '-' || colsIn.includes(c))).map(([c, a]) => (c === '-' ? '' : c + ' - ') + a.join(', ')); const stkT = stkL.length ? stkL.join('\n') : colsIn.join(', '); if (stkT) text4 += '\n\n' + (cBn ? 'স্টকে আছে:\n' : 'In stock:\n') + stkT; }                                                                                                                                                
                                                                                                                                                                                                                                                                                                                                                                                         }
                                                                                                                                                                                                                                                                                                                                                                                                             else if (need0.startsWith('colour_for:')) {
@@ -3853,13 +3855,13 @@ const gross = cm ? cm.gross : price * total;
                         const dc = area === 'Dhaka' ? DC_IN : DC_OUT;
                         const dl = !freeNow && !area && st.data?.delivery ? deliveryLine(String(st.data.delivery), cBn) : '';
                         let ol = ofr && !won ? offerText(ofr, !cBn) : '';
-                        if (ol && !ASKED_OFFER.test(fresh) && msgs.some((x) => x.role === 'assistant' && x.content.includes(ol))) ol = '';
+                        if (ol && !ASKED_OFFER.test(fresh) && msgs.concat(DROPPED).some((x) => x.role === 'assistant' && x.content.includes(ol))) ol = '';
                         const net = Math.max(0, gross - discNow);
                         const wonBits = [freeNow ? L('ডেলিভারি চার্জ ফ্রি', 'free delivery') : '', discNow ? L('মোট দামে ' + toBn(discNow) + ' টাকা ছাড়', discNow + ' taka off the total') : ''].filter(Boolean);
                         const wl = won ? L('আপনার অর্ডারে আমাদের অফার প্রযোজ্য: ' + wonBits.join(' এবং ') + '।', 'Your order gets our offer: ' + wonBits.join(' and ') + '.') : '';
                         // v10.4: the offer is said once in a chat (in the stock reply or the first order summary); later order messages only show the total with "ডেলিভারি ফ্রি". Said again only if the customer asks about it.
                         const offerTxtNow = ofr ? offerText(ofr, !cBn) : '';
-                        const offerSaid = msgs.some((x) => x.role === 'assistant' && ((wl && String(x.content).includes(wl)) || (offerTxtNow && String(x.content).includes(offerTxtNow))));
+                        const offerSaid = msgs.concat(DROPPED).some((x) => x.role === 'assistant' && ((wl && String(x.content).includes(wl)) || (offerTxtNow && String(x.content).includes(offerTxtNow))));
                         const showWl = won && (!offerSaid || ASKED_OFFER.test(fresh));
                         const tl = !price ? '' : area && !freeNow ? L('সব মিলিয়ে ' + toBn(net + dc) + ' টাকা (ডেলিভারি চার্জ ' + toBn(dc) + ' টাকা সহ)।', 'Total to pay: ' + (net + dc) + ' taka (including ' + dc + ' taka delivery).') : won ? L('সব মিলিয়ে ' + toBn(net) + ' টাকা' + (freeNow ? ' (ডেলিভারি ফ্রি)' : ' (ডেলিভারি চার্জ আলাদা)') + '।', 'Total to pay: ' + net + ' taka' + (freeNow ? ' (free delivery)' : ' plus delivery') + '.') : '';
                         // v8.0: payment line from Payment accounts (COD / advance / accounts), no AI
@@ -4403,7 +4405,7 @@ fixes.push('details_known');
             const ofr = offerSet ? offerSet.of(sprod ?? namedProds(String(o.text), prods)[0] ?? null) : null;
             const freeDel = !!(ofr && (ofr.fd > 0 || ofr.fdMin > 0));
             const askedDel = /deliver|ডেলিভারি|charge|চার্জ|কত দিন|koto din|kobe pabo|কবে পাব/i.test(fresh);
-            const assistantSaid = (x: string) => !!x && msgs.some((m2) => m2.role === 'assistant' && m2.content.includes(x));
+            const assistantSaid = (x: string) => !!x && msgs.concat(DROPPED).some((m2) => m2.role === 'assistant' && m2.content.includes(x));
             const intentNow = String(o.intent ?? '');
             // free delivery by the offer: no delivery charge talk unless he asked
             if (freeDel && !askedDel) {
@@ -4437,7 +4439,7 @@ fixes.push('details_known');
       let nt = L(`জি, ${nm} অর্ডার করতে পারবেন।${pr ? ` দাম ${toBn(pr)} টাকা।` : ''} ${sized ? 'কোন কালারের কোন সাইজ কয়টি করে নিতে চান?' : 'কোন কালার কয়টি করে নিতে চান?'}`, `Yes, ${nm} is available.${pr ? ` Price is ${pr} taka.` : ''} ${sized ? 'Which colour and size would you like?' : 'Which colour would you like?'}`)
         + '\n\n' + L('স্টকে আছে:\n', 'In stock:\n') + cs.map((c) => c + ((by[c] ?? []).length ? ' - ' + by[c].join(', ') : '')).join('\n');
       const x: any = offerSet ? offerSet.of(sprod) : null, ol = x ? offerText(x, !cBn) : '';
-      if (ol && (!x.once || /Special offer|বিশেষ অফার/.test(raw) || !msgs.some((m) => m.role === 'assistant' && m.content.includes(ol)))) nt = withLine(nt, ol);
+      if (ol && (!x.once || /Special offer|বিশেষ অফার/.test(raw) || !msgs.concat(DROPPED).some((m) => m.role === 'assistant' && m.content.includes(ol)))) nt = withLine(nt, ol);
       o.text = addGreeting(nt);
       fixes.push('layout_rebuilt');
     }
