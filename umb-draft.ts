@@ -2023,6 +2023,41 @@ for (const x of msgs) if (x.role === 'user') x.content = String(x.content).repla
 // v10.45: every way of swapping one product for another is read as "X er bodole Y", and English order openings as "... nibo"
 const RAW_USER = msgs.filter((x) => x.role === 'user').map((x) => String(x.content));
 await loadWords(sb, RAW_USER);
+// v10.53 order card: an unfinished order that has left the 3-hour chat is brought back from umb_order_cards.
+// Kept 7 days. After 1 day the customer is asked first. Price and stock are worked out again by the normal order rules.
+if (b.conversation_id && !follow && msgs.length && msgs[msgs.length - 1].role === 'user') {
+  try {
+    const fresh9 = String(msgs[msgs.length - 1].content);
+    const aiText = msgs.filter((x) => x.role === 'assistant').map((x) => String(x.content));
+    const inChat = aiText.some((t) => /আপনার অর্ডার:|your order:|অর্ডার কনফার্ম করতে|To confirm your order/i.test(t)) || msgs.some((x) => x.role === 'user' && unLeaves(String(x.content)));
+    const asked = /আগের অর্ডার:|previous order:/i.test(aiText[aiText.length - 1] ?? '');
+    const toks = fresh9.toLowerCase().replace(/[^\p{L}\p{M}\p{N}\s]+/gu, ' ').split(/\s+/).filter(Boolean);
+    const SOFT = /^(ok|okay|ji|jee|yes|yeah|ha|haa|hae|accha|acha|thik|ase|vai|bhai|apu|sir|please|pls|plz|ami|amar|ta|ti|ager|previous|my|the|it|i|will|want|to|that|same|order|confirm|koren|korun|korbo|koro|kore|din|den|dao|nibo|nebo|chai|take|now|ekhon|ওকে|জি|হ্যাঁ|আচ্ছা|আমি|আমার|আগের|অর্ডার|টা|কনফার্ম|করেন|করুন|করবো|করব|করে|দিন|দেন|নিবো|নিব|নেবো|নেব|চাই|ভাই|আপু|এখন|ওটা|ওইটা)$/;
+    const soft = !!toks.length && toks.every((t) => SOFT.test(t));
+    const wants = soft && (toks.some((t) => /^(confirm|order|nibo|nebo|take|কনফার্ম|অর্ডার|নিবো|নিব|নেবো|নেব)$/.test(t)) || asked);
+    const phoneNow = /01\d{9}/.test(toEn(fresh9).replace(/[\s-]/g, ''));
+    if (!inChat && (wants || phoneNow)) {
+      const q = await sb.from('umb_order_cards').select('stage,items,name,phone,address,updated_at').eq('business_id', biz).eq('conversation_id', String(b.conversation_id)).in('stage', ['choosing', 'details']).limit(1);
+      const card: any = (q.data ?? [])[0];
+      const items: any[] = Array.isArray(card?.items) ? card.items : [];
+      const age = card ? Date.now() - Date.parse(card.updated_at) : Infinity;
+      if (age <= 7 * 86400000 && items.length >= 1 && items.length <= 2 && items.every((x) => x.product && (x.color || x.size))) {
+        const en9 = custLang(RAW_USER) === 'en';
+        const line = (x: any) => `${x.product} — ${[x.color, x.size].filter(Boolean).join(' ')} ${en9 ? '× ' + (x.qty || 1) : toBn(x.qty || 1) + 'টি'}`;
+        const list = items.map(line).join(en9 ? '. ' : '। ');
+        if (age > 86400000 && !asked && !phoneNow) {
+          const text = en9 ? `Your previous order: ${list}. Would you like to take it?` : `আপনার আগের অর্ডার: ${list}। এটা নেবেন?`;
+          return new Response(JSON.stringify({ result: 'OK', text, needs_human: false, intent: 'order', language: en9 ? 'en' : 'bn', fixes: ['order_card_ask', 'result:OK'] }), { status: 200, headers: { ...cors, 'Content-Type': 'application/json' } });
+        }
+        const order = items.map((x) => [x.product, x.color, x.size, (x.qty || 1) + ' ta'].filter(Boolean).join(' ')).join(' ar ') + ' nibo';
+        const saved = card.name && card.phone && card.address ? [{ role: 'user', content: `নাম: ${card.name}\nফোন: ${card.phone}\nঠিকানা: ${card.address}` }, { role: 'assistant', content: 'জি।' }] : [];
+        const said = en9 ? `Sure, your order: ${list}. To confirm your order, please send your name, phone number and full address.` : `জি, আপনার অর্ডার: ${list}। অর্ডার কনফার্ম করতে আপনার নাম, ফোন নম্বর ও সম্পূর্ণ ঠিকানা পাঠিয়ে দিন।`;
+        const now9 = msgs[msgs.length - 1];
+        msgs.splice(0, msgs.length, ...([...saved, { role: 'user', content: order }, { role: 'assistant', content: said }] as any[]), now9);
+      }
+    }
+  } catch { /* no card table or no access: the chat is read as before */ }
+}
 const SWAP_OFF = /(?<![a-z])(bad\s*(?:den|din|dao|diye|diya)?|na|nah|lagbe\s*na|nibo\s*na|nebo\s*na|remove|cancel\s*kor[ea]|er\s*bodole?|er\s*bodle|er\s*poriborte)(?![a-z])|বাদ|লাগবে না|নিব না|নেব না|বদলে|পরিবর্তে/i;
 {
   let had: any[] = [];
