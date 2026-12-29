@@ -1885,7 +1885,7 @@ function cartMoney(items: { p: any; pieces: number; lines?: any[] }[], offerSet:
 // Only when each product has exactly one colour and one size and the message holds nothing else; otherwise the message is left as it is.
 function twoItemText(u: string, cur: any, prods: any[], vrows: any[], ck: any, zk: any, priceSet: Set<number>): string {
   const parts = u.split(/[,;।\n+&]|(?<![A-Za-z\u0980-\u09FF])(?:ar|and|ebong|sathe|আর|এবং|সাথে)(?![A-Za-z\u0980-\u09FF])/i).map((x) => x.trim()).filter(Boolean);
-  if (parts.length !== 2 || !namedProds(parts[1], prods).length) return u;
+  if (parts.length !== 2 || /[?？]/.test(u) || !namedProds(parts[1], prods).length) return u;
   const A = namedProds(parts[0], prods), B = namedProds(parts[1], prods);
   const p1 = A.length === 1 ? A[0] : A.length ? null : cur, p2 = B.length === 1 ? B[0] : null;
   if (!p1 || !p2 || p1.product_id === p2.product_id) return u;
@@ -1897,7 +1897,7 @@ function twoItemText(u: string, cur: any, prods: any[], vrows: any[], ck: any, z
     const colours = uniq(rows.map((v: any) => String(v[ck] ?? '').trim())).filter(Boolean), sizes = uniq(rows.map((v: any) => String(v[zk] ?? '').trim())).filter(Boolean);
     const c = coloursNamed(text, colours), z = sizesNamed(text, sizes, priceSet, colours);
     if (c.length !== 1 || z.length !== 1) return '';
-    const extra = text.split(/[\s.!]+/).filter((w) => w && !FILL.test(w) && !namedProds(w, prods).length && !coloursNamed(w, colours).length && !sizes.some((x) => sizeNorm(x) === sizeNorm(w)));
+    const extra = text.split(/[^A-Za-z0-9\u0980-\u09FF\-]+/).filter((w) => w && !FILL.test(w) && !namedProds(w, prods).length && !coloursNamed(w, colours).length && !sizes.some((x) => sizeNorm(x) === sizeNorm(w)));
     return extra.length ? '' : `${p.name} ${c[0]} ${z[0]} ${qtyIn(text) ?? 1} ta`;
   };
   const one = item(parts[0], p1), two = item(parts[1], p2);
