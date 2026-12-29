@@ -1127,6 +1127,7 @@ function orderCard(o,its){
   its.map(function(i){return h('div',{},i.qty+' × '+i.product_name+(i.size?' '+i.size:'')+(i.color?' / '+i.color:'')+'  ৳'+(i.line_total!=null?i.line_total:i.qty*i.unit_price))}),
   h('p',{},h('small',{},ocLine(o)),h('br'),
    h('small',{},'Delivery ৳'+o.delivery_charge+(Number(o.discount)?' | Discount ৳'+o.discount:'')),h('br'),h('b',{},'Total ৳'+o.total)),
+   st==='cancelled'&&o.cancel_reason?h('p',{},h('small',{},'Cancel reason: '+o.cancel_reason)):null,
   st==='draft'?h('p',{class:'ac'},
    h('button',{class:'gh',onclick:function(){cancelOrder(o)}},'Cancel order'),
    h('button',{class:'pri',onclick:function(){confirmOrder(o)}},'Confirm order')):null)}
@@ -1137,9 +1138,25 @@ async function confirmOrder(o){
  if(r.error){var em=String(r.error.message||''),ix=em.indexOf('RISK_ADVANCE:');if(ix>-1){riskBlock(o,em.slice(ix+13).trim());return false}err(r.error);return false}
  $('#st').textContent=o.order_no+' confirmed, stock updated'+(r.data>0?' (stock was short on '+r.data+' item(s))':'');
  await loadAll();renderOrders();return true}
+/* Cancel reason: staff must pick one before an order is cancelled */
+function askCancelReason(o,note){return new Promise(function(done){
+  var old=document.getElementById('crdlg');if(old)old.remove();
+  var out=null,dlg=h('dialog',{id:'crdlg',style:'max-height:92vh;overflow:auto'}),
+   rs=h('select',{},['','Customer changed mind','Phone unreachable','Duplicate or test order','Out of stock','Wrong details','Other'].map(function(x){return h('option',{value:x},x||'Choose a reason')})),
+   nt=h('input',{placeholder:'Note (needed for Other)'}),
+   ms=h('p',{style:'color:#fb7185;font-size:13px;margin:6px 0'},''),sv=h('button',{class:'pri'},'Cancel the order');
+  sv.addEventListener('click',function(){var r=rs.value,n=nt.value.trim();
+   if(!r){ms.textContent='Choose a reason first.';return}
+   if(r==='Other'&&!n){ms.textContent='Type the reason in the note.';return}
+   out=r==='Other'?n:r+(n?': '+n:'');dlg.close()});
+  dlg.addEventListener('close',function(){dlg.remove();done(out)});
+  dlg.append(h('b',{},'Cancel '+o.order_no+'?'),h('p',{style:'font-size:13px;margin:4px 0'},note||''),
+   h('label',{},'Reason'),rs,h('label',{},'Note'),nt,ms,
+   h('p',{class:'ac'},h('button',{class:'gh',onclick:function(){dlg.close()}},'Keep the order'),sv));
+  document.body.append(dlg);dlg.showModal()})}
 async function cancelOrder(o){
- if(!confirm('Cancel '+o.order_no+'?'))return;
- var r=await sb.from('umb_orders').update({status:'cancelled',cancelled_at:new Date().toISOString()}).eq('id',o.id).eq('status','draft').select('id');
+ var why=await askCancelReason(o);if(why===null)return;
+ var r=await sb.from('umb_orders').update({status:'cancelled',cancelled_at:new Date().toISOString(),cancel_reason:why}).eq('id',o.id).eq('status','draft').select('id');
  if(r.error){err(r.error);return}
  if(!r.data||!r.data.length){err(new Error('Not cancelled (no permission, or '+o.order_no+' is no longer a draft).'));renderOrders();return}
  renderOrders()}
@@ -1307,10 +1324,11 @@ function editOrder(o,its){
  if(!sb){err('Connect Supabase in Settings & Data first');return}
  orderDlg({edit:Object.assign({},o,{_its:its||[]}),cid:o.customer_id,id:o.conversation_id,name:o.customer_name})}
 async function cancelConfirmed(o){
- var why=prompt('Cancel '+o.order_no+'? The stock goes back. Reason (optional):','');
+ var why=await askCancelReason(o,'The stock goes back.');
  if(why===null)return;
- var r=await sb.rpc('umb_cancel_order',{p_order:o.id,p_reason:why.trim()||null});
+ var r=await sb.rpc('umb_cancel_order',{p_order:o.id,p_reason:why});
  if(r.error){err(r.error);renderOrders();return}
+ var cr=await sb.from('umb_orders').update({cancel_reason:why}).eq('id',o.id);if(cr.error)err(cr.error);
  $('#st').textContent=o.order_no+' cancelled, stock put back';
  try{await loadAll()}catch(e){}
  document.dispatchEvent(new Event('ovpaint'));renderOrders()}
