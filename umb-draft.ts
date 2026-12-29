@@ -120,7 +120,7 @@ function closedAt(msgs: { role: string; content: string }[]): number {
 const NOT_ADDR = /[?？]|\b(koto|deliver\w*|charge|inside|outside|thaki|baire|vitore|bhitore?)\b|কত|ডেলিভারি|চার্জ|থাকি|বাইরে|ভিতরে/i;
 // a short place such as "Dhamrai, Dhaka" is a full enough address; a district name alone is not
 const shortAddr = (u: string) => !NOT_ADDR.test(u) && tokensOf(u).filter((w) => !/^\d+$/.test(w)).length >= 2 && tokensOf(u).length <= 8 && !!areaOf([{ role: 'user', content: u }]);
-const NOT_NAME = /(^|\s)(না|নাহ|nah|ok|okay|ji|jee|yes|no|na|nai|hmm+|thanks?|thank you|dhonnobad|order|confirm|nibo|nebo|lagbe|den|din|dao|diben|pathan|pathaben|koto|dam|price|ase|ache|vai|bhai|apu|sir|hello|hi|salam|assalamualaikum|delivery|cash|bkash|nagad|cancel|change|size|colou?r|ar|aro|same|ager|age|pore|kobe|kokhon)(\s|$)|ধন্যবাদ|অর্ডার|কনফার্ম|নিব|নেব|দিন|দেন|কত|আছে|ঠিক|আচ্ছা|জি|হ্যাঁ|লাগবে|পাঠান|ভাই|আপু|আগের|একই/i;
+const NOT_NAME = /(^|\s)(না|নাহ|nah|ok|okay|ji|jee|yes|no|na|nai|hmm+|thanks?|thank you|dhonnobad|order|confirm|nibo|nebo|lagbe|den|din|dao|diben|pathan|pathaben|koto|dam|price|ase|ache|vai|bhai|apu|sir|hello|hi|salam|assalamualaikum|delivery|cash|bkash|nagad|cancel|change|size|colou?r|ar|aro|same|ager|age|pore|kobe|kokhon)(\s|$)|(^|\s)(ধন্যবাদ|অর্ডার|কনফার্ম|নিব|নিবো|নেব|নেবো|দিন|দেন|কত|কতো|আছে|ঠিক|আচ্ছা|জি|হ্যাঁ|লাগবে|পাঠান|পাঠাবেন|ভাই|আপু|আগের|একই)(টা|টি)?(?=\s|$)/i; // v10.52: whole words only, so names like উদ্দিন are not rejected
 function nameIn(msgs: { role: string; content: string }[], prods: any[]): string {
   let found = '', asked = false;
   for (const m of msgs) {
@@ -133,7 +133,7 @@ function nameIn(msgs: { role: string; content: string }[], prods: any[]): string
     for (let c of parts) {
       c = c.replace(/^\s*(name|nam|নাম)\s*[:\-ঃ]?\s*/i, '').trim().replace(/[.।]+$/, '');
       if (!/^[A-Za-z\u0980-\u09FF][A-Za-z\u0980-\u09FF. ]{1,39}$/.test(c) || c.split(/\s+/).length > 4) continue;
-      if (/(?<![a-z])(black|blac|white|navy|blue|red|green|gr[ae]y|shudh?[uoa]|sudh?[uoa]|only|dutoi|duitai|both)(?![a-z])|শুধু|দুটোই|কালো|সাদা/i.test(c) || unDeclines(c) || NOT_NAME.test(c) || /dis+c?o?u?a?nt|dis[ck]a?o?u?nt|ডিসকাউন্ট|অফার|ছাড়|(?<![a-z])(nei|offer|ofar|chh?ar|koi|pabo|hobe)(?![a-z])/i.test(c) || ADDR_RE.test(c) || areaOf([{ role: 'user', content: c }]) || namedProds(c, prods).length || /^(black|white|navy|blue|red|green|gr[ae]y|phone|number|mobile|address|কালো|সাদা|ফোন|ঠিকানা)/i.test(c)) continue;
+      if (/(?<![a-z])(black|blac|white|navy|blue|red|green|gr[ae]y|shudh?[uoa]|sudh?[uoa]|only|dutoi|duitai|both)(?![a-z])|শুধু|দুটোই|কালো|সাদা/i.test(c) || unDeclines(c) || unLeaves(c) || NOT_NAME.test(c) || /dis+c?o?u?a?nt|dis[ck]a?o?u?nt|ডিসকাউন্ট|অফার|ছাড়|(?<![a-z])(nei|offer|ofar|chh?ar|koi|pabo|hobe)(?![a-z])/i.test(c) || ADDR_RE.test(c) || areaOf([{ role: 'user', content: c }]) || namedProds(c, prods).length || /^(black|white|navy|blue|red|green|gr[ae]y|phone|number|mobile|address|কালো|সাদা|ফোন|ঠিকানা)/i.test(c)) continue;
       found = c; break;
     }
   }
@@ -4053,7 +4053,7 @@ return J({ text: addGreeting(L('ধন্যবাদ, আপনার তথ্
 const miss9: string[] = (sess.missing_for_order ?? []).filter((x: string) => x in DET_LABEL);
 if (text4 && !os.need.length && miss9.length && os.lines.length) {
   const what9 = detList(miss9, cBn);
-  const t9 = L('ধন্যবাদ! আপনার অর্ডার: ', 'Thank you! Your order: ') + (multi ? recapMulti : os.lines.map(lineTxt).join(', ')) + L('। এবার আপনার ' + what9 + ' পাঠিয়ে দিন।', '. Now please send your ' + what9 + '.');
+  const t9 = L('ধন্যবাদ! আপনার অর্ডার: ', 'Thank you! Your order: ') + (multi ? recapMulti : (sess?.product?.name ? String(sess.product.name) + ' — ' : '') + os.lines.map(lineTxt).join(', ')) + L('। এবার আপনার ' + what9 + ' পাঠিয়ে দিন।', '. Now please send your ' + what9 + '.');
   if (!prevA.some((pv) => pv.includes(t9)))
     return J({ text: addGreeting(t9), language: cBn ? 'bn' : 'en', intent: 'order', needs_human: false, reason: null, model: 'rules', left: t.data, script_ok: true, fixes: ['code_more'], session: sess });
 }
