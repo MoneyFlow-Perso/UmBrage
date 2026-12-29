@@ -2109,6 +2109,16 @@ const SWAP_OFF = /(?<![a-z])(bad\s*(?:den|din|dao|diye|diya)?|na|nah|lagbe\s*na|
     if (namedProds(c9, prods).length) known = true;
   }
 }
+// v10.55: the order was put off ("pore nibo") and now comes a short go-ahead ("ok den", "yes please"): read it as "ok confirm koren".
+// The whole message must be a go-ahead; a bare "ok" or "ji" stays a simple answer.
+{
+  const users9 = msgs.filter((x) => x.role === 'user');
+  const nowU = users9[users9.length - 1], before9 = users9[users9.length - 2];
+  if (nowU && before9 && msgs[msgs.length - 1] === nowU && unLeaves(String(before9.content)) && msgs.some((x) => x.role === 'assistant' && /আপনার অর্ডার:|your order:/i.test(String(x.content)))) {
+    const t9 = String(nowU.content).toLowerCase().replace(/[^\p{L}\p{M}\p{N}\s]+/gu, ' ').replace(/\s+/g, ' ').trim();
+    if (/^(?:(?:ok|okay|ji|jee|yes|accha|acha|ha|haa|thik ase|thik ache|ঠিক আছে|আচ্ছা|জি|হ্যাঁ) )*(?:den|din|dao|please|pls|plz|den please|pathan|pathiye den|দেন|দিন|দাও|পাঠান|পাঠিয়ে দেন)$/.test(t9) && t9 !== 'please') nowU.content = 'ok confirm koren';
+  }
+}
 const DROPPED: any[] = []; // v10.51: replies cut by v10.50 below, so an offer already told is not told again
 if ((rq as any).resumed) DROPPED.push({ role: 'assistant', content: { includes: () => true, toString: () => '' } });
 // v10.50: after "Thak, nebo na" the old order is over as soon as the customer names a product again ("Thak nebo na. Hoodie ase" too).

@@ -57,6 +57,8 @@ const CASES = [
   ['new product after decline', [J, B, 'Thak nebo na. Hoodie ase', 'Navy L 1 ta'], [/Hoodie — Navy L/], [/Jacket/]],
   ['offer not told twice', [J, B, 'Thak nebo na. Hoodie ase'], [/Hoodie/], [/বিশেষ অফার/], { offer: true }],
   ['product name after a pause', [J, B, 'pore janabo', 'ok confirm koren'], [/Jacket — Black M/]],
+  ...['ok den', 'ji den', 'den', 'yes please', 'ঠিক আছে দেন'].map((w) => ['go-ahead after a pause: ' + w, [J, TWO, 'pore nibo', w], both]),
+  ['bare ok after a pause stays a thank-you', [J, B, 'pore nibo', 'ok'], [], [/Jacket — Black M/]],
   ['"not now" is not a name', [J, B, 'not now', 'yes please confirm'], [/name/i]],
   ['name with উদ্দিন', [J, B, 'রহিম উদ্দিন'], [/নাম পেয়েছি/]],
   ['card: comes back after 5 hours', ['ok confirm koren'], [/Jacket — Black M/], [], { card: 5 }],
