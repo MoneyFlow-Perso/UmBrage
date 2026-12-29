@@ -14,6 +14,10 @@ jobs:
           node-version: 22
       - name: Test saved chats
         run: node --experimental-strip-types umb-test.mjs
+      - name: Test draft replies
+        run: node --experimental-strip-types umb-tests.mjs umb-draft.ts
+      - name: Test auto replies
+        run: node --experimental-strip-types umb-auto-tests.mjs umb-auto.ts umb-draft.ts
       - uses: supabase/setup-cli@v1
         with:
           version: 2.122.1
