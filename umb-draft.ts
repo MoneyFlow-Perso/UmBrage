@@ -1880,6 +1880,29 @@ function cartMoney(items: { p: any; pieces: number; lines?: any[] }[], offerSet:
     }
     return { gross, pieces, free, disc };
 }
+// v10.48: two products in one message, written the one way the splitter below reads: "Jacket Black M 1 ta ar Hoodie Navy L 1 ta nibo".
+// An item with no product name in front of another product ("Black M 1 ta ar Hoodie Navy L") belongs to the product the chat is on.
+// Only when each product has exactly one colour and one size and the message holds nothing else; otherwise the message is left as it is.
+function twoItemText(u: string, cur: any, prods: any[], vrows: any[], ck: any, zk: any, priceSet: Set<number>): string {
+  const parts = u.split(/[,;।\n+&]|(?<![A-Za-z\u0980-\u09FF])(?:ar|and|ebong|sathe|আর|এবং|সাথে)(?![A-Za-z\u0980-\u09FF])/i).map((x) => x.trim()).filter(Boolean);
+  if (parts.length !== 2 || !namedProds(parts[1], prods).length) return u;
+  const A = namedProds(parts[0], prods), B = namedProds(parts[1], prods);
+  const p1 = A.length === 1 ? A[0] : A.length ? null : cur, p2 = B.length === 1 ? B[0] : null;
+  if (!p1 || !p2 || p1.product_id === p2.product_id) return u;
+  const lead = parts[1].replace(/^(?:(?:also|aro|আরও|আরো|ekta|akta|একটা|one|[0-9০-৯]+\s*(?:ta|ti|pcs|টা|টি)?)\s+)+/i, '');
+  if (!A.length && !namedProds(lead.split(/\s+/).slice(0, 2).join(' '), prods).length) return u; // "Black M and Navy L Hoodie": all one product
+  const FILL = /^(?:[0-9০-৯]+(?:ta|ti|pcs|টা|টি|টে)?|ta|ti|pcs?|piece|pieces|টা|টি|পিস|ekta|akta|duita|duto|dui|tinta|one|two|three|একটা|দুইটা|দুটো|also|aro|আরও|আরো|nibo|nebo|lagbe|chai|den|din|dao|order|korbo|korte|ami|amar|i|want|would|like|to|the|a|give|me|need|please|plz|pls|take|ok|ji|নিবো|নিব|নেবো|নেব|লাগবে|চাই|দিন|দেন|দাও|অর্ডার|আমি|আমার|জি)$/i;
+  const item = (text: string, p: any): string => {
+    const rows = vrows.filter((v: any) => v.product_id === p.product_id);
+    const colours = uniq(rows.map((v: any) => String(v[ck] ?? '').trim())).filter(Boolean), sizes = uniq(rows.map((v: any) => String(v[zk] ?? '').trim())).filter(Boolean);
+    const c = coloursNamed(text, colours), z = sizesNamed(text, sizes, priceSet, colours);
+    if (c.length !== 1 || z.length !== 1) return '';
+    const extra = text.split(/[\s.!]+/).filter((w) => w && !FILL.test(w) && !namedProds(w, prods).length && !coloursNamed(w, colours).length && !sizes.some((x) => sizeNorm(x) === sizeNorm(w)));
+    return extra.length ? '' : `${p.name} ${c[0]} ${z[0]} ${qtyIn(text) ?? 1} ta`;
+  };
+  const one = item(parts[0], p1), two = item(parts[1], p2);
+  return one && two ? `${one} ar ${two} nibo` : u;
+}
 const handleReq = async (req: Request, rq: { shadow: string }) => {
   BRAIN = null; // v10.36: never carry the previous chat's state into this one
     if (req.method === 'OPTIONS')
@@ -1992,8 +2015,10 @@ await loadWords(sb, RAW_USER);
 const SWAP_OFF = /(?<![a-z])(bad\s*(?:den|din|dao|diye|diya)?|na|nah|lagbe\s*na|nibo\s*na|nebo\s*na|remove|cancel\s*kor[ea]|er\s*bodole?|er\s*bodle|er\s*poriborte)(?![a-z])|বাদ|লাগবে না|নিব না|নেব না|বদলে|পরিবর্তে/i;
 {
   let had: any[] = [];
+  let cur: any = null; // v10.48: the product the chat is on right now
+  const ck = pickKey(va.data ?? [], /colou?r/i, ['color', 'colour']), zk = pickKey(va.data ?? [], /size/i, ['size']);
   for (const x of msgs) {
-    if (x.role !== 'user') continue;
+    if (x.role !== 'user') { const a = namedProds(String(x.content), prods); if (a.length === 1) cur = a[0]; continue; }
     let u = String(x.content);
     const parts = u.split(/[,।;\n]|(?<![a-z])(?:and\s+)?(?=give me|add )/i).map((v) => v.trim()).filter(Boolean);
     const now = namedProds(u, prods);
@@ -2016,6 +2041,9 @@ const SWAP_OFF = /(?<![a-z])(bad\s*(?:den|din|dao|diye|diya)?|na|nah|lagbe\s*na|
     } else if (/^\s*(?:hi[, ]+|hello[, ]+)?(?:i\s+(?:want|need|would like|will take)|i'd like|can i (?:order|get|have))\b/i.test(u) && !/\b(to know|to see|price|photo|picture|delivery|discount)\b/i.test(u) && now.length && Object.keys(COLOR_ALIAS).some((c) => new RegExp('\\b' + c + '\\b', 'i').test(u))) {
       u = u.replace(/^\s*(?:hi[, ]+|hello[, ]+)?(?:i\s+(?:want|need|would like|will take)|i'd like|can i (?:order|get|have))(?:\s+to\s+(?:order|buy))?\s*/i, '').replace(/(?<![a-z])(\d)\s+(?=(?:[a-z-]+\s+){0,2}(?:black|white|navy|grey))/i, '$1 pcs ').replace(/[?.!]+$/, '') + ' nibo';
     }
+    u = twoItemText(u, cur, prods, va.data ?? [], ck, zk, priceSet);
+    const named = namedProds(u, prods);
+    if (named.length === 1) cur = named[0];
     for (const q of namedProds(u, prods)) if (q !== off && !had.includes(q)) had.push(q);
     x.content = u;
   }
