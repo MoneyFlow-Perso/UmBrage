@@ -133,7 +133,7 @@ function nameIn(msgs: { role: string; content: string }[], prods: any[]): string
     for (let c of parts) {
       c = c.replace(/^\s*(name|nam|নাম)\s*[:\-ঃ]?\s*/i, '').trim().replace(/[.।]+$/, '');
       if (!/^[A-Za-z\u0980-\u09FF][A-Za-z\u0980-\u09FF. ]{1,39}$/.test(c) || c.split(/\s+/).length > 4) continue;
-      if (NOT_NAME.test(c) || /dis+c?o?u?a?nt|dis[ck]a?o?u?nt|ডিসকাউন্ট|অফার|ছাড়|(?<![a-z])(nei|offer|ofar|chh?ar|koi|pabo|hobe)(?![a-z])/i.test(c) || ADDR_RE.test(c) || areaOf([{ role: 'user', content: c }]) || namedProds(c, prods).length || /^(black|white|navy|blue|red|green|gr[ae]y|phone|number|mobile|address|কালো|সাদা|ফোন|ঠিকানা)/i.test(c)) continue;
+      if (unDeclines(c) || NOT_NAME.test(c) || /dis+c?o?u?a?nt|dis[ck]a?o?u?nt|ডিসকাউন্ট|অফার|ছাড়|(?<![a-z])(nei|offer|ofar|chh?ar|koi|pabo|hobe)(?![a-z])/i.test(c) || ADDR_RE.test(c) || areaOf([{ role: 'user', content: c }]) || namedProds(c, prods).length || /^(black|white|navy|blue|red|green|gr[ae]y|phone|number|mobile|address|কালো|সাদা|ফোন|ঠিকানা)/i.test(c)) continue;
       found = c; break;
     }
   }
@@ -571,6 +571,15 @@ const unAllIn = (toks: string[], yes: Set<string>, fill: Set<string>): boolean =
   return seen;
 };
 type UnKind = 'yes' | 'no' | 'later' | 'cancel' | 'change' | 'nomore' | 'other';
+// v10.49: a whole message that only says "I am not taking it" (English / Banglish / Bangla). The WHOLE message must match, so "leave it at the gate" or "Navy bad den" do not count.
+const UN_DECL = /^(?:(?:leave it|forget (?:about )?it|skip(?: it| this)?|drop it|let it be|never ?mind|changed my mind|i changed my mind|(?:i )?(?:will |would |ll |am |m )?(?:not|wont|cant|cannot) (?:be )?(?:going to |gonna )?(?:take|taking|buy|buying|order|ordering|get|getting)(?: it| this| that| them| anything)?|(?:i |we )?(?:do not|dont) (?:want|need)(?: to)?(?: (?:order|buy|take))?(?: it| this| that| them| anything| anymore| any more)*|(?:i )?(?:will |ll )?pass|no need|not interested|nah|nibo na|nebo na|order korbo na|bad den|baad den|bad dao|অর্ডার কর(?:বো|ব) না|বাদ (?:দেন|দিন|দাও)) ?)+$/;
+const UN_DECL_FILL = /(?<= |^)(?:ok|okay|no|so|sorry|actually|then|please|pls|plz|bro|vai|bhai|apu|sir|now|right|today|for now|for the moment|at the moment|ekhon|akhon|order ta|এখন|ভাই|আপু|তাহলে|আচ্ছা)(?= |$)/g;
+function unDeclines(raw: string): '' | 'no' | 'later' {
+  const j = raw.toLowerCase().replace(/['\u2019]/g, '').replace(/\bi(?:ll|m)\b/g, (m) => 'i ' + m.slice(1)).replace(/[^\p{L}\p{M}\p{N}\s]+/gu, ' ').replace(/\s+/g, ' ').trim();
+  const core = j.replace(UN_DECL_FILL, ' ').replace(/\s+/g, ' ').trim();
+  if (!core || !UN_DECL.test(core)) return '';
+  return /(?<= |^)(now|today|moment|ekhon|akhon|এখন)(?= |$)/.test(j) ? 'later' : 'no';
+}
 // What did the customer answer? Looks at the whole short message, not at one word.
 function unReply(s: unknown): UnKind {
   const raw = String(s ?? '');
@@ -583,6 +592,8 @@ function unReply(s: unknown): UnKind {
   const nomoreLoose = ki > 0 && ['ar', 'aro', 'aar', 'extra', 'onno', 'anno', 'আর', 'আরো', 'অন্য'].includes(toks[ki - 1]) && (toks.slice(ki + 1).some((t) => UN_NO1.has(t)) || unHas(toks.slice(ki + 1).join(' '), UN_NO).length > 0);
   if ((nomore.length || nomoreLoose) && !q) return 'nomore';
   if (unHas(j, UN_CANCEL).length && toks.length <= 6) return 'cancel';
+  const decl = q ? '' : unDeclines(raw);
+  if (decl) return decl;
   const noP = unHas(j, UN_NO), laterP = unHas(j, UN_LATER);
   const rest = unStrip(j, noP.concat(laterP));
   const restT = rest ? rest.split(' ') : [];
