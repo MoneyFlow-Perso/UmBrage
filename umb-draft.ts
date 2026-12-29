@@ -133,7 +133,7 @@ function nameIn(msgs: { role: string; content: string }[], prods: any[]): string
     for (let c of parts) {
       c = c.replace(/^\s*(name|nam|নাম)\s*[:\-ঃ]?\s*/i, '').trim().replace(/[.।]+$/, '');
       if (!/^[A-Za-z\u0980-\u09FF][A-Za-z\u0980-\u09FF. ]{1,39}$/.test(c) || c.split(/\s+/).length > 4) continue;
-      if (unDeclines(c) || NOT_NAME.test(c) || /dis+c?o?u?a?nt|dis[ck]a?o?u?nt|ডিসকাউন্ট|অফার|ছাড়|(?<![a-z])(nei|offer|ofar|chh?ar|koi|pabo|hobe)(?![a-z])/i.test(c) || ADDR_RE.test(c) || areaOf([{ role: 'user', content: c }]) || namedProds(c, prods).length || /^(black|white|navy|blue|red|green|gr[ae]y|phone|number|mobile|address|কালো|সাদা|ফোন|ঠিকানা)/i.test(c)) continue;
+      if (/(?<![a-z])(black|blac|white|navy|blue|red|green|gr[ae]y|shudh?[uoa]|sudh?[uoa]|only|dutoi|duitai|both)(?![a-z])|শুধু|দুটোই|কালো|সাদা/i.test(c) || unDeclines(c) || NOT_NAME.test(c) || /dis+c?o?u?a?nt|dis[ck]a?o?u?nt|ডিসকাউন্ট|অফার|ছাড়|(?<![a-z])(nei|offer|ofar|chh?ar|koi|pabo|hobe)(?![a-z])/i.test(c) || ADDR_RE.test(c) || areaOf([{ role: 'user', content: c }]) || namedProds(c, prods).length || /^(black|white|navy|blue|red|green|gr[ae]y|phone|number|mobile|address|কালো|সাদা|ফোন|ঠিকানা)/i.test(c)) continue;
       found = c; break;
     }
   }
@@ -2071,6 +2071,30 @@ const SWAP_OFF = /(?<![a-z])(bad\s*(?:den|din|dao|diye|diya)?|na|nah|lagbe\s*na|
     const hit = BARE.exec(c9);
     if (hit && known && !ordered && lastShop && !/কোন (কালার|সাইজ)|which (colou?r|size)/i.test(lastShop)) x.content = hit[1] + ' ' + (['one', 'two', 'three'].indexOf(String(hit[2] ?? '').toLowerCase()) + 1 || hit[2] || 1) + ' pcs nibo';
     if (namedProds(c9, prods).length) known = true;
+  }
+}
+// v10.50: after "Thak, nebo na" the old order is over as soon as the customer names a product again ("Thak nebo na. Hoodie ase" too).
+// A piece that names a product, colour or size is a change to the order, not a goodbye; a bare "na" is only an answer.
+{
+  const ck9 = pickKey(va.data ?? [], /colou?r/i, ['color', 'colour']);
+  const cols9 = uniq((va.data ?? []).map((v: any) => String(v[ck9] ?? '').trim())).filter(Boolean);
+  const bye = (p: string) => unLeaves(p) && !unNorm(p).split(' ').every((t) => UN_NO1.has(t) || UN_FILL.has(t)) && !namedProds(p, prods).length && !coloursNamed(p, cols9).length && !/(?<![A-Za-z'’])(xs|s|m|l|xl|xxl)(?![A-Za-z'’])/i.test(p);
+  for (let k = msgs.length - 1; k >= 0; k--) {
+    if (msgs[k].role !== 'user') continue;
+    const parts = String(msgs[k].content).split(/[,;.!।\n]+/).map((x) => x.trim()).filter(Boolean);
+    let last = -1;
+    parts.forEach((p, i) => { if (bye(p)) last = i; });
+    if (last < 0) continue;
+    const rest = parts.slice(last + 1).join(', ');
+    const here = !!rest && namedProds(rest, prods).length > 0;
+    if (!here && !msgs.slice(k + 1).some((x) => x.role === 'user' && namedProds(String(x.content), prods).length > 0)) continue;
+    const us = msgs.slice(0, k).filter((x) => x.role === 'user').map((x) => String(x.content));
+    const n = nameIn(msgs.slice(0, k), prods), p = phoneIn(us), a = addrIn(us, n, prods);
+    const lead: any[] = [{ ...msgs[k], role: 'user', content: n && p && a ? `নাম: ${n}\nফোন: ${p}\nঠিকানা: ${a}` : 'hi' }, { ...msgs[k], role: 'assistant', content: 'জি।' }];
+    const tail = here ? [{ ...msgs[k], content: rest }, ...msgs.slice(k + 1)] : msgs.slice(k + 1);
+    while (tail.length && tail[0].role !== 'user') tail.shift();
+    msgs.splice(0, msgs.length, ...lead, ...(tail as any[]));
+    break;
   }
 }
 const CHAT_LANG = custLang(RAW_USER);

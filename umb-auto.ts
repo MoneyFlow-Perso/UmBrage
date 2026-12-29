@@ -1125,7 +1125,7 @@ async function run(mid: string, ex: Extra) {
   };
   const ntx = ' ' + norm(text) + ' ', ntk = ntx.trim().split(' ').filter(Boolean);
   const LEAVE = ['nebo na', 'nibo na', 'lagbe na', 'lagena', 'dorkar nai', 'dorkar nei', 'kinbo na', 'kinte parbo na', 'nite parbo na', 'not interested', 'no thanks', 'no thank you', 'will not buy', 'wont buy', 'নেবো না', 'নিবো না', 'লাগবে না', 'কিনবো না', 'দরকার নেই', 'দরকার নাই'];
-  const leaving = unLeaves(text) && (!unNorm(text).split(' ').every((t) => UN_NO1.has(t) || UN_FILL.has(t)) || /[?？]/.test(String((hist[0] as any)?.body ?? ''))); // v3.18: the shared check (UNDERSTAND v2): buying words next to "na" are not a goodbye; a bare "no / na" counts only right after a question of ours
+  const leaving = unLeaves(text) && !String(text).split(/[,;.!।\n]+/).some((p) => p.trim() && !unLeaves(p) && !!findProd(norm(p).split(' '), norm(p), prods)) && (!unNorm(text).split(' ').every((t) => UN_NO1.has(t) || UN_FILL.has(t)) || /[?？]/.test(String((hist[0] as any)?.body ?? ''))); // v3.18: the shared check (UNDERSTAND v2): buying words next to "na" are not a goodbye; a bare "no / na" counts only right after a question of ours
   // v3.11: the offer line for a product (empty when there is no offer, it is not for this product, or it was already mentioned in this chat and the card says once per chat).
   let wantOffer = false, offerProd: any = null, offerUsed = false, restock: { p: any; want: { color: string | null; size: string | null }[] } | null = null;
   const forceOffer = ASKED_OFFER.test(text);
