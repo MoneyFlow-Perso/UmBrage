@@ -2420,6 +2420,89 @@ let oldChange = false; // asks to add to / change the finished order -> staff
       return quick('ডেলিভারি চার্জ: ঢাকার ভেতরে ' + toBn(Number(st?.delivery_dhaka ?? 60)) + ' টাকা, ঢাকার বাইরে ' + toBn(Number(st?.delivery_outside ?? 120)) + ' টাকা।', false, 'deliv_rates');
     }
     if (/(shop|dokan|showroom|outlet|দোকান|শোরুম|শপ)/i.test(cur) && /(kothay|kothai|koi|where|location|address|thikana|কোথায়|কোথায়|ঠিকানা)/i.test(cur)) return quick(EN ? 'Our team will send you our shop address.' : 'আমাদের শপের ঠিকানাটি টিম আপনাকে জানিয়ে দেবে।', true, 'shop_where');
+    // v10.57: an order of several products where something is sold out. Keep what is there, name only what is out, and read the
+// next colour / size as its replacement (same quantity). "bad den" leaves it out. Worked out again from the chat every time.
+{
+  const rowsOf = (p: any) => (va.data ?? []).filter((v: any) => v.product_id === p.product_id);
+  const col = (rows: any[]) => pickKey(rows, /colou?r/i, ['color', 'colour']), siz = (rows: any[]) => pickKey(rows, /size/i, ['size']);
+  const vals = (rows: any[], k: string) => uniq(rows.map((v: any) => String(v[k] ?? '').trim())).filter(Boolean) as string[];
+  const read = (p: any, t: string) => {
+    const rows = rowsOf(p), cs = vals(rows, col(rows)), zs = vals(rows, siz(rows));
+    return { c: coloursNamed(t, cs), z: sizesNamed(t, zs, new Set<number>(), cs) };
+  };
+  const has = (p: any, c: string | null, z: string | null) => {
+    const rows = rowsOf(p), ck = col(rows), zk = siz(rows);
+    return rows.filter((v: any) => v.in_stock === true && (!c || String(v[ck] ?? '').trim() === c) && (!z || String(v[zk] ?? '').trim() === z));
+  };
+  const itemsOf = (text: string) => {
+    const parts = text.trim().split(new RegExp('\\s*(?:,|\\bar\\b|\\band\\b|\\n)\\s*(?=(?:' + names + ')\\s)', 'i'));
+    if (parts.length < 2 || parts.length > 10) return null;
+    const out: any[] = [];
+    for (const part of parts) {
+      const y = new RegExp('^(' + names + ')\\s+([^,\\n]*?)$', 'i').exec(part.trim());
+      const p: any = y && prods.find((q: any) => String(q.name).toLowerCase() === y[1].toLowerCase());
+      if (!p) return null;
+      const r = read(p, y![2]);
+      if (r.c.length !== 1 || r.z.length !== 1) return null;
+      const q = /(\d+)\s*(ta|ti|pcs|টা|টি)/i.exec(toEn(y![2]));
+      out.push({ p, c: r.c[0], z: r.z[0], q: q ? Number(q[1]) : 1 });
+    }
+    return new Set(out.map((x) => x.p.product_id)).size === out.length ? out : null;
+  };
+  const isOut = (x: any) => !has(x.p, x.c, x.z).length;
+  let at = -1, items: any[] | null = null;
+  for (let i = msgs.length - 1; i >= 0; i--) {
+    if (msgs[i].role !== 'user') continue;
+    const got = itemsOf(String(msgs[i].content));
+    if (got) { at = i; items = got; break; }
+  }
+  if (items && items.some(isOut)) {
+    let list: any[] = items, done = -1, ask: string[] = [], last = { c: '', z: '' };
+    for (let i = at + 1; i < msgs.length && done < 0; i++) {
+      if (msgs[i].role !== 'user') continue;
+      const t = String(msgs[i].content);
+      const open = list.filter(isOut), named = namedProds(t, prods).map((p: any) => p.product_id);
+      const pool = named.length ? open.filter((x) => named.includes(x.p.product_id)) : open;
+      ask = [];
+      if (/(?<![a-z])(bad|baad|remove|lagbe\s*na|nibo\s*na|nebo\s*na)(?![a-z])|বাদ|লাগবে না|নিবো না|নেবো না/i.test(t) && pool.length && list.length > pool.length) {
+        list = list.filter((x) => !pool.includes(x));
+      } else {
+        const said = pool.map((x) => ({ x, r: read(x.p, t) }));
+        const one = said.map((y) => y.r).find((r) => r.c.length === 1 || r.z.length === 1);
+        if (one) last = { c: one.c.length === 1 ? one.c[0] : '', z: one.z.length === 1 ? one.z[0] : '' };
+        else if (!named.length || (!last.c && !last.z)) continue;
+        const fits = pool.filter((x) => has(x.p, last.c || x.c, last.z || x.z).length);
+        if (fits.length === 1) { const f = fits[0]; list = list.map((x) => x === f ? { ...x, c: last.c || x.c, z: last.z || x.z } : x); last = { c: '', z: '' }; }
+        else if (fits.length > 1) ask = fits.map((x) => String(x.p.name));
+      }
+      if (!list.some(isOut)) done = i;
+    }
+    if (done >= 0) {
+      // everything is settled: the chat is read as if this had been the order from the start
+      const text = list.map((x) => `${x.p.name} ${x.c} ${x.z} ${x.q} ta`).join(' ar ') + ' nibo';
+      msgs.splice(at, done - at + 1, { ...msgs[done], content: text });
+    } else if (msgs[msgs.length - 1].role === 'user') {
+      const t = String(msgs[msgs.length - 1].content);
+      const about = msgs.length - 1 === at || list.filter(isOut).some((x) => { const r = read(x.p, t); return r.c.length || r.z.length; }) || namedProds(t, prods).some((p: any) => list.some((x) => isOut(x) && x.p.product_id === p.product_id));
+      if (about) {
+        const and = EN ? ' and ' : ' ও ';
+        const join = (a: string[]) => (a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + and + a[a.length - 1]);
+        if (ask.length) return quick(EN ? `Which product is this for: ${ask.join(' or ')}?` : `কোন পণ্যের জন্য — ${ask.join(' নাকি ')}?`, false, 'multi_oos_which');
+        const ok = list.filter((x) => !isOut(x)).map((x) => `${x.p.name} ${x.c} ${x.z} ${EN ? '× ' + x.q : toBn(x.q) + 'টি'}`);
+        const lines = list.filter(isOut).map((x) => {
+          const rows = rowsOf(x.p);
+          const cols = vals(has(x.p, null, x.z), col(rows)), szs = vals(has(x.p, x.c, null), siz(rows)).sort(sizeCmp);
+          let line = EN ? `Sorry, ${x.p.name} ${x.c} ${x.z} is out of stock.` : `দুঃখিত, ${x.p.name} ${x.c} ${x.z} স্টকে নেই।`;
+          if (cols.length) line += EN ? ` Size ${x.z} is available in ${join(cols)}.` : ` ${x.z} সাইজ আছে ${join(cols)} কালারে।`;
+          if (szs.length) line += EN ? ` In ${x.c} we have size ${join(szs)}.` : ` ${x.c} কালারে সাইজ ${join(szs)} আছে।`;
+          return line;
+        });
+        const head = ok.length ? (EN ? `We have ${join(ok)}.` : `জি, ${join(ok)} আছে।`) + '\n' : '';
+        return quick(head + lines.join('\n') + '\n' + (EN ? 'Which one should I add?' : 'কোনটি দেবো?'), false, 'multi_oos');
+      }
+    }
+  }
+}
     // v10.55: two or more products, each with its own colour and size, in one message (also in earlier turns, so it is not asked again)
     const sepP = new RegExp('\\s*(?:,|\\bar\\b|\\band\\b|\\n)\\s*(?=(?:' + names + ')\\s)', 'i');
     const onePart = new RegExp('^(' + names + ')\\s+([^,\\n]*?)$', 'i');

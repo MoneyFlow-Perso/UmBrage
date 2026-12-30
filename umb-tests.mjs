@@ -28,7 +28,7 @@ const log = console.log; console.log = () => {}; console.warn = () => {}; consol
 await import(pathToFileURL(tmp).href);
 
 async function chat(turns, o = {}) {
-  Object.assign(tables, { umb_ai_products: prods, umb_ai_variants: o.odd ? ODD : variants, umb_messages: [],
+  Object.assign(tables, { umb_ai_products: prods, umb_ai_variants: o.out ? variants.map((v) => o.out.includes([prods[v.product_id - 1].name, v.color, v.size].join(' ')) ? { ...v, in_stock: false, left_qty: 0 } : v) : o.odd ? ODD : variants, umb_messages: [],
     umb_settings: { tone: '', delivery: 'ঢাকা ৳৬০, ঢাকার বাইরে ৳১২০, ১ থেকে ৩ দিন', hours: '', show_sizes: true, delivery_dhaka: 60, delivery_outside: 120 },
     umb_conversations: { business_id: 'b', last_inbound_at: new Date().toISOString() },
     umb_compromise: o.offer ? { enabled: true, free_delivery_pieces: 3, free_delivery_min_amount: 3000, bundle_scope: 'same' } : [],
@@ -51,7 +51,16 @@ const both = [/Jacket — Black M/, /Hoodie — Navy L/];
 const it = (product, color, size, qty = 1) => ({ product, color, size, qty });
 const THREE = [it('Jacket','Black','M'), it('Hoodie','Navy','L'), it('T-Shirt','Black','L', 2)], FOUR = [...THREE, it('Trouser','Navy','M')];
 const all3 = [/Jacket — Black M/, /Hoodie — Navy L/, /T-Shirt — Black L/];
+const O3 = 'Jacket Black M 1 ta ar Hoodie Navy L 1 ta ar T-Shirt Black L 2 ta nibo', X = ['T-Shirt Black L'], X2 = ['T-Shirt Black L', 'Hoodie Navy L'];
+const fixed = [/Jacket — Black M/, /Hoodie — Navy L/, /T-Shirt — Navy L ২টি/];
 const CASES = [
+  ['one sold out: the others stay, only it is named', [O3], [/Jacket Black M ১টি/, /Hoodie Navy L ১টি/, /T-Shirt Black L স্টকে নেই/], [], { out: X }],
+  ['one sold out: next colour replaces it, quantity kept', [O3, 'Navy l den'], fixed, [], { out: X }],
+  ['one sold out: unnamed first product', [J, 'Black M 1 ta ar Hoodie Navy L 1 ta ar T-Shirt Black L 2 ta nibo', 'Navy L den'], fixed, [], { out: X }],
+  ['one sold out: leave it out', [O3, 'T-Shirt bad den'], [/Jacket — Black M/, /Hoodie — Navy L/], [/T-Shirt —/], { out: X }],
+  ['one sold out: details after the replacement', [O3, 'Navy L den', 'Karim 01811112222 Savar, Dhaka'], [...fixed, /Karim/], [], { out: X }],
+  ['two sold out: both named', [O3], [/T-Shirt Black L স্টকে নেই/, /Hoodie Navy L স্টকে নেই/], [], { out: X2 }],
+  ['two sold out: asks which, then both settled', [O3, 'M den', 'T-Shirt', 'Hoodie Black L den'], [/Jacket — Black M/, /Hoodie — Black L/, /T-Shirt — Black M ২টি/], [], { out: X2 }],
   ['number sizes and another colour, two products', [J, 'Jacket Black M 1 ta ar Trouser Maroon 32 1 ta nibo'], [/Jacket — Black M/, /Trouser — Maroon 32/], [], { odd: true }],
   ['number sizes, three products', [J, 'Black M 1 ta ar Hoodie Navy L 1 ta ar Trouser Black 34 2 ta nibo'], [/Jacket — Black M/, /Hoodie — Navy L/, /Trouser — Black 34/], [], { odd: true }],
   ['card: two items then details', ['ok confirm koren', 'Karim 01811112222 Savar, Dhaka'], [/Jacket — Black M/, /Hoodie — Navy L/, /Karim/], [], { card: 5, items: THREE.slice(0, 2) }],

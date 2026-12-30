@@ -1385,6 +1385,12 @@ const isLive = live.includes(btype) || freeMode || (timeQ && (bfx.includes('topi
   if (pm) reason = pm.note + ' · ' + reason;
 
   const greet = (parts: Out[]) => {
+    // v3.34: the customer said salam -> a reply that opens with our own salam (a saved reply) answers it instead
+    if (/assalam|আসসালাম|আস্সালাম|\bslm\b|^\s*(salam|সালাম)/i.test(text) && !/wa\s*alaikum|walaikum|ওয়ালাইকুম|ওয়া আলাইকুম/i.test(text)) {
+      const k = parts.findIndex((x) => x.kind === 'text');
+      const own = /^\s*(assalamu\s*'?\s*alaikum|assalamualaikum|আসসালামু\s*আলাইকুম|আসসালামুআলাইকুম|আস্সালামু\s*আলাইকুম)/i;
+      if (k >= 0 && own.test(parts[k].text || '')) { const q = parts.slice(); q[k] = { kind: 'text', text: (parts[k].text || '').replace(own, lg === 'en' ? 'Wa alaikum assalam' : 'ওয়ালাইকুম আসসালাম') }; return q; }
+    }
     if (!firstReply) return parts;
     const i = parts.findIndex((x) => x.kind === 'text');
     if (i < 0) return parts;
