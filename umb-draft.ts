@@ -2449,6 +2449,118 @@ let oldChange = false; // asks to add to / change the finished order -> staff
       return quick('ডেলিভারি চার্জ: ঢাকার ভেতরে ' + toBn(Number(st?.delivery_dhaka ?? 60)) + ' টাকা, ঢাকার বাইরে ' + toBn(Number(st?.delivery_outside ?? 120)) + ' টাকা।', false, 'deliv_rates');
     }
     if (/(shop|dokan|showroom|outlet|দোকান|শোরুম|শপ)/i.test(cur) && /(kothay|kothai|koi|where|location|address|thikana|কোথায়|কোথায়|ঠিকানা)/i.test(cur)) return quick(EN ? 'Our team will send you our shop address.' : 'আমাদের শপের ঠিকানাটি টিম আপনাকে জানিয়ে দেবে।', true, 'shop_where');
+    // v10.60: fixes found by the full-chat test
+{
+  const lastIx = msgs.length - 1;
+  const said9 = msgs.slice(0, lastIx).filter((x) => x.role === 'assistant').map((x) => String(x.content));
+  const sumTxt = said9.slice().reverse().find((x) => x.includes(' — ')) ?? '';
+  const itemsFrom = (t: string) => [...t.matchAll(/([A-Za-z][A-Za-z0-9 \-]*?) — ([^,;।\n—]+?) ?(?:([0-9০-৯]+) ?টি|× ?([0-9]+))/g)].map((m) => ({ n: m[1].replace(/^.*(:|\.) /, '').trim(), cs: m[2].trim(), q: Number(toEn(m[3] ?? m[4])) }));
+  const asOrder = (list: { n: string; cs: string; q: number }[]) => list.map((x) => `${x.n} ${x.cs} ${x.q} ta`).join(' ar ') + ' nibo';
+  // 1) a product was taken out: from then on the chat is read from that summary, so it cannot come back
+  for (let r = lastIx - 1; r >= 0; r--) {
+    const t = String(msgs[r].content);
+    if (msgs[r].role !== 'assistant' || !/বাদ (দিয়ে )?দিলাম|I have removed/i.test(t) || !/আপনার অর্ডার:|your order:/i.test(t)) continue;
+    const list = itemsFrom(t);
+    if (list.length) {
+      const kept = msgs.slice(0, r).filter((x) => x.role === 'user' && /01\d{9}/.test(toEn(String(x.content)).replace(/[\s-]/g, '')));
+      msgs.splice(0, r, ...kept, { ...msgs[r], role: 'user', content: asOrder(list) });
+    }
+    break;
+  }
+  const i9 = msgs.length - 1;
+  const set = (v: string) => { msgs[i9] = { ...msgs[i9], content: v }; };
+  let c9 = String(msgs[i9].content).trim();
+  const q9 = (bn: string, en: string, human: boolean, tag: string) => quick(EN ? en : bn, human, tag);
+  // 2) "aro 1 ta": one more of the only item in the order
+  const more = /^(?:aro|aaro|arekta|আরও|আরো)\s*(\d+|ekta|একটা)?\s*(?:ta|টা|টি|pcs)?(?:\s*(?:den|din|dao|nibo|lagbe|দিন|দেন|নিবো))?\s*[.!।]*$/i.exec(toEn(c9));
+  if (more && sumTxt) {
+    const list = itemsFrom(sumTxt);
+    if (list.length === 1 && !/,/.test(list[0].cs)) { const add = Number(more[1]) || 1; const kept = msgs.slice(0, i9).filter((x) => x.role === 'user' && /01\d{9}/.test(toEn(String(x.content)).replace(/[\s-]/g, '')));
+      set(`${list[0].n} ${list[0].cs} ${list[0].q + add} ta nibo`); msgs.splice(0, i9, ...kept); return q9(`জি, আপনার অর্ডার: ${list[0].n} — ${list[0].cs} ${toBn(list[0].q + add)}টি। অর্ডার কনফার্ম করতে আপনার নাম, ফোন নম্বর ও সম্পূর্ণ ঠিকানা পাঠিয়ে দিন।`, `Sure, your order: ${list[0].n} — ${list[0].cs} × ${list[0].q + add}. To confirm your order, please send your name, phone number and full address.`, false, 'one_more'); }
+  }
+  // 3) "thik ache Black M den": the agreement word in front is dropped
+  const agreed = /^(?:thik\s*a(?:che|se)|ঠিক আছে|ok(?:ay)?|accha|acha|আচ্ছা)[,.\s]+(?=.*(?:black|white|navy|blue|red|green|gr[ae]y|কালো|সাদা|(?<![a-z])(?:xs|s|m|l|xl|xxl)(?![a-z])))/i;
+  if (agreed.test(c9)) { c9 = c9.replace(agreed, ''); set(c9); }
+  // 4) "my name is ..." is not part of the address
+  if (/01\d{9}/.test(toEn(c9).replace(/[\s-]/g, ''))) {
+    const c10 = c9.replace(/(^|[,\n]\s*)(?:my name is|i am|name\s*[:\-]|amar\s+(?:nam|name)|আমার নাম)\s*[:\-]?\s*/i, '$1');
+    if (c10 !== c9) { c9 = c10; set(c9); }
+  }
+  // 5) a colour / size question without a product name is about the product in hand
+  const hand = (() => { for (let i = i9 - 1; i >= 0; i--) { const h = namedProds(String(msgs[i].content), prods); if (h.length === 1) return String(h[0].name); if (h.length > 1) return ''; } return ''; })();
+  const csWord = /(?<![a-z])(?:black|white|navy|blue|red|green|gr[ae]y)(?![a-z])|কালো|সাদা/i;
+  if (hand && !namedProds(c9, prods).length && csWord.test(c9) && /(?<![a-z])(?:dam|daam|price|koto)(?![a-z])|দাম|^(?:white|red|green|blue|gr[ae]y)\s+(?:xs|s|m|l|xl|xxl)$/i.test(c9)) { c9 = hand + ' ' + c9; set(c9); }
+  // 5b) v10.61: repeated on earlier messages too, because the chat is read again each time
+  const csW = /(?<![a-z])(?:black|white|navy|blue|red|green|gr[ae]y)(?![a-z])|কালো|সাদা|নেভি/i;
+  for (let i = 0; i < msgs.length; i++) {
+    if (msgs[i].role !== 'user') continue;
+    const was = String(msgs[i].content).trim();
+    // the agreement word in front of an order is dropped on earlier messages as well
+    const bare = was.replace(agreed, '');
+    // two colour lines typed without "ar" between them
+    let v = bare.replace(/(\d\s*(?:ta|ti|pcs|টা|টি))\s+(?=(?:black|white|navy|blue|red|green|gr[ae]y|কালো|সাদা|নেভি)(?![a-z]))/gi, '$1 ar ');
+    // product + colour + size (+ pieces) and nothing else is an order, with or without "nibo"
+    const own = namedProds(v, prods);
+    if (own.length === 1) {
+      const rest = toEn(v).replace(new RegExp(String(own[0].name).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i'), ' ').replace(/\d+\s*(?:ta|ti|pcs|টা|টি)/gi, ' ');
+      const left = rest.replace(/(?<![A-Za-z])(?:black|white|navy|blue|red|green|gr[ae]y)(?![A-Za-z])|কালো|সাদা|নেভি/gi, ' ').replace(/(?<![A-Za-z])(?:xs|s|m|l|xl|xxl)(?![A-Za-z])/gi, ' ').replace(/[\s,.!।]+/g, '');
+      if (!left && csW.test(v) && /(?<![a-z])(?:xs|s|m|l|xl|xxl)(?![a-z])/i.test(rest)) v = v.replace(/[\s.!।]+$/, '') + ' nibo';
+    }
+    // after we asked for name and address: "Karim Savar Dhaka" is a name followed by the address
+    const asked = i > 0 && msgs[i - 1].role === 'assistant' && /নাম[\s\S]*ঠিকানা[^।]*পাঠিয়ে দিন|name[\s\S]*address/i.test(String(msgs[i - 1].content));
+    if (asked && !/[,\n\d?？]/.test(toEn(v))) {
+      const w = v.split(/\s+/);
+      const placeLike = (x: string) => !!districtOf(x) || /(pur|nagar|ganj|gonj|para|bazar|bari|tola|khali|gaon|gram|bagh|mari|road|house|sector|block)$/i.test(x);
+      if (w.length >= 3 && w.length <= 5 && !placeLike(w[0]) && placeLike(w[1])) v = w[0] + ', ' + w.slice(1).join(' ');
+    }
+    if (v !== was) msgs[i] = { ...msgs[i], content: v };
+  }
+  c9 = String(msgs[i9].content).trim();
+  // 6) short questions answered by code
+  if (c9.length <= 60 && /(delivery|ডেলিভারি|charge|চার্জ)/i.test(c9) && /(koto|kot\b|how much|কত)/i.test(c9) && /(vitor|bhitor|vetor|inside|baire|outside|ভেতর|ভিতর|বাইরে)/i.test(c9)) {
+    const st9: any = (await sb.from('umb_settings').select('delivery_dhaka,delivery_outside').eq('business_id', biz).maybeSingle()).data;
+    const din = Number(st9?.delivery_dhaka ?? 60), dout = Number(st9?.delivery_outside ?? 120);
+    return q9('ডেলিভারি চার্জ: ঢাকার ভেতরে ' + toBn(din) + ' টাকা, ঢাকার বাইরে ' + toBn(dout) + ' টাকা।', 'Delivery charge: ' + din + ' taka inside Dhaka, ' + dout + ' taka outside Dhaka.', false, 'deliv_rates');
+  }
+  const badCol = /(?<![a-z])(white|red|green|blue|gr[ae]y|black|navy)(?![a-z])/i.exec(c9);
+  const one9 = namedProds(c9, prods);
+  if (badCol && one9.length === 1 && c9.length <= 40) {
+    const rows = (va.data ?? []).filter((v: any) => v.product_id === one9[0].product_id);
+    const cols = uniq(rows.map((v: any) => String(v[pickKey(rows, /colou?r/i, ['color', 'colour'])] ?? '').trim())).filter(Boolean) as string[];
+    const w = badCol[1].toLowerCase().replace('gray', 'grey');
+    if (cols.length && !cols.some((x) => x.toLowerCase().replace('gray', 'grey').includes(w))) {
+      const W = badCol[1][0].toUpperCase() + badCol[1].slice(1).toLowerCase();
+      return q9(`দুঃখিত, ${one9[0].name} এ ${W} কালার নেই। কালার: ${cols.join(' ও ')}। কোনটি নিতে চান?`, `Sorry, ${one9[0].name} does not come in ${W}. Colours: ${cols.join(' and ')}. Which one would you like?`, false, 'no_colour');
+    }
+  }
+  const total = /^(?:(?:total|mot|মোট|সব মিলিয়ে)(?:\s+(?:taka|টাকা))?\s*(?:koto|koyta|কত|কয়টা|কয়টি)(?:\s+(?:holo|hoise|হলো))?|how much(?: is)?(?: the)? total|total)\s*[?？]*$/i.test(c9);
+  const list9 = itemsFrom(sumTxt);
+  if (total && sumTxt && (list9.length > 1 || /koyta|কয়/i.test(c9) || /ডেলিভারি (চার্জ )?ফ্রি|free delivery/i.test(sumTxt))) {
+    const money = sumTxt.match(/পণ্যের (?:মোট )?দাম[^।]*টাকা।|সব মিলিয়ে[^।]*।|(?:Product total|Items|Total)[^.]*taka[^.]*\./g) ?? [];
+    const rows = sumTxt.match(/[A-Za-z][A-Za-z\-]* — [^।\n.]*?(?:টি|× ?\d+)/g) ?? [];
+    if (rows.length && (money.length || /koyta|কয়/i.test(c9))) return q9('আপনার অর্ডার: ' + rows.join('। ') + '। ' + money.join(' '), 'Your order: ' + rows.join('. ') + '. ' + money.join(' '), false, 'total_from_summary');
+  }
+  const short = c9.length <= 60;
+  if (short && /(address|thikana|ঠিকানা).*(change|bodla|bodol|vul|wrong|পরিবর্তন|বদল|ভুল)|(change|wrong).*(address|ঠিকানা)/i.test(c9) && !/01\d{9}/.test(toEn(c9))) return q9('জি, নতুন ঠিকানাটি পাঠান।', 'Sure, please send the new address.', false, 'addr_ask');
+  if (/নতুন ঠিকানাটি পাঠান।|send the new address\./.test(said9[said9.length - 1] ?? '') && c9.length >= 4 && !/[?？]/.test(c9)) return q9(`ধন্যবাদ, নতুন ঠিকানা পেয়েছি: ${c9}। আমাদের টিম আপডেট করে আপনাকে জানাবে।`, `Thank you, we have the new address: ${c9}. Our team will update it and let you know.`, true, 'addr_new');
+  if (short && /^(?:(?:order\s+(?:ta\s+)?)?confirm\s+(?:korsen|korechen|hoise|hoyeche|holo)|অর্ডার(?:টা)? (?:কি )?কনফার্ম (?:করেছেন|হয়েছে))\s*[?？]*$/i.test(c9)) return q9('আমাদের টিম অর্ডারটি যাচাই করে কনফার্ম হলে আপনাকে জানাবে।', 'Our team is checking the order and will tell you once it is confirmed.', true, 'confirm_asked');
+  if (short && /(cash on delivery|(?<![a-z])cod(?![a-z])|ক্যাশ অন ডেলিভারি)/i.test(c9) && /ache|ase|hobe|kora|available|আছে|হবে|[?？]/i.test(c9)) {
+    const pc: any = (await sb.from('umb_payment_info').select('*').eq('business_id', biz).maybeSingle()).data;
+    if (pc?.cod_enabled === true) return q9('ক্যাশ অন ডেলিভারি (COD) আছে।', 'Cash on delivery (COD) is available.', false, 'cod_yes');
+    return q9('পেমেন্টের বিষয়টি আমাদের টিম আপনাকে জানাবে।', 'Our team will tell you about payment.', true, 'cod_team');
+  }
+  if (short && /^(?:(?:eta|ta|product(?:ta)?)\s+)?(?:original|authentic|আসল|অরিজিনাল)(?:\s+(?:naki|ki|kina|তো|কিনা|নাকি))?\s*[?？]*$/i.test(c9)) return q9('এই বিষয়টি আমাদের টিম আপনাকে জানাবে।', 'Our team will answer this for you.', true, 'original_team');
+  if (short && /(?<![a-z])(?:picture|pic|photo|chobi|sobi)(?![a-z])|ছবি/i.test(c9) && /den|dao|din|pathan|send|dekhan|দিন|দেন|পাঠান|দেখান/i.test(c9)) return q9('জি, আমাদের টিম আপনাকে ছবি পাঠাবে।', 'Sure, our team will send you a picture.', true, 'picture_team');
+  const qual = /quality\s*(?:kemon|kmn|how)|how is the quality|কোয়ালিটি কেমন|মান কেমন/i.test(c9), pick = /(?<![a-z])(?:konta|kontha|which one)(?![a-z]).*(?:valo|bhalo|better|best)|কোনটা ভালো/i.test(c9);
+  if (short && (qual || pick)) {
+    const nm = namedProds(c9, prods)[0]?.name ?? hand;
+    const p: any = prods.find((x: any) => x.name === nm);
+    const d = String((EN ? p?.description : p?.details_bn) ?? '').trim();
+    if (qual && !nm) return q9('কোন পণ্যটির কথা জানতে চাচ্ছেন?', 'Which product do you mean?', false, 'quality_which');
+    if (qual && d) return q9(d, d, false, 'quality_desc');
+    return q9('এই বিষয়টি আমাদের টিম আপনাকে জানাবে।', 'Our team will answer this for you.', true, 'advice_team');
+  }
+}
     // v10.57: an order of several products where something is sold out. Keep what is there, name only what is out, and read the
 // next colour / size as its replacement (same quantity). "bad den" leaves it out. Worked out again from the chat every time.
 {
@@ -2553,7 +2665,8 @@ let split = false;
       if (msgs[i].role !== 'user') continue;
       const ys = String(msgs[i].content).trim().split(sepP).map((x) => onePart.exec(x.trim()));
       if (ys.length < 2 || ys.length > 10 || !ys.every((y) => y && (hasCS(y[2]) || ownCS(y))) || new Set(ys.map((y) => y![1].toLowerCase())).size !== ys.length) continue;
-      const turns: any[] = [], sum: string[] = [];
+      if (i === msgs.length - 1 && !msgs.some((x) => x.role === 'assistant' && String(x.content).includes(' — '))) (rq as any).oneGo = true; // a brand-new order typed in one message
+  const turns: any[] = [], sum: string[] = [];
       ys.forEach((y, k) => {
         const c = y![2].replace(/\b(nibo|nebo|den|din|lagbe)\b/gi, '').trim();
         const q = /(\d+)\s*(ta|ti|pcs|টা|টি)/i.exec(c);
@@ -4081,7 +4194,7 @@ const recapAll = multi ? segAll.join(cBn ? '। ' : '. ') : `${pn} — ${recap}`
 const priceBreak = multi ? L('পণ্যের দাম: ', 'Product total: ') + cartIt.map((x) => x.p.name + ' ' + (cBn ? toBn((Number(x.p.price) || 0) * x.pieces) : (Number(x.p.price) || 0) * x.pieces)).join(' + ') + (cartIt.length > 1 ? ' = ' + (cBn ? toBn(gross) : gross) : '') + L(' টাকা।', ' taka.') : '';
 const swapNm = uniq(cartDrops.filter((d) => d.k > msgs.map((x) => x.role).lastIndexOf('assistant')).flatMap((d) => d.names));
 const gone: string[] = (rq as any).removed ?? [];
-const addLead = gone.length ? L('জি, ' + gone.join(' ও ') + ' বাদ দিলাম। ', 'Sure, I have removed ' + gone.join(' and ') + '. ') : swapNm.length && !cartMine ? L('জি, ' + swapNm.join(' ও ') + '-এর বদলে ' + pn + ' ' + os.lines.map((l: any) => [l.c, l.z].filter(Boolean).join(' ') + (l.q > 1 ? ' ' + toBn(l.q) + 'টি' : '')).join(' ও ') + ' করে দিলাম। ', 'Sure, I have replaced ' + swapNm.join(' and ') + ' with ' + pn + ' ' + os.lines.map((l: any) => [l.c, l.z].filter(Boolean).join(' ') + (l.q > 1 ? ' × ' + l.q : '')).join(' and ') + '. ') : cartNew ? L('জি, ' + pn + ' ' + os.lines.map((l: any) => [l.c, l.z].filter(Boolean).join(' ') + (l.q > 1 ? ' ' + toBn(l.q) + 'টি' : '')).join(' ও ') + ' যোগ করে দিলাম। ', 'Sure, I have added ' + pn + ' ' + os.lines.map((l: any) => [l.c, l.z].filter(Boolean).join(' ') + (l.q > 1 ? ' × ' + l.q : '')).join(' and ') + '. ') : '';
+const addLead = (rq as any).oneGo && !gone.length ? '' : gone.length ? L('জি, ' + gone.join(' ও ') + ' বাদ দিলাম। ', 'Sure, I have removed ' + gone.join(' and ') + '. ') : swapNm.length && !cartMine ? L('জি, ' + swapNm.join(' ও ') + '-এর বদলে ' + pn + ' ' + os.lines.map((l: any) => [l.c, l.z].filter(Boolean).join(' ') + (l.q > 1 ? ' ' + toBn(l.q) + 'টি' : '')).join(' ও ') + ' করে দিলাম। ', 'Sure, I have replaced ' + swapNm.join(' and ') + ' with ' + pn + ' ' + os.lines.map((l: any) => [l.c, l.z].filter(Boolean).join(' ') + (l.q > 1 ? ' × ' + l.q : '')).join(' and ') + '. ') : cartNew ? L('জি, ' + pn + ' ' + os.lines.map((l: any) => [l.c, l.z].filter(Boolean).join(' ') + (l.q > 1 ? ' ' + toBn(l.q) + 'টি' : '')).join(' ও ') + ' যোগ করে দিলাম। ', 'Sure, I have added ' + pn + ' ' + os.lines.map((l: any) => [l.c, l.z].filter(Boolean).join(' ') + (l.q > 1 ? ' × ' + l.q : '')).join(' and ') + '. ') : '';
                         const what = detList(miss4, cBn);
                         const parts4 = [
                         cBn ? `${addLead || 'জি, '}আপনার অর্ডার: ${recapAll}।` : `${addLead || 'Sure, '}your order: ${recapAll}.`,

@@ -56,7 +56,24 @@ const O3 = 'Jacket Black M 1 ta ar Hoodie Navy L 1 ta ar T-Shirt Black L 2 ta ni
 const fixed = [/Jacket — Black M/, /Hoodie — Navy L/, /T-Shirt — Navy L ২টি/];
 const R3 = [['Jacket','Black','M',1], ['Hoodie','Navy','L',1], ['T-Shirt','Black','L',2]].map(([product, color, size, qty]) => ({ product, color, size, qty }));
 const RC = { card: 5, items: R3, out: ['T-Shirt Black L'] }, D = 'Karim 01811112222 Savar, Dhaka', OK1 = 'ok confirm koren';
+const D9 = 'Karim 01811112222 Savar, Dhaka';
+const D10 = 'Karim 01811112222 Savar, Dhaka';
 const CASES = [
+  ['agreement word, then details', ['jacket er dam koto', 'dam ektu kom hobe?', 'thik ache Black M den', 'Karim 01811112222 Savar, Dhaka'], [/Jacket — Black M/, /Karim/], [], { offer: true }],
+  ['order without nibo', ['T-Shirt Navy M 1 ta', D10], [/T-Shirt — Navy M/, /Karim/], []],
+  ['two colours in one message without ar', ['jacket nibo 2 ta', 'Black M 1 ta Navy L 1 ta', D10], [/Black M ১টি/, /Navy L ১টি/, /Karim/], []],
+  ['delivery charge inside Dhaka', ['Jacket Black M nibo', 'Dhaka r vitore charge koto?'], [/ঢাকার ভেতরে ৬০/], []],
+  ['name and address after a wrong phone number', ['Jacket Black M nibo', '0181111222', 'Karim Savar Dhaka', '01811112222'], [/নাম: Karim/, /ঠিকানা: Savar/], []],
+  ['how many, after adding one more', ['Jacket Black M nibo', 'aro 1 ta', 'mot koyta holo?'], [/Black M ২টি/], []],
+  ['total with free delivery shows no delivery charge', ['T-Shirt Black L 4 ta nibo', 'total?'], [/T-Shirt/], [/ডেলিভারি: ঢাকা/], { offer: true }],
+  ['removed product stays out when details come', ['Jacket Black M 1 ta ar Hoodie Navy L 1 ta nibo', 'Hoodie bad den', D9], [/Jacket — Black M/, /২০৬০/], [/Hoodie/]],
+  ['aro 1 ta adds one, also after details', ['Jacket Black M nibo', 'aro 1 ta', D9], [/Jacket — Black M ২টি/], []],
+  ['total of two products', ['T-Shirt Black M 2 ta den', 'aro ekta Hoodie Navy L', 'total koto'], [/T-Shirt/, /Hoodie/, /২২০০/], []],
+  ['agreement word before the order', ['jacket er dam koto', 'thik ache Black M den'], [/Jacket — Black M/], []],
+  ['colour we do not have', ['T-shirt ase?', 'White M'], [/White কালার নেই/], []],
+  ['my name is, not part of the address', ['I need 2 black jackets size L', 'my name is John, 01911112222, Banani Dhaka'], [/John/, /Banani/], [/my name is/]],
+  ['new two-product order is not called an addition', ['Jacket Black M 1 ta ar Hoodie Navy L 1 ta nibo'], [/Hoodie — Navy L/], [/যোগ করে/]],
+  ['address change', ['Jacket Black M nibo', D9, 'address ta change korbo', 'Mirpur 10, Dhaka'], [/নতুন ঠিকানা পেয়েছি: Mirpur 10/], []],
   ['returning order: card already updated, then details', [OK1, 'Navy L den', D], [/T-Shirt — Navy L/, /Karim/], [], { ...RC, newAt: 2 }],
   ['returning order: sold-out item is named', [OK1], [/Jacket Black M ১টি/, /T-Shirt Black L স্টকে নেই/], [], RC],
   ['returning order: replacement', [OK1, 'Navy L den'], [/T-Shirt — Navy L ২টি/, /Jacket — Black M/, /Hoodie — Navy L/], [], RC],
