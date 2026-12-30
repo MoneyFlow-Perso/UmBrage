@@ -4616,3 +4616,5 @@ if (rq.shadow && j && typeof j === 'object' && !Array.isArray(j)) { j.fixes = [.
 } catch (_e) { /* keep the original reply */ }
 return res;
 });
+
+// deploy again: 30 Dec, after umb-test.mjs update
