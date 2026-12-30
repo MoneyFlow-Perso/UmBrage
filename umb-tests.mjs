@@ -59,6 +59,14 @@ const RC = { card: 5, items: R3, out: ['T-Shirt Black L'] }, D = 'Karim 01811112
 const D9 = 'Karim 01811112222 Savar, Dhaka';
 const D10 = 'Karim 01811112222 Savar, Dhaka';
 const CASES = [
+  ['not sold: "Do you have shirts?" (T-Shirt is not Shirt)', ['Do you have shirts?'], [/do not have Shirt/, /T-Shirt/], []],
+  ['not sold: shirt asked while talking about Jacket', [J, 'shirt ache?'], [/Shirt এখন আমাদের কাছে নেই/], []],
+  ['not sold: Bangla shirt', ['শার্ট আছে?'], [/Shirt এখন আমাদের কাছে নেই/], []],
+  ['not sold: shirt price is not answered with another price', [J, 'shirt er dam koto'], [/Shirt এখন আমাদের কাছে নেই/], [/২০০০/]],
+  ['not sold: shoes', ['do u sell shoes'], [/do not have Shoes/], []],
+  ['ti shirt means T-Shirt', ['ti shirt ase?'], [/T-Shirt/], [/নেই/]],
+  ['"ei shirt" while talking about T-Shirt', ['T-shirt ase?', 'ei shirt ta nibo, Navy L'], [/T-Shirt — Navy L/], [/নেই/]],
+  ['order goes on after asking for a shirt', ['Jacket Black M nibo', 'shirt o ache?', D9], [/Jacket — Black M/, /Karim/], []],
   ['agreement word, then details', ['jacket er dam koto', 'dam ektu kom hobe?', 'thik ache Black M den', 'Karim 01811112222 Savar, Dhaka'], [/Jacket — Black M/, /Karim/], [], { offer: true }],
   ['order without nibo', ['T-Shirt Navy M 1 ta', D10], [/T-Shirt — Navy M/, /Karim/], []],
   ['two colours in one message without ar', ['jacket nibo 2 ta', 'Black M 1 ta Navy L 1 ta', D10], [/Black M ১টি/, /Navy L ১টি/, /Karim/], []],

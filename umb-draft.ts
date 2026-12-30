@@ -383,7 +383,7 @@ const PROD_GROUPS: string[][] = [
     ['hoodie', 'hoodies', 'hudi', 'hudie', 'hoody', 'hoodi', 'hodi', 'hoddie'],
     ['jacket', 'jackets', 'jaket', 'jakat', 'jackat', 'jeket'],
     ['shirt', 'shirts', 'sart', 'sarts', 'shart', 'sirt'],
-    ['tshirt', 't-shirt', 'tshirts', 't-shirts', 't shirt', 't shirts', 'tee shirt', 'teeshirt', 'tisert', 'tishirt', 'tishart'],
+    ['tshirt', 't-shirt', 'tshirts', 't-shirts', 't shirt', 't shirts', 'tee shirt', 'ti shirt', 'ti-shirt', 'teeshirt', 'tisert', 'tishirt', 'tishart'],
     ['panjabi', 'punjabi', 'ponjabi', 'panjabee', 'punjabee', 'panjabis'],
     ['sweater', 'sweaters', 'swetar', 'sweter', 'swater'],
     ['jogger', 'joggers', 'joger', 'jogers'],
@@ -2972,6 +2972,22 @@ const cBn = CHAT_LANG ? CHAT_LANG === 'bn' : enNow ? false : custBn(lastUser) ||
         }
         const sizesOfProd: string[] = sprod ? uniq((va.data ?? []).filter((v: any) => v.product_id === sprod.product_id).map((v: any) => String(v[vsk] ?? '').trim())).sort(sizeCmp) : [];
         const joinL = (arr: string[]) => (arr.length < 2 ? arr.join('') : arr.slice(0, -1).join(', ') + (cBn ? ' ও ' : ' and ') + arr[arr.length - 1]);
+        // v11.1 (30 Dec): an item we do not sell ("Do you have shirts?", "shoes ase?") is answered in code with our product list. "T-Shirt" is not "Shirt".
+        if (!follow && !template && prods.length > 0 && tokensOf(fresh).length <= 9 && !/01\d{9}/.test(toEn(fresh))) {
+          const TEE = /(?<![a-z])(?:t[\s-]*|tee[\s-]*|ti[\s-]*)(?:shirt|shart|sart|sirt)s?|(?<![a-z])tis[eh]?i?rts?|(?:টি|টী)[\s-]*শার্ট/gi;
+          const OTHER: [RegExp, string][] = [[/\bpolos?\b/i, 'Polo'], [/\b(shirts?|sharts?|sarts?)\b|শার্ট/i, 'Shirt'], [/\b(panjabi|punjabi)s?\b|পাঞ্জাবি/i, 'Panjabi'], [/\b(saree|sari)s?\b|শা(?:\u09DC|\u09A1\u09BC)ি/i, 'Saree'],
+            [/\b(shoes?|juta)\b|জুতা/i, 'Shoes'], [/\bwatch(es)?\b|ঘড়ি/i, 'Watch'], [/\bbags?\b|ব্যাগ/i, 'Bag'], [/\bjeans\b|জিন্স/i, 'Jeans'], [/\b(borka|burka)\b|বোরকা/i, 'Borka'], [/\bkurt[ai]s?\b|কুর্তি/i, 'Kurti'], [/\bsweaters?\b|সোয়েটার/i, 'Sweater']];
+          const said = fresh.replace(TEE, ' ');
+          const miss = OTHER.find(([re]) => re.test(said));
+          const ours = miss && prods.some((p: any) => miss[0].test(String(p.name).replace(TEE, ' ')) || said.toLowerCase().includes(String(p.name).toLowerCase()));
+          // while the talk is about the T-Shirt, a bare "shirt" means that T-Shirt
+          const teeTalk = miss?.[1] === 'Shirt' && /t[\s-]?shirt/i.test(String(sprod?.name ?? ''));
+          const asks = /[?？]|\b(ache|ase|achhe|available|stock|nei|nai|nae|hobe|dam|price|koto|nibo|nebo|lagbe|chai|want|need|buy|order|dekhan|dekhi|show)\b|do\s+(you|u)\s+(have|sell)|have\s+(you|u)|আছে|নেই|দাম|কত|নিব|নেব|চাই|লাগবে|হবে|দেখ/i.test(said);
+          if (miss && !ours && !teeTalk && asks) {
+            const names = prods.slice(0, 6).map((p: any) => String(p.name));
+            return J({ text: addGreeting(L(`দুঃখিত, ${miss[1]} এখন আমাদের কাছে নেই। আমাদের পণ্য: ${joinL(names)}। কোনটি দেখতে চান?`, `Sorry, we do not have ${miss[1]} right now. We have ${joinL(names)}. Which one would you like to see?`)), language: cBn ? 'bn' : 'en', intent: 'stock', needs_human: false, reason: null, model: 'rules', left: t.data, script_ok: true, fixes: ['code_more', 'product_missing'], session: sess });
+          }
+        }
 // v9.2: the same colour / size question a third time (both wordings already said): nothing is sent to the customer and no AI is asked; the chat is held for the team with a note.
 const holdStock = () => J({ text: '', language: cBn ? 'bn' : 'en', intent: 'stock', needs_human: true, reason: 'unknown_detail', model: 'rules', left: t.data, script_ok: true, fixes: ['stock_hold'], session: sess });
                 // v5.0: stock wording from Settings "Stock in chats": low = "only a few left" when the chosen colour / size is at or under the level, count = the exact number. Built here in code (no AI call); the AI never sees the numbers.
