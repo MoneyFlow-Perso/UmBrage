@@ -2037,7 +2037,7 @@ if (b.conversation_id && !follow && msgs.length && msgs[msgs.length - 1].role ==
     const wants = soft && (toks.some((t) => /^(confirm|order|nibo|nebo|take|কনফার্ম|অর্ডার|নিবো|নিব|নেবো|নেব)$/.test(t)) || asked);
     const phoneNow = /01\d{9}/.test(toEn(fresh9).replace(/[\s-]/g, ''));
     // v10.55: also on the details message, when the order is still only in the card (no customer message here names a product)
-    const onlyCard = phoneNow && !msgs.some((x) => x.role === 'user' && namedProds(String(x.content), prods).length);
+    const onlyCard = phoneNow && !aiText.some((t) => /কোনটি দেবো\?|Which one should I add\?/.test(t)) && !msgs.some((x) => x.role === 'user' && namedProds(String(x.content), prods).length);
     if ((!inChat || onlyCard) && (wants || phoneNow)) {
       const q = await sb.from('umb_order_cards').select('stage,items,name,phone,address,updated_at').eq('business_id', biz).eq('conversation_id', String(b.conversation_id)).in('stage', ['choosing', 'details']).limit(1);
       const card: any = (q.data ?? [])[0];
@@ -2056,7 +2056,36 @@ if (b.conversation_id && !follow && msgs.length && msgs[msgs.length - 1].role ==
         const said = en9 ? `Sure, your order: ${list}. To confirm your order, please send your name, phone number and full address.` : `জি, আপনার অর্ডার: ${list}। অর্ডার কনফার্ম করতে আপনার নাম, ফোন নম্বর ও সম্পূর্ণ ঠিকানা পাঠিয়ে দিন।`;
         const now9 = msgs[msgs.length - 1];
         (rq as any).resumed = true; // v10.54: offer and delivery line were told before, not again
-        msgs.splice(0, msgs.length, ...([...saved, { role: 'user', content: order }, { role: 'assistant', content: said }] as any[]), now9);
+        // v10.59: stock is checked again. With something sold out the order is not repeated back as if it were available
+        const gone9 = items.some((x) => x.color && x.size && !(va.data ?? []).some((v: any) => {
+          const p: any = prods.find((q: any) => q.name === x.product);
+          return v.product_id === p?.product_id && v.in_stock === true && String(v[pickKey([v], /colou?r/i, ['color', 'colour'])] ?? '').trim() === x.color && String(v[pickKey([v], /size/i, ['size'])] ?? '').trim() === x.size;
+        }));
+        if (gone9) (rq as any).cardOrder = true;
+        msgs.splice(0, msgs.length, ...([...saved, { role: 'user', content: order }, ...(gone9 ? [] : [{ role: 'assistant', content: said }])] as any[]), now9);
+      }
+    }
+    // v10.59: his answer to our sold-out reply about a saved order - the order is still only in the card
+    const OOS9 = /স্টকে নেই।[\s\S]*কোনটি দেবো\?|is out of stock\.[\s\S]*Which one should I add\?/;
+    const k9 = msgs.findIndex((x) => x.role === 'assistant' && OOS9.test(String(x.content)));
+    const done9 = k9 >= 0 && msgs.slice(k9 + 1).some((x) => x.role === 'assistant' && /আপনার অর্ডার:|your order:/i.test(String(x.content))); // already settled: our summary holds the order
+    // settled, and the details or a question come next: the order is read from our own latest summary
+    if (done9 && !msgs.slice(0, k9).some((x) => x.role === 'user' && namedProds(String(x.content), prods).length)) {
+      let r = msgs.length - 1;
+      while (r > k9 && !(msgs[r].role === 'assistant' && /আপনার অর্ডার:|your order:/i.test(String(msgs[r].content)))) r--;
+      const got = [...String(msgs[r].content).matchAll(/([A-Za-z][A-Za-z0-9 \-]*?) — ([^,;।\n—]+?) ?(?:([0-9০-৯]+) ?টি|× ?([0-9]+))/g)];
+      const order = got.map((m) => `${m[1].trim()} ${m[2].trim()} ${toEn(m[3] ?? m[4])} ta`).join(' ar ') + ' nibo';
+      if (got.length) { msgs.splice(k9, r - k9, { ...msgs[k9], role: 'user', content: order }); (rq as any).resumed = true; }
+    }
+    if (k9 >= 0 && !done9 && !(rq as any).cardOrder && !msgs.slice(0, k9).some((x) => x.role === 'user' && /\s(ar|and|আর)\s|,/.test(String(x.content)) && namedProds(String(x.content), prods).length)
+      && !msgs.slice(0, k9).some((x) => x.role === 'user' && namedProds(String(x.content), prods).length)) {
+      const q = await sb.from('umb_order_cards').select('items,updated_at').eq('business_id', biz).eq('conversation_id', String(b.conversation_id)).in('stage', ['choosing', 'details']).limit(1);
+      const items: any[] = (q.data ?? [])[0]?.items ?? [];
+      if (items.length && items.every((x) => x.product && x.color && x.size)) {
+        const order = items.map((x) => `${x.product} ${x.color} ${x.size} ${x.qty || 1} ta`).join(' ar ') + ' nibo';
+        msgs.splice(k9, 0, { ...msgs[k9], role: 'user', content: order });
+        (rq as any).cardOrder = true;
+        (rq as any).resumed = true;
       }
     }
   } catch { /* no card table or no access: the chat is read as before */ }
@@ -2436,7 +2465,7 @@ let oldChange = false; // asks to add to / change the finished order -> staff
   };
   const itemsOf = (text: string) => {
     const parts = text.trim().split(new RegExp('\\s*(?:,|\\bar\\b|\\band\\b|\\n)\\s*(?=(?:' + names + ')\\s)', 'i'));
-    if (parts.length < 2 || parts.length > 10) return null;
+    if (parts.length < ((rq as any).cardOrder ? 1 : 2) || parts.length > 10) return null;
     const out: any[] = [];
     for (const part of parts) {
       const y = new RegExp('^(' + names + ')\\s+([^,\\n]*?)$', 'i').exec(part.trim());
@@ -2483,10 +2512,11 @@ let oldChange = false; // asks to add to / change the finished order -> staff
       // everything is settled: the chat is read as if this had been the order from the start
       if (done === msgs.length - 1) (rq as any).removed = removed; // v10.58: the reply says what was taken out
       const text = list.map((x) => `${x.p.name} ${x.c} ${x.z} ${x.q} ta`).join(' ar ') + ' nibo';
-      msgs.splice(at, done - at + 1, { ...msgs[done], content: text });
+      const kept = msgs.slice(at + 1, done).filter((x) => x.role === 'user' && /01\d{9}/.test(toEn(String(x.content)).replace(/[\s-]/g, '')));
+      msgs.splice(at, done - at + 1, ...kept, { ...msgs[done], content: text });
     } else if (msgs[msgs.length - 1].role === 'user') {
       const t = String(msgs[msgs.length - 1].content);
-      const about = msgs.length - 1 === at || list.filter(isOut).some((x) => { const r = read(x.p, t); return r.c.length || r.z.length; }) || namedProds(t, prods).some((p: any) => list.some((x) => isOut(x) && x.p.product_id === p.product_id));
+      const about = msgs.length - 1 === at || ((rq as any).cardOrder && msgs.length - 2 === at && !msgs.slice(0, at).some((x) => x.role === 'assistant' && String(x.content).includes('স্টকে নেই'))) || list.filter(isOut).some((x) => { const r = read(x.p, t); return r.c.length || r.z.length; }) || namedProds(t, prods).some((p: any) => list.some((x) => isOut(x) && x.p.product_id === p.product_id));
       if (about) {
         const and = EN ? ' and ' : ' ও ';
         const join = (a: string[]) => (a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + and + a[a.length - 1]);

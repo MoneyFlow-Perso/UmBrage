@@ -36,6 +36,7 @@ async function chat(turns, o = {}) {
     umb_order_cards: o.items ? [{ stage: 'details', items: o.items, updated_at: new Date(Date.now() - o.card * 3600e3).toISOString() }] : o.card ? [{ stage: 'details', items: [{ product: 'Jacket', color: 'Black', size: 'M', qty: 1 }], updated_at: new Date(Date.now() - o.card * 3600e3).toISOString() }] : [] });
   const replies = []; let t = Date.now() - 60000;
   for (const [i, body] of turns.entries()) {
+    if (o.newAt === i) tables.umb_order_cards = []; // the card is no longer there to read
     tables.umb_messages.unshift({ id: i, direction: 'in', body, created_at: new Date(t += 1000).toISOString(), status: 'received' });
     const res = await handler(new Request('http://x', { method: 'POST', body: JSON.stringify({ conversation_id: 'c' }), headers: { Authorization: 'Bearer x' } }));
     const j = await res.json();
@@ -53,7 +54,17 @@ const THREE = [it('Jacket','Black','M'), it('Hoodie','Navy','L'), it('T-Shirt','
 const all3 = [/Jacket — Black M/, /Hoodie — Navy L/, /T-Shirt — Black L/];
 const O3 = 'Jacket Black M 1 ta ar Hoodie Navy L 1 ta ar T-Shirt Black L 2 ta nibo', X = ['T-Shirt Black L'], X2 = ['T-Shirt Black L', 'Hoodie Navy L'];
 const fixed = [/Jacket — Black M/, /Hoodie — Navy L/, /T-Shirt — Navy L ২টি/];
+const R3 = [['Jacket','Black','M',1], ['Hoodie','Navy','L',1], ['T-Shirt','Black','L',2]].map(([product, color, size, qty]) => ({ product, color, size, qty }));
+const RC = { card: 5, items: R3, out: ['T-Shirt Black L'] }, D = 'Karim 01811112222 Savar, Dhaka', OK1 = 'ok confirm koren';
 const CASES = [
+  ['returning order: card already updated, then details', [OK1, 'Navy L den', D], [/T-Shirt — Navy L/, /Karim/], [], { ...RC, newAt: 2 }],
+  ['returning order: sold-out item is named', [OK1], [/Jacket Black M ১টি/, /T-Shirt Black L স্টকে নেই/], [], RC],
+  ['returning order: replacement', [OK1, 'Navy L den'], [/T-Shirt — Navy L ২টি/, /Jacket — Black M/, /Hoodie — Navy L/], [], RC],
+  ['returning order: leave it out', [OK1, 't shirt bad den'], [/বাদ দিলাম/, /Hoodie — Navy L/], [/T-Shirt —/], RC],
+  ['returning order: replacement then details', [OK1, 'Navy L den', D], [/T-Shirt — Navy L/, /Karim/], [], RC],
+  ['returning order: details before the replacement are kept', [OK1, D, 'Navy L den'], [/T-Shirt — Navy L/, /Karim/], [], RC],
+  ['returning order: after the 2-day question', [OK1, 'ji'], [/T-Shirt Black L স্টকে নেই/], [], { ...RC, card: 48 }],
+  ['returning order: only item sold out, replaced', [OK1, 'Navy L den'], [/T-Shirt/, /Navy L/], [/স্টকে নেই/], { ...RC, items: [R3[2]] }],
   ['one sold out: "bad den" says removed, not added', [O3, 'Tahole black L bad den'], [/T-Shirt Black L বাদ দিলাম/, /Jacket — Black M/, /Hoodie — Navy L/], [/যোগ করে/, /T-Shirt —/], { out: X }],
   ['free delivery is said once', [O3, 'Tahole black L bad den'], [/ডেলিভারি চার্জ ফ্রি/], [/\(ডেলিভারি ফ্রি\)/], { out: X, offer: true }],
   ['free delivery: the question after it still says free', [O3, 'Tahole black L bad den', 'delivery charge koto'], [/ফ্রি/], [], { out: X, offer: true }],
