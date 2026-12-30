@@ -14,6 +14,8 @@ const prods = [['Jacket', 2000], ['Hoodie', 1200], ['T-Shirt', 500], ['Trouser',
 const variants = [];
 for (const p of prods) for (const color of ['Black', 'Navy']) for (const size of ['M', 'L']) variants.push({ id: variants.length + 1, product_id: p.product_id, color, size, ok: true, in_stock: true, left_qty: 10, business_id: 'b' });
 const tables = {};
+// Trouser with number sizes, T-Shirt with a less common colour
+const ODD = variants.map((v) => v.product_id === 4 ? { ...v, color: v.color === 'Navy' ? 'Maroon' : v.color, size: v.size === 'M' ? '32' : '34' } : v);
 const query = (t) => { const d = tables[t] ?? []; const q = new Proxy({}, { get(_, k) {
   if (k === 'then') return (r) => r({ data: d, error: null });
   if (k === 'maybeSingle' || k === 'single') return () => Promise.resolve({ data: Array.isArray(d) ? d[0] ?? null : d, error: null });
@@ -26,12 +28,12 @@ const log = console.log; console.log = () => {}; console.warn = () => {}; consol
 await import(pathToFileURL(tmp).href);
 
 async function chat(turns, o = {}) {
-  Object.assign(tables, { umb_ai_products: prods, umb_ai_variants: variants, umb_messages: [],
+  Object.assign(tables, { umb_ai_products: prods, umb_ai_variants: o.odd ? ODD : variants, umb_messages: [],
     umb_settings: { tone: '', delivery: 'ঢাকা ৳৬০, ঢাকার বাইরে ৳১২০, ১ থেকে ৩ দিন', hours: '', show_sizes: true, delivery_dhaka: 60, delivery_outside: 120 },
     umb_conversations: { business_id: 'b', last_inbound_at: new Date().toISOString() },
     umb_compromise: o.offer ? { enabled: true, free_delivery_pieces: 3, free_delivery_min_amount: 3000, bundle_scope: 'same' } : [],
     umb_product_compromise: [],
-    umb_order_cards: o.card ? [{ stage: 'details', items: [{ product: 'Jacket', color: 'Black', size: 'M', qty: 1 }], updated_at: new Date(Date.now() - o.card * 3600e3).toISOString() }] : [] });
+    umb_order_cards: o.items ? [{ stage: 'details', items: o.items, updated_at: new Date(Date.now() - o.card * 3600e3).toISOString() }] : o.card ? [{ stage: 'details', items: [{ product: 'Jacket', color: 'Black', size: 'M', qty: 1 }], updated_at: new Date(Date.now() - o.card * 3600e3).toISOString() }] : [] });
   const replies = []; let t = Date.now() - 60000;
   for (const [i, body] of turns.entries()) {
     tables.umb_messages.unshift({ id: i, direction: 'in', body, created_at: new Date(t += 1000).toISOString(), status: 'received' });
@@ -46,7 +48,20 @@ async function chat(turns, o = {}) {
 const J = 'Jacket er dam koto', B = 'Black M 1 ta nibo', TWO = 'Black M 1 ta ar Hoodie Navy L 1 ta nibo';
 const both = [/Jacket — Black M/, /Hoodie — Navy L/];
 // [name, messages, last reply must match, last reply must NOT match, options]
+const it = (product, color, size, qty = 1) => ({ product, color, size, qty });
+const THREE = [it('Jacket','Black','M'), it('Hoodie','Navy','L'), it('T-Shirt','Black','L', 2)], FOUR = [...THREE, it('Trouser','Navy','M')];
+const all3 = [/Jacket — Black M/, /Hoodie — Navy L/, /T-Shirt — Black L/];
 const CASES = [
+  ['number sizes and another colour, two products', [J, 'Jacket Black M 1 ta ar Trouser Maroon 32 1 ta nibo'], [/Jacket — Black M/, /Trouser — Maroon 32/], [], { odd: true }],
+  ['number sizes, three products', [J, 'Black M 1 ta ar Hoodie Navy L 1 ta ar Trouser Black 34 2 ta nibo'], [/Jacket — Black M/, /Hoodie — Navy L/, /Trouser — Black 34/], [], { odd: true }],
+  ['card: two items then details', ['ok confirm koren', 'Karim 01811112222 Savar, Dhaka'], [/Jacket — Black M/, /Hoodie — Navy L/, /Karim/], [], { card: 5, items: THREE.slice(0, 2) }],
+  ['three products, first one unnamed', [J, 'Black M 1 ta ar Hoodie Navy L 1 ta ar T-Shirt Black L 2 ta nibo'], all3],
+  ['three products with commas', [J, 'Jacket Black M 1 ta, Hoodie Navy L 1 ta, T-Shirt Black L 2 ta nibo'], all3],
+  ['three products in Bangla', [J, 'কালো M ১টা আর হুডি নেভি L ১টা আর টি-শার্ট কালো L ২টা নিবো'], all3],
+  ['card: three items come back', ['ok confirm koren'], all3, [], { card: 5, items: THREE }],
+  ['card: four items come back', ['ok confirm koren'], [...all3, /Trouser — Navy M/], [], { card: 5, items: FOUR }],
+  ['card: three items, yes after the question', ['order confirm korbo', 'ji'], all3, [/আগের/], { card: 48, items: THREE }],
+  ['card: three items then details', ['ok confirm koren', 'Karim 01811112222 Savar, Dhaka'], [...all3, /Karim/], [], { card: 5, items: THREE }],
   ['two products, first one unnamed', [J, TWO], both],
   ['two products with a quote mark', [J, TWO + '"'], both],
   ['two products in Bangla', [J, 'কালো M ১টা আর হুডি নেভি L ১টা নিবো'], [/Jacket — Black M/, /Hoodie — Navy L/]],

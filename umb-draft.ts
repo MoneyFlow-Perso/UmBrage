@@ -1891,15 +1891,15 @@ function cartMoney(items: { p: any; pieces: number; lines?: any[] }[], offerSet:
     }
     return { gross, pieces, free, disc };
 }
-// v10.48: two products in one message, written the one way the splitter below reads: "Jacket Black M 1 ta ar Hoodie Navy L 1 ta nibo".
+// v10.55: two or more products in one message (was exactly two), written the one way the splitter below reads: "Jacket Black M 1 ta ar Hoodie Navy L 1 ta nibo".
 // An item with no product name in front of another product ("Black M 1 ta ar Hoodie Navy L") belongs to the product the chat is on.
 // Only when each product has exactly one colour and one size and the message holds nothing else; otherwise the message is left as it is.
 function twoItemText(u: string, cur: any, prods: any[], vrows: any[], ck: any, zk: any, priceSet: Set<number>): string {
   const parts = u.split(/[,;।\n+&]|(?<![A-Za-z\u0980-\u09FF])(?:ar|and|ebong|sathe|আর|এবং|সাথে)(?![A-Za-z\u0980-\u09FF])/i).map((x) => x.trim()).filter(Boolean);
-  if (parts.length !== 2 || /[?？]/.test(u) || !namedProds(parts[1], prods).length) return u;
-  const A = namedProds(parts[0], prods), B = namedProds(parts[1], prods);
-  const p1 = A.length === 1 ? A[0] : A.length ? null : cur, p2 = B.length === 1 ? B[0] : null;
-  if (!p1 || !p2 || p1.product_id === p2.product_id) return u;
+  if (parts.length < 2 || parts.length > 10 || /[?？]/.test(u) || !parts.slice(1).every((x) => namedProds(x, prods).length)) return u;
+  const A = namedProds(parts[0], prods);
+  const ps = parts.map((x, i) => { const n = namedProds(x, prods); return n.length === 1 ? n[0] : !n.length && i === 0 ? cur : null; });
+  if (ps.some((p) => !p) || uniq(ps.map((p: any) => p.product_id)).length !== ps.length) return u;
   const lead = parts[1].replace(/^(?:(?:also|aro|আরও|আরো|ekta|akta|একটা|one|[0-9০-৯]+\s*(?:ta|ti|pcs|টা|টি)?)\s+)+/i, '');
   if (!A.length && !namedProds(lead.split(/\s+/).slice(0, 2).join(' '), prods).length) return u; // "Black M and Navy L Hoodie": all one product
   const FILL = /^(?:[0-9০-৯]+(?:ta|ti|pcs|টা|টি|টে)?|ta|ti|pcs?|piece|pieces|টা|টি|পিস|ekta|akta|duita|duto|dui|tinta|one|two|three|একটা|দুইটা|দুটো|also|aro|আরও|আরো|nibo|nebo|lagbe|chai|den|din|dao|order|korbo|korte|ami|amar|i|want|would|like|to|the|a|give|me|need|please|plz|pls|take|ok|ji|নিবো|নিব|নেবো|নেব|লাগবে|চাই|দিন|দেন|দাও|অর্ডার|আমি|আমার|জি)$/i;
@@ -1911,8 +1911,8 @@ function twoItemText(u: string, cur: any, prods: any[], vrows: any[], ck: any, z
     const extra = text.split(/[^A-Za-z0-9\u0980-\u09FF\-]+/).filter((w) => w && !FILL.test(w) && !namedProds(w, prods).length && !coloursNamed(w, colours).length && !sizes.some((x) => sizeNorm(x) === sizeNorm(w)));
     return extra.length ? '' : `${p.name} ${c[0]} ${z[0]} ${qtyIn(text) ?? 1} ta`;
   };
-  const one = item(parts[0], p1), two = item(parts[1], p2);
-  return one && two ? `${one} ar ${two} nibo` : u;
+  const all = parts.map((x, i) => item(x, ps[i]));
+  return all.every(Boolean) ? `${all.join(' ar ')} nibo` : u;
 }
 const handleReq = async (req: Request, rq: { shadow: string }) => {
   BRAIN = null; // v10.36: never carry the previous chat's state into this one
@@ -2036,12 +2036,14 @@ if (b.conversation_id && !follow && msgs.length && msgs[msgs.length - 1].role ==
     const soft = !!toks.length && toks.every((t) => SOFT.test(t));
     const wants = soft && (toks.some((t) => /^(confirm|order|nibo|nebo|take|কনফার্ম|অর্ডার|নিবো|নিব|নেবো|নেব)$/.test(t)) || asked);
     const phoneNow = /01\d{9}/.test(toEn(fresh9).replace(/[\s-]/g, ''));
-    if (!inChat && (wants || phoneNow)) {
+    // v10.55: also on the details message, when the order is still only in the card (no customer message here names a product)
+    const onlyCard = phoneNow && !msgs.some((x) => x.role === 'user' && namedProds(String(x.content), prods).length);
+    if ((!inChat || onlyCard) && (wants || phoneNow)) {
       const q = await sb.from('umb_order_cards').select('stage,items,name,phone,address,updated_at').eq('business_id', biz).eq('conversation_id', String(b.conversation_id)).in('stage', ['choosing', 'details']).limit(1);
       const card: any = (q.data ?? [])[0];
       const items: any[] = Array.isArray(card?.items) ? card.items : [];
       const age = card ? Date.now() - Date.parse(card.updated_at) : Infinity;
-      if (age <= 7 * 86400000 && items.length >= 1 && items.length <= 2 && items.every((x) => x.product && (x.color || x.size))) {
+      if (age <= 7 * 86400000 && items.length >= 1 && items.length <= 10 && items.every((x) => x.product && (x.color || x.size))) {
         const en9 = custLang(RAW_USER) === 'en';
         const line = (x: any) => `${x.product} — ${[x.color, x.size].filter(Boolean).join(' ')} ${en9 ? '× ' + (x.qty || 1) : toBn(x.qty || 1) + 'টি'}`;
         const list = items.map(line).join(en9 ? '. ' : '। ');
@@ -2418,21 +2420,36 @@ let oldChange = false; // asks to add to / change the finished order -> staff
       return quick('ডেলিভারি চার্জ: ঢাকার ভেতরে ' + toBn(Number(st?.delivery_dhaka ?? 60)) + ' টাকা, ঢাকার বাইরে ' + toBn(Number(st?.delivery_outside ?? 120)) + ' টাকা।', false, 'deliv_rates');
     }
     if (/(shop|dokan|showroom|outlet|দোকান|শোরুম|শপ)/i.test(cur) && /(kothay|kothai|koi|where|location|address|thikana|কোথায়|কোথায়|ঠিকানা)/i.test(cur)) return quick(EN ? 'Our team will send you our shop address.' : 'আমাদের শপের ঠিকানাটি টিম আপনাকে জানিয়ে দেবে।', true, 'shop_where');
-    // two products, each with its own colour and size, in one message (also in earlier turns, so it is not asked again)
-    const two = new RegExp('^\\s*(' + names + ')\\s+([^,\\n]*?)\\s*(?:,|\\bar\\b|\\band\\b|\\n)\\s*(' + names + ')\\s+(.+?)\\s*$', 'i');
+    // v10.55: two or more products, each with its own colour and size, in one message (also in earlier turns, so it is not asked again)
+    const sepP = new RegExp('\\s*(?:,|\\bar\\b|\\band\\b|\\n)\\s*(?=(?:' + names + ')\\s)', 'i');
+    const onePart = new RegExp('^(' + names + ')\\s+([^,\\n]*?)$', 'i');
     const hasCS = (x: string) => /(?<![a-z])(xs|s|m|l|xl|xxl)(?![a-z])/i.test(x) && /black|white|navy|blue|red|green|gr[ae]y|কালো|সাদা/i.test(x);
-    let split = false;
+    // v10.56: also this product's own colours and sizes from stock data (number sizes like 32, any colour name)
+const ownCS = (y: RegExpExecArray) => {
+  const p: any = prods.find((q: any) => String(q.name).toLowerCase() === y[1].toLowerCase());
+  const rows: any[] = (va.data ?? []).filter((v: any) => v.product_id === p?.product_id);
+  const ck = pickKey(rows, /colou?r/i, ['color', 'colour']), zk = pickKey(rows, /size/i, ['size']);
+  const cs = uniq(rows.map((v: any) => String(v[ck] ?? '').trim())).filter(Boolean), zs = uniq(rows.map((v: any) => String(v[zk] ?? '').trim())).filter(Boolean);
+  return coloursNamed(y[2], cs).length === 1 && sizesNamed(y[2], zs, new Set<number>(), cs).length === 1;
+};
+let split = false;
     for (let i = msgs.length - 1; i >= 0; i--) {
       if (msgs[i].role !== 'user') continue;
-      const y = two.exec(String(msgs[i].content).trim());
-      if (!y || y[1].toLowerCase() === y[3].toLowerCase() || !hasCS(y[2]) || !hasCS(y[4])) continue;
-      const c1 = y[2].replace(/\b(nibo|nebo|den|din|lagbe)\b/gi, '').trim(), c2 = y[4].replace(/\b(nibo|nebo|den|din|lagbe)\b/gi, '').trim();
-      const q = /(\d+)\s*(ta|ti|pcs|টা|টি)/i.exec(c1);
-      const c1x = c1.replace(/\d+\s*(ta|ti|pcs|টা|টি)/i, '').trim();
-      msgs.splice(i, 1, ...([{ ...msgs[i], content: y[1] + ' ' + c1 + ' nibo' }, { ...msgs[i], role: 'assistant', content: 'জি, আপনার অর্ডার: ' + y[1] + ' — ' + c1x + ' ' + (q ? q[1] : '1') + 'টি।' }, { ...msgs[i], content: y[3] + ' ' + c2 + ' o nibo' }] as any[]));
-      if (msgs.length - 3 === i) split = true;
+      const ys = String(msgs[i].content).trim().split(sepP).map((x) => onePart.exec(x.trim()));
+      if (ys.length < 2 || ys.length > 10 || !ys.every((y) => y && (hasCS(y[2]) || ownCS(y))) || new Set(ys.map((y) => y![1].toLowerCase())).size !== ys.length) continue;
+      const turns: any[] = [], sum: string[] = [];
+      ys.forEach((y, k) => {
+        const c = y![2].replace(/\b(nibo|nebo|den|din|lagbe)\b/gi, '').trim();
+        const q = /(\d+)\s*(ta|ti|pcs|টা|টি)/i.exec(c);
+        if (k) turns.push({ ...msgs[i], role: 'assistant', content: 'জি, আপনার অর্ডার: ' + sum.join(' ') });
+        turns.push({ ...msgs[i], content: y![1] + ' ' + c + (k ? ' o nibo' : ' nibo') });
+        sum.push(y![1] + ' — ' + c.replace(/\d+\s*(ta|ti|pcs|টা|টি)/i, '').trim() + ' ' + (q ? q[1] : '1') + 'টি।');
+      });
+      const atEnd = i === msgs.length - 1;
+      msgs.splice(i, 1, ...turns);
+      if (atEnd) split = true;
     }
-    if (split) {
+        if (split) {
       // handled above
     } else if (!sent && lastSum && cur) {
       // "2 ta den" / "Black M 2 ta den" with one item in the order: that item becomes 2 pieces
