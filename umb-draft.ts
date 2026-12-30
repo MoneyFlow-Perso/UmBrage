@@ -2414,7 +2414,7 @@ let oldChange = false; // asks to add to / change the finished order -> staff
     const EN = CHAT_LANG === 'en';
     const quick = (text: string, human: boolean, tag: string) => J({ text, language: EN ? 'en' : 'bn', intent: 'general', result: human ? 'HANDOVER' : 'OK', needs_human: human, reason: human ? 'unknown_detail' : null, model: 'rules', left: t.data, script_ok: true, fixes: [tag] });
     if (/^((what('s| is)\s+(the\s+|your\s+)?|how much is\s+(the\s+)?)?(delivery|ডেলিভারি)\s*(charge|fee|cost|চার্জ)(\s+(koto|কত))?|how much (is|for)\s+(the\s+)?delivery)\s*[?？]*$/i.test(cur) && lastSum) {
-      if (/ডেলিভারি ফ্রি/.test(lastSum)) return quick(EN ? 'Delivery is free for this order.' : 'আপনার এই অর্ডারে ডেলিভারি ফ্রি।', false, 'deliv_free');
+      if (/ডেলিভারি (চার্জ )?ফ্রি/.test(lastSum)) return quick(EN ? 'Delivery is free for this order.' : 'আপনার এই অর্ডারে ডেলিভারি ফ্রি।', false, 'deliv_free');
       const st: any = (await sb.from('umb_settings').select('delivery_dhaka,delivery_outside').eq('business_id', biz).maybeSingle()).data;
       if (EN) return quick('Delivery charge: ' + Number(st?.delivery_dhaka ?? 60) + ' taka inside Dhaka, ' + Number(st?.delivery_outside ?? 120) + ' taka outside Dhaka.', false, 'deliv_rates');
       return quick('ডেলিভারি চার্জ: ঢাকার ভেতরে ' + toBn(Number(st?.delivery_dhaka ?? 60)) + ' টাকা, ঢাকার বাইরে ' + toBn(Number(st?.delivery_outside ?? 120)) + ' টাকা।', false, 'deliv_rates');
@@ -2457,6 +2457,7 @@ let oldChange = false; // asks to add to / change the finished order -> staff
     if (got) { at = i; items = got; break; }
   }
   if (items && items.some(isOut)) {
+    let removed: string[] = [];
     let list: any[] = items, done = -1, ask: string[] = [], last = { c: '', z: '' };
     for (let i = at + 1; i < msgs.length && done < 0; i++) {
       if (msgs[i].role !== 'user') continue;
@@ -2465,6 +2466,7 @@ let oldChange = false; // asks to add to / change the finished order -> staff
       const pool = named.length ? open.filter((x) => named.includes(x.p.product_id)) : open;
       ask = [];
       if (/(?<![a-z])(bad|baad|remove|lagbe\s*na|nibo\s*na|nebo\s*na)(?![a-z])|বাদ|লাগবে না|নিবো না|নেবো না/i.test(t) && pool.length && list.length > pool.length) {
+        removed = removed.concat(pool.map((x) => `${x.p.name} ${x.c} ${x.z}`));
         list = list.filter((x) => !pool.includes(x));
       } else {
         const said = pool.map((x) => ({ x, r: read(x.p, t) }));
@@ -2479,6 +2481,7 @@ let oldChange = false; // asks to add to / change the finished order -> staff
     }
     if (done >= 0) {
       // everything is settled: the chat is read as if this had been the order from the start
+      if (done === msgs.length - 1) (rq as any).removed = removed; // v10.58: the reply says what was taken out
       const text = list.map((x) => `${x.p.name} ${x.c} ${x.z} ${x.q} ta`).join(' ar ') + ' nibo';
       msgs.splice(at, done - at + 1, { ...msgs[done], content: text });
     } else if (msgs[msgs.length - 1].role === 'user') {
@@ -4010,7 +4013,7 @@ const gross = cm ? cm.gross : price * total;
                         const offerTxtNow = ofr ? offerText(ofr, !cBn) : '';
                         const offerSaid = msgs.concat(DROPPED).some((x) => x.role === 'assistant' && ((wl && String(x.content).includes(wl)) || (offerTxtNow && String(x.content).includes(offerTxtNow))));
                         const showWl = won && (!offerSaid || ASKED_OFFER.test(fresh));
-                        const tl = !price ? '' : area && !freeNow ? L('সব মিলিয়ে ' + toBn(net + dc) + ' টাকা (ডেলিভারি চার্জ ' + toBn(dc) + ' টাকা সহ)।', 'Total to pay: ' + (net + dc) + ' taka (including ' + dc + ' taka delivery).') : won ? L('সব মিলিয়ে ' + toBn(net) + ' টাকা' + (freeNow ? ' (ডেলিভারি ফ্রি)' : ' (ডেলিভারি চার্জ আলাদা)') + '।', 'Total to pay: ' + net + ' taka' + (freeNow ? ' (free delivery)' : ' plus delivery') + '.') : '';
+                        const tl = !price ? '' : area && !freeNow ? L('সব মিলিয়ে ' + toBn(net + dc) + ' টাকা (ডেলিভারি চার্জ ' + toBn(dc) + ' টাকা সহ)।', 'Total to pay: ' + (net + dc) + ' taka (including ' + dc + ' taka delivery).') : won ? L('সব মিলিয়ে ' + toBn(net) + ' টাকা' + (freeNow ? (showWl ? '' : ' (ডেলিভারি ফ্রি)') : ' (ডেলিভারি চার্জ আলাদা)') + '।', 'Total to pay: ' + net + ' taka' + (freeNow ? (showWl ? '' : ' (free delivery)') : ' plus delivery') + '.') : '';
                         // v8.0: payment line from Payment accounts (COD / advance / accounts), no AI
                         let pl = '';
                         try {
@@ -4047,7 +4050,8 @@ const segAll = multi ? cartOrd.map((c) => c.name + ' — ' + (c.mine ? recap : r
 const recapAll = multi ? segAll.join(cBn ? '। ' : '. ') : `${pn} — ${recap}`;
 const priceBreak = multi ? L('পণ্যের দাম: ', 'Product total: ') + cartIt.map((x) => x.p.name + ' ' + (cBn ? toBn((Number(x.p.price) || 0) * x.pieces) : (Number(x.p.price) || 0) * x.pieces)).join(' + ') + (cartIt.length > 1 ? ' = ' + (cBn ? toBn(gross) : gross) : '') + L(' টাকা।', ' taka.') : '';
 const swapNm = uniq(cartDrops.filter((d) => d.k > msgs.map((x) => x.role).lastIndexOf('assistant')).flatMap((d) => d.names));
-const addLead = swapNm.length && !cartMine ? L('জি, ' + swapNm.join(' ও ') + '-এর বদলে ' + pn + ' ' + os.lines.map((l: any) => [l.c, l.z].filter(Boolean).join(' ') + (l.q > 1 ? ' ' + toBn(l.q) + 'টি' : '')).join(' ও ') + ' করে দিলাম। ', 'Sure, I have replaced ' + swapNm.join(' and ') + ' with ' + pn + ' ' + os.lines.map((l: any) => [l.c, l.z].filter(Boolean).join(' ') + (l.q > 1 ? ' × ' + l.q : '')).join(' and ') + '. ') : cartNew ? L('জি, ' + pn + ' ' + os.lines.map((l: any) => [l.c, l.z].filter(Boolean).join(' ') + (l.q > 1 ? ' ' + toBn(l.q) + 'টি' : '')).join(' ও ') + ' যোগ করে দিলাম। ', 'Sure, I have added ' + pn + ' ' + os.lines.map((l: any) => [l.c, l.z].filter(Boolean).join(' ') + (l.q > 1 ? ' × ' + l.q : '')).join(' and ') + '. ') : '';
+const gone: string[] = (rq as any).removed ?? [];
+const addLead = gone.length ? L('জি, ' + gone.join(' ও ') + ' বাদ দিলাম। ', 'Sure, I have removed ' + gone.join(' and ') + '. ') : swapNm.length && !cartMine ? L('জি, ' + swapNm.join(' ও ') + '-এর বদলে ' + pn + ' ' + os.lines.map((l: any) => [l.c, l.z].filter(Boolean).join(' ') + (l.q > 1 ? ' ' + toBn(l.q) + 'টি' : '')).join(' ও ') + ' করে দিলাম। ', 'Sure, I have replaced ' + swapNm.join(' and ') + ' with ' + pn + ' ' + os.lines.map((l: any) => [l.c, l.z].filter(Boolean).join(' ') + (l.q > 1 ? ' × ' + l.q : '')).join(' and ') + '. ') : cartNew ? L('জি, ' + pn + ' ' + os.lines.map((l: any) => [l.c, l.z].filter(Boolean).join(' ') + (l.q > 1 ? ' ' + toBn(l.q) + 'টি' : '')).join(' ও ') + ' যোগ করে দিলাম। ', 'Sure, I have added ' + pn + ' ' + os.lines.map((l: any) => [l.c, l.z].filter(Boolean).join(' ') + (l.q > 1 ? ' × ' + l.q : '')).join(' and ') + '. ') : '';
                         const what = detList(miss4, cBn);
                         const parts4 = [
                         cBn ? `${addLead || 'জি, '}আপনার অর্ডার: ${recapAll}।` : `${addLead || 'Sure, '}your order: ${recapAll}.`,

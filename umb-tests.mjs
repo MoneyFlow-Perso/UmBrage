@@ -54,6 +54,9 @@ const all3 = [/Jacket — Black M/, /Hoodie — Navy L/, /T-Shirt — Black L/];
 const O3 = 'Jacket Black M 1 ta ar Hoodie Navy L 1 ta ar T-Shirt Black L 2 ta nibo', X = ['T-Shirt Black L'], X2 = ['T-Shirt Black L', 'Hoodie Navy L'];
 const fixed = [/Jacket — Black M/, /Hoodie — Navy L/, /T-Shirt — Navy L ২টি/];
 const CASES = [
+  ['one sold out: "bad den" says removed, not added', [O3, 'Tahole black L bad den'], [/T-Shirt Black L বাদ দিলাম/, /Jacket — Black M/, /Hoodie — Navy L/], [/যোগ করে/, /T-Shirt —/], { out: X }],
+  ['free delivery is said once', [O3, 'Tahole black L bad den'], [/ডেলিভারি চার্জ ফ্রি/], [/\(ডেলিভারি ফ্রি\)/], { out: X, offer: true }],
+  ['free delivery: the question after it still says free', [O3, 'Tahole black L bad den', 'delivery charge koto'], [/ফ্রি/], [], { out: X, offer: true }],
   ['one sold out: the others stay, only it is named', [O3], [/Jacket Black M ১টি/, /Hoodie Navy L ১টি/, /T-Shirt Black L স্টকে নেই/], [], { out: X }],
   ['one sold out: next colour replaces it, quantity kept', [O3, 'Navy l den'], fixed, [], { out: X }],
   ['one sold out: unnamed first product', [J, 'Black M 1 ta ar Hoodie Navy L 1 ta ar T-Shirt Black L 2 ta nibo', 'Navy L den'], fixed, [], { out: X }],
