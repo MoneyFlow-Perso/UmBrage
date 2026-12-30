@@ -2135,11 +2135,11 @@ el.innerHTML=head(DT_NAME)+'<div class="rs-sub">RETURN RATE</div><div class="xbi
 async function paintCash(sp){var el=$('#xc');
 var R=await Promise.all([
 sb.from('umb_orders').select('total').eq('business_id',BIZ).eq('status','confirmed').eq('payment_status','paid').gte('paid_at',sp.t.toISOString()).lt('paid_at',sp.tn.toISOString()),
-sb.from('umb_orders').select('total').eq('business_id',BIZ).eq('status','confirmed').or('payment_status.is.null,payment_status.neq.paid'),
+sb.from('umb_orders').select('total,advance_paid').eq('business_id',BIZ).eq('status','confirmed').or('payment_status.is.null,payment_status.neq.paid'),
 sb.from('umb_expenses').select('amount').eq('business_id',BIZ).eq('spent_on',ymd(sp.t))]);
 var bad=R.filter(function(x){return x.error})[0];
 if(bad){el.innerHTML=head('DAILY CASH')+'<div class="ovn">Run the cash SQL first ('+E(bad.error.message)+')</div>';return}
-var paid=sum(R[0].data,'total'),due=sum(R[1].data,'total'),spent=sum(R[2].data,'amount'),net=paid-spent;
+var paid=sum(R[0].data,'total'),due=sum(R[1].data,'total')-sum(R[1].data,'advance_paid'),spent=sum(R[2].data,'amount'),net=paid-spent;
 el.innerHTML=head('DAILY CASH \u00B7 TODAY')+'<div class="rs-sub">NET TODAY</div><div class="xbig'+(net<0?' n':'')+'">'+(net<0?'-':'')+T(Math.abs(net))+'</div>'
 +row('Paid today','+'+T(paid))+row('Expenses today','-'+T(spent))
 +row('Still to collect ('+R[1].data.length+' order'+(R[1].data.length===1?'':'s')+')',T(due))
@@ -2245,7 +2245,7 @@ p.replaceChildren.apply(p,list.map(function(o){return dCard(o,by[o.id]||[])}))}
 $('#dvf').addEventListener('click',function(e){var b=e.target.closest('button');if(!b)return;FL=b.dataset.f;renderDeliv()});
 function dCard(o,its){
 var s=o.delivery_status||'pending',late=isLate(o),
-cod=o.payment_method==='cod'&&o.payment_status!=='paid',info=[],acts=[];
+cod=o.payment_method==='cod'&&o.payment_status!=='paid',adv=Number(o.advance_paid)||0,left=Math.max(0,(Number(o.total)||0)-adv),info=[],acts=[];
 if(o.courier)info.push(o.courier+(o.tracking_no?' \u00B7 '+o.tracking_no:''));
 if(o.shipped_at)info.push('Shipped '+fd(o.shipped_at));
 if(o.delivered_at)info.push('Delivered '+fd(o.delivered_at));
@@ -2257,11 +2257,11 @@ if(s==='shipped'||s==='delivered')acts.push(btn('Returned',false,function(){retD
 if(s==='failed')acts.push(btn('Ship again',true,function(){shipDlg(o)}));
 if(s!=='pending'&&!(s==='returned'&&o.return_restocked))acts.push(btn('Reset',false,function(){setSt(o,{delivery_status:'pending',courier:null,tracking_no:null,courier_cost:null,shipped_at:null,delivered_at:null,returned_at:null,return_reason:null,return_restocked:null})}));
 if(late){if(waNo(o.phone))acts.push(btn(o.delay_told_at?'Message again':'Message customer',!o.delay_told_at,function(){dlyDlg(o)}));acts.push(o.delay_told_at?btn('Undo told',false,function(){setSt(o,{delay_told_at:null})}):btn('Told customer',false,function(){setSt(o,{delay_told_at:new Date().toISOString()})}))}
-return h('div',{class:'card','data-oid':o.id,'data-st':s,'data-cod':o.payment_status==='paid'?'':o.total,'data-cs':o.courier_status||'','data-cour':o.courier||'','data-cid':o.consignment_id?'1':'','data-cc':o.courier_cost==null?'':o.courier_cost,'data-sh':o.shipped_at||'','data-dist':o.district||''},
+return h('div',{class:'card','data-oid':o.id,'data-st':s,'data-cod':o.payment_status==='paid'?'':left,'data-cs':o.courier_status||'','data-cour':o.courier||'','data-cid':o.consignment_id?'1':'','data-cc':o.courier_cost==null?'':o.courier_cost,'data-sh':o.shipped_at||'','data-dist':o.district||''},
 h('p',{},h('b',{},o.order_no+' \u00B7 '+o.customer_name),' ',tg(DL[s]||s,s==='delivered'?'ok':(s==='pending'?'':'wn')),late?h('small',{style:'color:#fbbf24'},'  waiting over '+DAYS+' days'):null,h('br'),h('small',{},new Date(o.created_at).toLocaleString())),
 its.map(function(i){return h('div',{},i.qty+' \u00D7 '+i.product_name+(i.size?' '+i.size:'')+(i.color?' / '+i.color:''))}),
 h('p',{},h('small',{},(o.phone||'')+' | '+(o.address||'')+', '+(o.district||'')),h('br'),
-h('small',{},(o.payment_method||'').toUpperCase()+(cod?' \u00B7 collect ':' \u00B7 total ')+'\u09f3'+o.total)),
+h('small',{},(o.payment_method||'').toUpperCase()+(cod?' \u00B7 collect ':' \u00B7 total ')+'\u09f3'+(cod?left:o.total)+(cod&&adv>0?' (advance \u09f3'+adv+' received)':''))),
 info.length?h('p',{},h('small',{},info.join(' | '))):null,
 acts.length?h('p',{class:'ac'},acts):null)}
 async function setSt(o,patch){
@@ -2287,7 +2287,7 @@ if(q!=null&&(!isFinite(q)||q<0)){err(new Error('Courier cost must be a number, 0
 return setSt(o,{delivery_status:'shipped',courier:c.value.trim()||null,tracking_no:t.value.trim()||null,courier_cost:q,shipped_at:new Date().toISOString(),delivered_at:null,returned_at:null,return_reason:null})})}
 function doneDlg(o,cod){
 var k=h('input',{type:'checkbox',checked:''});
-dlgOf('Delivered \u00B7 '+o.order_no,[cod?h('label',{style:'display:flex;gap:8px;align-items:center'},k,'Cash collected, mark as paid (\u09f3'+o.total+')'):h('small',{},'Mark this order as delivered.')],'Delivered',function(){
+dlgOf('Delivered \u00B7 '+o.order_no,[cod?h('label',{style:'display:flex;gap:8px;align-items:center'},k,'Cash collected, mark as paid (\u09f3'+Math.max(0,(Number(o.total)||0)-(Number(o.advance_paid)||0))+')'):h('small',{},'Mark this order as delivered.')],'Delivered',function(){
 var patch={delivery_status:'delivered',delivered_at:new Date().toISOString()};
 if(cod&&k.checked)patch.payment_status='paid';
 return setSt(o,patch)})}
