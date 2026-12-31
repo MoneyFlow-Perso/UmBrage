@@ -540,7 +540,7 @@ const UN_NO = unSet(['thak', 'thakuk', 'thak na', 'lagbe na', 'lagena', 'lagbena
   'not interested', 'no thanks', 'no thank you', 'will not buy', 'wont buy', 'dont want', 'do not want', 'dont need', 'no need', 'noemoji',
   'নেবো না', 'নিবো না', 'নেব না', 'নিব না', 'লাগবে না', 'লাগেনা', 'লাগে না', 'কিনবো না', 'কিনব না', 'দরকার নেই', 'দরকার নাই', 'চাই না', 'চাইনা', 'থাক', 'থাকুক']);
 const UN_NO1 = unSet(['na', 'no', 'nope', 'nah', 'nai', 'nei', 'না', 'নাই', 'নেই', 'নো']); // a bare "no" counts only when nothing else is said
-const UN_LATER = unSet(['pore', 'pore janabo', 'pore jante', 'pore nibo', 'pore nebo', 'pore dekhi', 'pore bolbo', 'pore kotha hobe', 'ektu pore', 'not now', 'later', 'maybe later', 'vabi', 'bhabi', 'bhebe dekhi', 'vebe dekhi', 'kal janabo', 'another time',
+const UN_LATER = unSet(['pore', 'pore janabo', 'pore jante', 'pore nibo', 'pore nebo', 'kalke nibo', 'kal nibo', 'porshu nibo', 'porsu nibo', 'agami kal nibo', 'kalke janabo', 'কাল নিবো', 'কালকে নিবো', 'পরশু নিবো', 'pore dekhi', 'pore bolbo', 'pore kotha hobe', 'ektu pore', 'not now', 'later', 'maybe later', 'vabi', 'bhabi', 'bhebe dekhi', 'vebe dekhi', 'kal janabo', 'another time',
   'ভেবে দেখি', 'পরে', 'পরে জানাবো', 'পরে নিবো', 'এখন না', 'কাল জানাবো']);
 const UN_CANCEL = unSet(['cancel', 'cancle', 'cencel', 'batil', 'bad den', 'bad dao', 'cancel korbo', 'cancel koren', 'cancel kore den', 'cancel kore din', 'order cancel', 'বাতিল', 'ক্যান্সেল', 'ক্যানসেল', 'ক্যান্সেল করুন', 'অর্ডার বাতিল', 'অর্ডার ক্যান্সেল']);
 const UN_CHANGE = unSet(['change', 'bodlay', 'bodle', 'bodol', 'badle', 'onno', 'onyo', 'arek', 'arekta', 'oita na', 'ota na', 'eta na', 'ei ta na', 'change korbo', 'চেঞ্জ', 'বদলে', 'বদল', 'অন্য', 'আরেকটা', 'এটা না']);
@@ -2038,6 +2038,19 @@ const QTY_ASK = new RegExp('\\b(give me|send me|send|want|need|take|order)\\s+([
       c = c.replace(/\bdo\s+(?:you|u)(?:\s+(?:guys|all))?\s+(?:have|sell)\b([^?!.\n]*)[!.]*/gi, 'do you have$1?');
       const bare = /^\s*(?:(?:bhai|bhaiya|vai|vaiya|apu|sir|hello|hi)[\s,]+)([^\s?!]+)[\s!.?]*$/i.exec(c);
       if (bare && namedProds(bare[1], prods).length) c = bare[1] + ' ase?';
+      // v11.4 (31 Dec): "2 ta Black M 2 ta Navy L" (number first) is turned into colour-size-number for each item, so no piece is lost
+      {
+        const NUM = '([1-9]|[১-৯]|ekta|akta|duita|duto|tinta|charta|pachta|একটা|দুইটা|দুটো|তিনটা|চারটা|পাঁচটা)\\s*(?:ta|ti|pcs|টা|টি|পিস)?';
+        const ITEM = NUM + '\\s+(black|white|navy|blue|red|green|gr[ae]y|কালো|সাদা|নেভি|নীল|লাল|সবুজ)\\s+(?:size\\s+|সাইজ\\s+)?(xxl|xl|s|m|l|[2-4][0-9]|এক্সএল|এস|এম|এল)(?![a-z\\u0980-\\u09FF0-9])';
+        const found = [...c.matchAll(new RegExp('(?<![a-z0-9\\u0980-\\u09FF])' + ITEM, 'gi'))];
+        const rest = c.replace(new RegExp(ITEM, 'gi'), ' ').replace(/(?<![a-z])(ar|o|and|r|nibo|nebo|den|din|dao|lagbe|chai)(?![a-z])|আর|এবং|নিবো|নিব|দিন|দেন|লাগবে|[,;+.!।\s]/gi, '');
+        if (found.length >= 2 && !rest) {
+          const W: Record<string, string> = { ekta: '1', akta: '1', duita: '2', duto: '2', tinta: '3', charta: '4', pachta: '5', 'একটা': '1', 'দুইটা': '2', 'দুটো': '2', 'তিনটা': '3', 'চারটা': '4', 'পাঁচটা': '5' };
+          c = found.map((m) => `${m[2]} ${m[3]} ${W[m[1].toLowerCase()] ?? m[1]} ta`).join(', ') + ' nibo';
+        }
+      }
+      // "ok den" / "accha den" after we asked for the details is a yes
+      if (asked && /নাম, ফোন|name, phone/i.test(String(asked.content)) && /^\s*(ok|okay|accha|acha|thik\s*ache|আচ্ছা|ঠিক\s*আছে)\s+(den|din|dao|দিন|দেন)\s*[.!।]*\s*$/i.test(c)) c = 'ji koren';
       x.content = c;
     });
 for (const x of msgs) if (x.role === 'user') x.content = String(x.content).replace(QTY_ASK, (_m: string, a: string, n: string) => a + ' ' + (['one', 'two', 'three', 'four', 'five'].indexOf(n.toLowerCase()) + 1 || n) + ' pcs ');
