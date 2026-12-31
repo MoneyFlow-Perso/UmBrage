@@ -1172,7 +1172,7 @@ function deliveryLine(raw: string, bn: boolean): string {
 // v10.8: a delivery TIME question (how long / how many days / when / which day) in Banglish, Bangla and English. The SAME block sits in umb-auto (change both together). The Settings Delivery text answers it only if it says a time.
 const DEL_NOT = /warr?anty|guar?antee|ওয়ারেন্টি|গ্যারান্টি|exchange|return|refund|ফেরত|রিটার্ন|এক্সচেঞ্জ|বদল|restock|stock|স্টক|offer|অফার|\bsale\b|সেল|discount|ডিসকাউন্ট|ছাড়|\bdam\b|daam|price|দাম|মূল্য|\bsize\b|সাইজ|wash|ধোয়া|fade|\bopen\b|close|khola|bondho|খোলা|বন্ধ|office|\bshop\b|\bhours\b|salary|বেতন/i;
 const DEL_CTX = /del[ie]v\w*|dil[ie]v\w*|courier|shipping|dispatch|ডেলিভারি|ডেলিভারী|ডেলিভেরি|কুরিয়ার|order|oder|অর্ডার|\b(pabo|pamu|pete|pathab\w*|pathai\w*|pouch\w*|pocha\w*|asbe|ashbe|hate)\b|পাব|পেতে|পাঠাব|আসবে|পৌঁছ|পৌছ|হাতে/i;
-const DEL_T_DIRECT_EN = /\b(koto+|kto|kotto|koy|koyta|koita|ki)\s*(din|dinn|diner|dine+|diney|dinei|day|days)\b|\b(koto+|kto|kotto|koy)\s*(somoy|samay|shomoy|time|ghonta|ghonte|ghontay|khon|khkon)\b|\bkotok+h?on\b|\bkodin\b|\bkoydin\b|\bkotodin\w*|\bdin\s*(lagbe|lage|lagse|lagche|lagbo|por)\b|\b(somoy|samay|shomoy|time)\s*(lagbe|lage|lagse|lagche)\b|\bghonta\s*(lagbe|lage)\b|delivery\s*(time|somoy|samay|period|duration|date|din)\b|(shipping|dispatch|courier|delivery)\s*(time|period|duration|schedule)\b|how\s+(long|many\s+days?|soon|fast|quickly)|how\s+much\s+time|what\s+(day|date)|\beta\b|estimated\s+delivery|delivery\s+within|within\s+how|take\s+(how\s+)?(long|days?)|\bdays?\s+(will\s+)?it\s+take/;
+const DEL_T_DIRECT_EN = /\b(koto+|kto|kotto|koy|koyta|koita|ki)\s*(din|dinn|diner|dine+|diney|dinei|day|days)\b|\b(koto+|kto|kotto|koy)\s*(somoy|samay|shomoy|time|ghonta|ghonte|ghontay|khon|khkon)\b|\bkotok+h?on\b|\bkodin\b|\bkoydin\b|\bkotodin\w*|\bdin\s*(lagbe|lage|lagse|lagche|lagbo|por)\b|\b(somoy|samay|shomoy|time)\s*(lagbe|lage|lagse|lagche)\b|\bghonta\s*(lagbe|lage)\b|delivery\s*(time|somoy|samay|period|duration|date|din)\b|(shipping|dispatch|courier|delivery)\s*(time|period|duration|schedule)\b|how\s+(long|many\s+days?|soon|fast|quickly)|how\s+much\s+time|what\s+(day|date)|\b(?:what(?:'?s|\s+is)?\s+(?:the\s+)?|the\s+|your\s+)eta\b|\beta\b(?=\s+(?:of|for)\b)|estimated\s+delivery|delivery\s+within|within\s+how|take\s+(how\s+)?(long|days?)|\bdays?\s+(will\s+)?it\s+take/;
 const DEL_T_DIRECT_BN = /কত\s*দিন|কতো\s*দিন|কয়\s*দিন|কদিন|ক\s*দিন|কত\s*সময়|কতটা\s*সময়|কতক্ষণ|কত\s*ঘ[ণন]্?টা|সময়\s*লাগ|দিন\s*লাগ|ঘ[ণন]্?টা\s*লাগ|ডেলিভারি\s*(টাইম|সময়|পিরিয়ড|ডেট|তারিখ)|কবে\s*নাগাদ|কোন\s*দিন|কত\s*তারিখ/;
 const DEL_T_WHEN_EN = /\b(kobe+|kobey|kobbe|kokhon|kokhono|kokhn|kkhn|kon\s*din|kon\s*tarikh|when|which\s*day|what\s*day)\b/;
 const DEL_T_WHEN_BN = /কবে|কখন/;
@@ -1950,6 +1950,14 @@ const handleReq = async (req: Request, rq: { shadow: string }) => {
             const newest = rows.length ? Date.parse(rows[0].created_at) : Date.now();
             const CTX_HOURS = 3;
             // v3.4: a customer photo that Auto matched to a product (see Auto Log) is given to the AI as text, so the draft does not say it cannot see it.
+            // v3.36 swipe reply: the words Auto read from the swiped message go in front of that message (this one: sent with the call; earlier ones: from the Auto Log).
+            const swipeOf = new Map<string, string>();
+            const inIds = rows.filter((x: any) => x.direction === 'in').map((x: any) => x.id);
+            if (inIds.length) {
+                const sw = await sb.from('umb_auto_log').select('message_id,reason').in('message_id', inIds);
+                for (const r of sw.data ?? []) { const mm = /swipe on \[([^\]]+)\]/.exec(String(r.reason ?? '')); if (mm) swipeOf.set(String(r.message_id), mm[1]); }
+            }
+            if (b.swipe && b.swipe.message_id && b.swipe.words) swipeOf.set(String(b.swipe.message_id), String(b.swipe.words).slice(0, 80));
                         const imgIds = rows.filter((x: any) => x.direction === 'in' && /^\[image\]/i.test(String(x.body ?? '').trim())).map((x: any) => x.id);
                                     const photoOf = new Map<string, string>();
                                                 if (imgIds.length) {
@@ -1961,7 +1969,11 @@ const handleReq = async (req: Request, rq: { shadow: string }) => {
                                                                                                                                                             }
                                                                                                                                                                         }
                                                                                                                                                                                     const asText = (x: any) => {
-                                                                                                                                                                                                    const nm = photoOf.get(String(x.id));
+                                                                                                                                                                                                    // v3.37: size letters written in Bangla next to the word সাইজ are read as letters
+                if (x.direction === 'in') x = { ...x, body: String(x.body ?? '').replace(/(^|\s)(এক্স\s*এল|এল|এম|এস)(?=\s*সাইজ)|(সাইজ\s*)(এক্স\s*এল|এল|এম|এস)(?=\s|[?？।.,]|$)/g, (_m, p1, a1, p2, a2) => (p1 ?? '') + (p2 ?? '') + (({ 'এল': 'L', 'এম': 'M', 'এস': 'S' } as any)[a1 ?? a2] ?? 'XL')) };
+                const sw = x.direction === 'in' ? swipeOf.get(String(x.id)) : undefined;
+                if (sw) return sw + ' ' + String(x.body ?? '').replace(/^\[image\]\s*/i, '');
+                const nm = photoOf.get(String(x.id));
                                                                                                                                                                                                                     if (!nm) return x.body;
                                                                                                                                                                                                                                     const cap = String(x.body ?? '').replace(/^\[image\]\s*/i, '').trim();
                                                                                                                                                                                                                                                     return (cap ? cap + ' ' : '') + '(customer sent a photo that matches our product ' + nm + ')';

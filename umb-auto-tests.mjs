@@ -54,7 +54,7 @@ const rpc = async (name, args) => {
 globalThis.__cc = () => ({ from, rpc, storage: { from: () => ({ createSignedUrl: async () => ({ data: { signedUrl: 'http://p' } }), download: async () => ({ data: null }) }) } });
 
 let autoServe, draftServe;
-const env = { SUPABASE_URL: 'http://sb', SUPABASE_SERVICE_ROLE_KEY: 'x', SUPABASE_ANON_KEY: 'x', WA_ACCESS_TOKEN: 'x', GEMINI_API_KEY: 'x' };
+const env = { SUPABASE_URL: 'http://sb', SUPABASE_SERVICE_ROLE_KEY: 'x', SUPABASE_ANON_KEY: 'x', WA_ACCESS_TOKEN: 'x', GEMINI_API_KEY: 'x', UMB_PHOTO_USE: '1' };
 globalThis.Deno = { env: { get: (k) => env[k] }, serve: () => {} };
 globalThis.fetch = async (url, init) => {
   if (String(url).includes('/functions/v1/umb-draft')) return draftServe(new Request(url, init));
@@ -65,7 +65,7 @@ const log = console.log; console.log = () => {}; console.warn = () => {}; consol
 const load = async (file, set) => {
   const src = fs.readFileSync(file, 'utf8')
     .replace(/^import .*createClient.*$/m, 'const createClient = globalThis.__cc;')
-    .replace(/^import jpeg .*$/m, 'const jpeg: any = {};');
+    .replace(/^import jpeg .*$/m, 'const jpeg: any = {};').replace('setTimeout(r, 5000)', 'setTimeout(r, 0)'); // no waiting in tests
   const tmp = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'umb-')), 'f.mts');
   fs.writeFileSync(tmp, src);
   globalThis.Deno.serve = set;
@@ -85,18 +85,23 @@ function shop(o) {
     umb_conversations: [{ id: 'c', business_id: 'b', channel: 'whatsapp', customer_id: 'k', identity_id: 'i', last_inbound_at: new Date(Date.now() - (o.age || 0) * 3600e3).toISOString() }],
     umb_identities: [{ id: 'i', external_id: o.sim ? 'sim-1' : '8801700000000', opted_out_at: o.out ? new Date().toISOString() : null }],
     umb_customers: [{ id: 'k', name: 'Test' }], umb_channel_accounts: [{ business_id: 'b', channel: 'whatsapp', active: true, account_id: 'a' }],
-    umb_messages: [], umb_auto_log: [], umb_order_cards: [],
+    umb_messages: [], umb_auto_log: [], umb_order_cards: [], umb_source_map: [{ business_id: 'b', source_id: 's1', product_id: 'p2' }],
+    umb_product_photos: o.photos ? prods.flatMap((p) => ['Black', 'Navy'].map((color) => ({ business_id: 'b', product_id: p.id, color, path: p.id + '/' + color + '.jpg', created_at: stamp() }))) : [],
   };
 }
-async function say(text) {
+async function say(text, swipe, extra) {
   const id = 'm' + ++seq;
-  db.umb_messages.push({ id, business_id: 'b', conversation_id: 'c', direction: 'in', body: text, status: 'received', created_at: stamp() });
+  db.umb_messages.push({ id, business_id: 'b', conversation_id: 'c', direction: 'in', body: text, status: 'received', external_id: 'in-' + id, created_at: stamp() });
   db.umb_conversations[0].last_inbound_at ||= stamp();
   const before = sentOut.length;
-  const res = await autoServe(new Request('http://x', { method: 'POST', headers: { Authorization: 'Bearer x' }, body: JSON.stringify({ message_id: id }) }));
+  const res = await autoServe(new Request('http://x', { method: 'POST', headers: { Authorization: 'Bearer x' }, body: JSON.stringify({ message_id: id, ...(swipe ? { reply_to_wamid: swipe() } : {}), ...extra }) }));
   return { id, result: await res.json(), reply: sentOut.slice(before).map((p) => p.text?.body ?? '[photo]').join('\n') };
 }
 
+// swipe reply: the customer swipes on one of our photos (product id, colour) or on our last text
+const onPhoto = (pid, color) => () => db.umb_messages.find((m) => m.media_path === pid + '/' + color + '.jpg').external_id;
+const onText = () => db.umb_messages.filter((m) => m.direction === 'out' && m.external_id && !m.media_path).at(-1).external_id;
+const PICS = { photos: true };
 const J = 'Jacket er dam koto', B = 'Black M 1 ta nibo', TWO = 'Black M 1 ta ar Hoodie Navy L 1 ta nibo', WHO = 'Karim 01811112222 House 5 Mirpur Dhaka';
 // [name, options, messages, check(last, everything sent) ]
 const CASES = [
@@ -121,6 +126,29 @@ const CASES = [
   ['picture request is answered and sent', {}, [J, 'chobi den'], (l) => /ছবি পাঠাবে|টিম আপনাকে .*ছবি পাঠাবে/.test(l.reply)],
   ['no saved photo: the team is asked to send one', {}, [J, 'photo den'], (l) => /ছবি পাঠাবে|টিম আপনাকে .*ছবি পাঠাবে/.test(l.reply)],
   ['photo asked in other words', {}, [J, 'can you show me'], (l) => /ছবি পাঠাবে|show|team/i.test(l.reply)],
+  ['swipe "Eita nebo" on a Navy Jacket photo', PICS, ['Jacket chobi den', ['Eita nebo', onPhoto('p1', 'Navy')]], (l) => /Jacket|সাইজ/.test(l.reply) && /Navy/.test(l.reply)],
+  ['swipe on a photo with a size gives that product and colour', PICS, ['Jacket chobi den', ['eta M 1 ta den', onPhoto('p1', 'Navy')]], (l) => /Jacket/.test(l.reply) && /Navy M/.test(l.reply) && !/Black M/.test(l.reply)],
+  ['swipe in Bangla', PICS, ['Jacket chobi den', ['এইটা M ১টা দিন', onPhoto('p1', 'Black')]], (l) => /Jacket/.test(l.reply) && /Black M/.test(l.reply)],
+  ['swipe beats the product talked about last', PICS, ['Hoodie chobi den', J, ['eta L 1 ta nibo', onPhoto('p2', 'Black')]], (l) => /Hoodie/.test(l.reply) && /Black L/.test(l.reply) && !/Jacket —/.test(l.reply)],
+  ['swipe price question', PICS, ['Hoodie chobi den', J, ['eta koto?', onPhoto('p2', 'Black')]], (l) => /১২০০|1200/.test(l.reply)],
+  ['the customer\'s own colour wins over the photo', PICS, ['Jacket chobi den', ['eta Black M 1 ta den', onPhoto('p1', 'Navy')]], (l) => /Black M/.test(l.reply) && !/Navy M/.test(l.reply)],
+  ['size in the next message keeps the swiped product and colour', PICS, ['Jacket chobi den', ['Eita nebo', onPhoto('p1', 'Navy')], 'M 1 ta'], (l) => /Jacket/.test(l.reply) && /Navy M/.test(l.reply)],
+  ['swipe on our price reply', {}, ['Hoodie er dam koto', J, ['eta Navy M 1 ta nibo', () => db.umb_messages.find((m) => m.direction === 'out' && /Hoodie/.test(m.body)).external_id]], (l) => /Hoodie/.test(l.reply) && /Navy M/.test(l.reply)],
+  ['swipe with name and phone is left as written', PICS, ['Jacket chobi den', ['Black M 1 ta nibo', onPhoto('p1', 'Black')], [WHO, onPhoto('p1', 'Black')]], () => orders.length === 1 && orders[0].p_items.length === 1 && !/Jacket|Black/.test(orders[0].p_address + orders[0].p_name)],
+  ['swipe on a message we do not know changes nothing', {}, [J, ['Black M 1 ta nibo', () => 'nope']], (l) => /Jacket/.test(l.reply)],
+  ['"eta koto?" asks the price, not the delivery time', {}, [J, 'eta koto?'], (l) => /২০০০/.test(l.reply) && !/সময়/.test(l.reply)],
+  ['"what is the ETA" is still the delivery time', {}, [J, 'what is the ETA of delivery?'], (l) => /time|টিম|team|দিন/i.test(l.reply) && !/২০০০|2000/.test(l.reply)],
+  ['a re-sent photo with words names its product at once', {}, [J, ['[image] eta M 1 ta den', null, { media_id: 'x1', referral: { source_id: 's1' } }], 'Black'], (l) => /Hoodie/.test(l.reply) && /Black M/.test(l.reply) && !/Jacket —/.test(l.reply)],
+  ['L hobe? is answered, then Black makes the order', {}, [J, 'L hobe?', 'Black'], (l, all) => /সাইজ L\) আছে/.test(all) && /আপনার অর্ডার|your order/.test(l.reply)],
+  ['l hobe? is answered, then Black makes the order', {}, [J, 'l hobe?', 'Black'], (l, all) => /সাইজ L\) আছে/.test(all) && /আপনার অর্ডার|your order/.test(l.reply)],
+  ['Navy hobe? is answered, then M makes the order', {}, [J, 'Navy hobe?', 'M'], (l, all) => /\(Navy\) আছে/.test(all) && /আপনার অর্ডার|your order/.test(l.reply)],
+  ['কালো হবে? is answered, then M makes the order', {}, [J, 'কালো হবে?', 'M'], (l, all) => /\(Black\) আছে/.test(all) && /আপনার অর্ডার|your order/.test(l.reply)],
+  ['এল সাইজ হবে? is answered, then Black makes the order', {}, [J, 'এল সাইজ হবে?', 'Black'], (l, all) => /সাইজ L\) আছে/.test(all) && /আপনার অর্ডার|your order/.test(l.reply)],
+  ['do you have L? is answered, then Black makes the order', {}, [J, 'do you have L?', 'Black'], (l, all) => /size L\) is available/.test(all) && /আপনার অর্ডার|your order/.test(l.reply)],
+  ['Black M hobe? is answered, then 1 ta makes the order', {}, [J, 'Black M hobe?', '1 ta'], (l, all) => /সাইজ M\) আছে/.test(all) && /আপনার অর্ডার|your order/.test(l.reply)],
+  ['Navy L ache? is answered, then 2 ta nibo makes the order', {}, [J, 'Navy L ache?', '2 ta nibo'], (l, all) => /সাইজ L\) আছে/.test(all) && /আপনার অর্ডার|your order/.test(l.reply)],
+  ['"L hobe" without ? stays an order answer', {}, [J, 'L hobe'], (l) => /নোট করলাম/.test(l.reply)],
+  ['"delivery hobe?" is still delivery', {}, [J, 'delivery hobe?'], (l) => /ডেলিভারি/.test(l.reply) && !/আছে\./.test(l.reply)],
   ['silent after a person replied', { person: true }, [J], () => sentOut.length === 0],
 ];
 
@@ -130,7 +158,7 @@ for (const [name, o, turns, check] of CASES) {
   if (o.off) db.umb_settings[0].auto_mode = false;
   if (o.person) db.umb_messages.push({ id: 'h', business_id: 'b', conversation_id: 'c', direction: 'out', status: 'sent', auto_sent: false, body: 'hello', created_at: stamp(), sent_at: new Date().toISOString() });
   let last, all = '', ok = false, why = '';
-  try { for (const t of turns) { last = await say(t); all += '\n' + last.reply; } ok = await check(last, all); }
+  try { for (const t of turns) { last = await say(...[].concat(t)); all += '\n' + last.reply; } ok = await check(last, all); }
   catch (e) { why = 'CRASH ' + e.message; }
   if (!ok) bad++;
   log((ok ? 'PASS  ' : 'FAIL  ') + name + (ok ? '' : '\n      ' + (why || 'result ' + JSON.stringify(last?.result) + ' | sent: ' + String(last?.reply).replace(/\n/g, ' / ').slice(0, 160) + ' | log: ' + (db.umb_auto_log.at(-1)?.reason ?? ''))));

@@ -253,7 +253,7 @@ function render(r: any, c: { p: any; name: string }, lg: string, prods: any[]): 
 // v3.19: a delivery TIME question ("koto dine pabo", "kobe pabo", "how long") never gets a saved delivery-CHARGE reply: a saved delivery reply must say a time (days / hours) or it is skipped and the brain (umb-draft) answers. The SAME detector sits in umb-draft (v10.8): change both together.
 const DEL_NOT = /warr?anty|guar?antee|ওয়ারেন্টি|গ্যারান্টি|exchange|return|refund|ফেরত|রিটার্ন|এক্সচেঞ্জ|বদল|restock|stock|স্টক|offer|অফার|\bsale\b|সেল|discount|ডিসকাউন্ট|ছাড়|\bdam\b|daam|price|দাম|মূল্য|\bsize\b|সাইজ|wash|ধোয়া|fade|\bopen\b|close|khola|bondho|খোলা|বন্ধ|office|\bshop\b|\bhours\b|salary|বেতন/i;
 const DEL_CTX = /del[ie]v\w*|dil[ie]v\w*|courier|shipping|dispatch|ডেলিভারি|ডেলিভারী|ডেলিভেরি|কুরিয়ার|order|oder|অর্ডার|\b(pabo|pamu|pete|pathab\w*|pathai\w*|pouch\w*|pocha\w*|asbe|ashbe|hate)\b|পাব|পেতে|পাঠাব|আসবে|পৌঁছ|পৌছ|হাতে/i;
-const DEL_T_DIRECT_EN = /\b(koto+|kto|kotto|koy|koyta|koita|ki)\s*(din|dinn|diner|dine+|diney|dinei|day|days)\b|\b(koto+|kto|kotto|koy)\s*(somoy|samay|shomoy|time|ghonta|ghonte|ghontay|khon|khkon)\b|\bkotok+h?on\b|\bkodin\b|\bkoydin\b|\bkotodin\w*|\bdin\s*(lagbe|lage|lagse|lagche|lagbo|por)\b|\b(somoy|samay|shomoy|time)\s*(lagbe|lage|lagse|lagche)\b|\bghonta\s*(lagbe|lage)\b|delivery\s*(time|somoy|samay|period|duration|date|din)\b|(shipping|dispatch|courier|delivery)\s*(time|period|duration|schedule)\b|how\s+(long|many\s+days?|soon|fast|quickly)|how\s+much\s+time|what\s+(day|date)|\beta\b|estimated\s+delivery|delivery\s+within|within\s+how|take\s+(how\s+)?(long|days?)|\bdays?\s+(will\s+)?it\s+take/;
+const DEL_T_DIRECT_EN = /\b(koto+|kto|kotto|koy|koyta|koita|ki)\s*(din|dinn|diner|dine+|diney|dinei|day|days)\b|\b(koto+|kto|kotto|koy)\s*(somoy|samay|shomoy|time|ghonta|ghonte|ghontay|khon|khkon)\b|\bkotok+h?on\b|\bkodin\b|\bkoydin\b|\bkotodin\w*|\bdin\s*(lagbe|lage|lagse|lagche|lagbo|por)\b|\b(somoy|samay|shomoy|time)\s*(lagbe|lage|lagse|lagche)\b|\bghonta\s*(lagbe|lage)\b|delivery\s*(time|somoy|samay|period|duration|date|din)\b|(shipping|dispatch|courier|delivery)\s*(time|period|duration|schedule)\b|how\s+(long|many\s+days?|soon|fast|quickly)|how\s+much\s+time|what\s+(day|date)|\b(?:what(?:'?s|\s+is)?\s+(?:the\s+)?|the\s+|your\s+)eta\b|\beta\b(?=\s+(?:of|for)\b)|estimated\s+delivery|delivery\s+within|within\s+how|take\s+(how\s+)?(long|days?)|\bdays?\s+(will\s+)?it\s+take/;
 const DEL_T_DIRECT_BN = /কত\s*দিন|কতো\s*দিন|কয়\s*দিন|কদিন|ক\s*দিন|কত\s*সময়|কতটা\s*সময়|কতক্ষণ|কত\s*ঘ[ণন]্?টা|সময়\s*লাগ|দিন\s*লাগ|ঘ[ণন]্?টা\s*লাগ|ডেলিভারি\s*(টাইম|সময়|পিরিয়ড|ডেট|তারিখ)|কবে\s*নাগাদ|কোন\s*দিন|কত\s*তারিখ/;
 const DEL_T_WHEN_EN = /\b(kobe+|kobey|kobbe|kokhon|kokhono|kokhn|kkhn|kon\s*din|kon\s*tarikh|when|which\s*day|what\s*day)\b/;
 const DEL_T_WHEN_BN = /কবে|কখন/;
@@ -326,6 +326,16 @@ const colsOf = (arr: any[]) => uniqL(arr.map((v) => String(v.color ?? '').trim()
 const sizesOf = (arr: any[]) => uniqL(arr.map((v) => String(v.size ?? '').trim()).filter(Boolean)).sort((a, b) => szKey(a) - szKey(b));
 const asksAvail = (msg: string, tk: string[]) =>
   tk.some((t) => AVW.indexOf(t) > -1) || /(pawa|paoa|paowa|পাওয়া) (jabe|jay|যাবে|যায়)|in stock|\b(milbe|pabo|pawa jabe) naki\b/.test(msg);
+// v3.37: "L hobe?" / "Navy pawa jabe?" / "do you have it in black?" ask about stock. Without a question mark or "ki / naki",
+// "L hobe" stays an order answer. It only counts when a size or colour of the product is named.
+const hobeQ = (s: string) => (/(?:\bhobe|\bhbe|\bhbe|হবে|pawa\s*jabe|পাওয়া\s*যাবে)(?:\s+(?:ki|naki|to|na|কি|নাকি|তো|না))*\s*[?？]|(?:\bhobe|\bhbe|হবে)\s+(?:ki|naki|কি|নাকি)\s*$|\b(?:do\s+(?:you|u)\s+have|have\s+you\s+got|(?:you|u)\s+got)\b/i.test(s))
+  && !/\b(?:koto|kto|dam|price|delivery|din|kobe|kokhon|valo|bhalo|kemon|change|exchange|bodol|bodle|cod|advance|discount|hole|cholbe)\b|কত|দাম|ডেলিভারি|কবে|কখন|ভালো|কেমন|চেঞ্জ|বদল|ডিসকাউন্ট|হলে|\d+\s*(?:ta|pcs|piece|টা|টি)|[০-৯]+\s*(?:টা|টি)/i.test(s);
+// in such a question a lone s / m / l (or এস / এম / এল) is a size
+const hobeSizes = (s: string) => {
+  const t = s.replace(/(^|\s)(এক্স\s*এল|এস|এম|এল)(?=\s|[?？]|$)/g, (_m, a, c) => a + (c === 'এস' ? 'S' : c === 'এম' ? 'M' : c === 'এল' ? 'L' : 'XL'))
+    .replace(/(^|\s)([sml])(?=\s|[?？]|$)/g, (_m, a, c) => a + c.toUpperCase());
+  return /(^|\s)[SML](?=\s|[?？]|$)/.test(t) ? t + ' size' : t;
+};
 // Which sizes and colours of this product does the text name? (shared by the availability reply and the order check)
 function namedIn(text: string, vs: any[], useSizes: boolean): { sz: string[]; co: string[] } {
   const msg = norm(text), tk = msg ? msg.split(' ') : [];
@@ -357,7 +367,9 @@ function namedIn(text: string, vs: any[], useSizes: boolean): { sz: string[]; co
 }
 async function availOf(text: string, p: any, biz: string, useSizes: boolean) {
   const msg = norm(text), tk = msg ? msg.split(' ') : [];
-  if (!p || !asksAvail(msg, tk)) return null;
+  const hq = hobeQ(text);
+  if (!p || (!asksAvail(msg, tk) && !hq)) return null;
+  const byHobe = !asksAvail(msg, tk);
   const [vv, ss] = await Promise.all([
     sb.from('umb_variants').select('id,size,color,active').eq('business_id', biz).eq('product_id', p.id).eq('active', true),
     sb.from('umb_stock').select('variant_id,qty').eq('business_id', biz),
@@ -366,7 +378,9 @@ async function availOf(text: string, p: any, biz: string, useSizes: boolean) {
   if (!vs.length) return null;
   const q: Record<string, number> = {};
   (ss.data ?? []).forEach((x: any) => { q[x.variant_id] = x.qty ?? 0; });
-  const { sz, co } = namedIn(text, vs, useSizes);
+  // a small s / m / l in such a short question is a size
+  const { sz, co } = namedIn(byHobe ? hobeSizes(text) : text, vs, useSizes);
+  if (byHobe && !sz.length && !co.length) return null;
     if ((!co.length && /\b(red|lal|blue|neel|green|sobuj|yellow|holud|pink|golapi|white|sada|black|kalo|brown|maroon|purple|orange|navy|gr[ae]y|olive|cream|beige)\b|লাল|নীল|সবুজ|হলুদ|গোলাপি|সাদা|কালো/i.test(text)) || (!sz.length && /\b(xxs|xs|xl|xxl|xxxl|2xl|3xl)\b/i.test(text))) return null;
   const f = vs.filter((v) => (!sz.length || sz.indexOf(String(v.size)) > -1) && (!co.length || co.indexOf(String(v.color)) > -1));
   if (!f.length || !f.some((v) => v.id in q)) return null;
@@ -412,6 +426,8 @@ async function availOf(text: string, p: any, biz: string, useSizes: boolean) {
                                                                     en = 'Yes, ' + nmE + ' is available.' + (price ? ' It is ' + price + ' Tk.' : '') + (C.length ? ' Available in ' + joinL(C, false) + (showS ? ', ' + (S.length > 1 ? 'sizes ' : 'size ') + joinL(S, false) + ' in stock.' : '.') : (showS ? (S.length > 1 ? ' Sizes ' + joinL(S, false) + ' are in stock.' : ' Size ' + joinL(S, false) + ' is in stock.') : '')) + (tail[1] ? ' ' + tail[1] : '');
                                                                         }
   }
+  // both already named: ask how many, so the next message completes the order
+  if (byHobe && yes && sz.length && co.length) { bn += ' কয়টি নিতে চান?'; en += ' How many would you like?'; }
   const want = yes ? [] : Array.from(new Map(f.map((v) => [String(v.color ?? '') + '|' + String(v.size ?? ''), { color: String(v.color ?? '').trim() || null, size: String(v.size ?? '').trim() || null }])).values());
   return {
     yes, bn, en, want,
@@ -422,6 +438,7 @@ async function availOf(text: string, p: any, biz: string, useSizes: boolean) {
 // ===== photo matching =====
 type Extra = {
   media_id?: string; media_mime?: string;
+  reply_to_wamid?: string; // v3.36: the message the customer swiped on
   referral?: { source_id: string | null; source_type: string | null; headline: string | null };
 };
 type Rgba = { w: number; h: number; data: Uint8Array };
@@ -947,6 +964,46 @@ async function saveCard(sb: any, biz: string, conv: string, x: { said: string; r
   const r = card ? await sb.from(T).update(row).eq('id', card.id) : await sb.from(T).insert({ business_id: biz, conversation_id: conv, items: [], ...row });
   if (r.error) throw r.error;
 }
+// ===== v3.36 swipe reply ("Eita nebo" swiped on a photo or on a reply of ours) =====
+// Returns the words to read in front of the message ("Jacket Navy"), or '' when the swipe does not point to exactly one product.
+const SW_BN = (s: string) => s.replace(/হুডি\S*/g, 'hoodie').replace(/জ্যাকেট\S*/g, 'jacket').replace(/টি[\s-]*শার্ট\S*/g, 't shirt').replace(/ট্রাউজার\S*/g, 'trouser').replace(/শার্ট\S*/g, 'shirt').replace(/প্যান্ট\S*/g, 'pant');
+// a named colour, or a question about other colours: then the photo's colour is not added ("ei color" still means the photo's colour)
+const SW_COLOUR = /\b(?:black|white|navy|blue|red|gr[ae]y|green|maroon|olive|beige|brown|pink|yellow|cream|kalo|sada|nil|lal)\b|\b(?:onno|onnno|other|another|aro|ki\s*ki|kon\s*kon|what|which)\b.{0,12}(?:colou?r|kalar|rong)|(?:colou?r|kalar|rong)\s+(?:ki\s*ki|kon\s*kon)|কালো|সাদা|নেভি|নীল|লাল|গ্রে|ধূসর|সবুজ|(?:অন্য|আর|কি\s*কি|কী\s*কী|কোন\s*কোন).{0,8}(?:কালার|রং|রঙ)|(?:কালার|রং|রঙ)\s*(?:কি\s*কি|কী\s*কী)/i;
+async function swipeWords(conv: string, biz: string, wamid: string, text: string): Promise<string> {
+  const q = await sb.from('umb_messages').select('id,direction,body,media_path').eq('conversation_id', conv).eq('external_id', wamid).limit(1).maybeSingle();
+  const old: any = q.data;
+  if (!old) return '';
+  // details (a phone number) or a long message are left exactly as written, so nothing lands in a name or address
+  const plain = text.replace(/[\u09E6-\u09EF]/g, (c) => String(c.charCodeAt(0) - 0x09e6)).replace(/[ -]/g, '');
+  if (/01[3-9]\d{8}/.test(plain) || text.split(/\s+/).length > 12) return '';
+  const pq = await sb.from('umb_products').select('id,code,name,price,active').eq('business_id', biz).eq('active', true);
+  const prods: any[] = pq.data ?? [];
+  const has = (s: string) => { const n = norm(SW_BN(s)); return n ? findProd(n.split(' '), n, prods) : null; };
+  let p: any = null, colour = '';
+  if (old.media_path) {
+    const ph = await sb.from('umb_product_photos').select('product_id,color').eq('business_id', biz).eq('path', old.media_path).limit(1).maybeSingle();
+    if (ph.data) { p = prods.find((y: any) => y.id === ph.data.product_id) ?? null; colour = String(ph.data.color ?? '').trim(); }
+  }
+  if (!p && old.direction === 'in') {
+    const al = await sb.from('umb_auto_log').select('reason').eq('message_id', old.id);
+    for (const r of al.data ?? []) {
+      const mm = /photo looks like (.+?) d\d+/.exec(String(r.reason ?? ''));
+      if (mm) p = prods.find((y: any) => y.name === mm[1].trim()) ?? p;
+    }
+  }
+  if (!p) {
+    // a text message: only when it speaks about exactly one product
+    const found = new Set<any>();
+    for (const line of String(old.body ?? '').split(/[\n.!?।,]+/)) { const f = has(line); if (f) found.add(f); }
+    if (found.size === 1) p = [...found][0];
+  }
+  if (!p) return '';
+  const named = has(text);
+  if (named && named.id !== p.id) return ''; // the customer's own words win
+  return [named ? '' : p.name, colour && !SW_COLOUR.test(text) ? colour : ''].filter(Boolean).join(' ');
+}
+const SW_TAG = /swipe on \[([^\]]+)\]/;
+
 async function run(mid: string, ex: Extra) {
   const { data: m } = await sb.from('umb_messages')
     .select('id,business_id,conversation_id,direction,body').eq('id', mid).maybeSingle();
@@ -978,7 +1035,18 @@ async function run(mid: string, ex: Extra) {
     const dup = await sb.from('umb_auto_log').select('id', { count: 'exact', head: true }).eq('message_id', m.id).eq('sent', true);
     if ((dup.count ?? 0) > 0) return { skipped: 'already answered' };
   }
+  // v3.36: what the swiped message points to. Saved in the Auto Log reason, so later messages and the AI draft box read it too.
+  let swipe = '';
+  if (ex.reply_to_wamid) {
+    try { swipe = await swipeWords(c.id as string, biz, ex.reply_to_wamid, String(m.body ?? '').replace(/^\[(image|video|document)\]\s*/i, '').trim()); }
+    catch (e) { await wlog(false, 'swipe reply not read: ' + String((e as Error).message ?? e)); }
+  }
   const logIt = async (decision: string, reason: string, preview: string, sent: boolean, replyId: string | null) => {
+    if (swipe) {
+      const offerMark = reason.includes('[offer]');
+      reason = 'swipe on [' + swipe + '] · ' + reason;
+      if (offerMark && reason.length > 200) reason = reason.slice(0, 192) + ' [offer]';
+    }
     await sb.from('umb_auto_log').insert({
       business_id: biz, conversation_id: c.id, message_id: m.id, reply_id: replyId,
       mode: shadow ? 'shadow' : 'live', decision, reason: reason.slice(0, 200),
@@ -1088,15 +1156,28 @@ async function run(mid: string, ex: Extra) {
                                                                       if (LANG_HINT.size > 300) LANG_HINT.clear();
                                                                           LANG_HINT.set(text, cl ?? 'en');
                                                                             }
+  // v3.37: we said "Jacket (Black, সাইজ M) আছে" and the customer answers only "1 ta" / "nibo": that is this colour and size
+  if (!swipe && !unreadable && hist[0] && /^\s*(?:(?:\d{1,2}|[০-৯]{1,2}|ek|akta|ekta|dui|duita|একটা|দুইটা)\s*(?:ta|টা|টি|pcs|pc|pieces?)?)?\s*(?:nibo|nebo|den|din|dao|lagbe|নিব|নিবো|নেবো|দিন|দেন|দাও|লাগবে)?\s*[.!।]*\s*$/i.test(text) && Date.now() - new Date((hist[0] as any).created_at).getTime() < 6 * 3600 * 1000) {
+    const am = /(?:জি, |Yes, )([^()\n]+?) \(([^,()]+), (?:সাইজ|size) ([^,()\s]+)\) (?:আছে|is available)/.exec(String((hist[0] as any).body ?? ''));
+    if (am) swipe = [am[1], am[2], am[3]].join(' ');
+  }
+  if (swipe && !unreadable) {
+    const h = LANG_HINT.get(text);
+    text = swipe + ' ' + text;
+    if (h) LANG_HINT.set(text, h);
+  }
   // Product named in this customer's last messages (30 min): "Dam koto" after "Hoodie Ase".
   let ctxProd: any = null;
   if (!unreadable) {
-    const pv = await sb.from('umb_messages').select('body')
+    const pv = await sb.from('umb_messages').select('id,body')
       .eq('conversation_id', c.id).eq('direction', 'in').neq('id', m.id)
       .gte('created_at', new Date(Date.now() - 30 * 60 * 1000).toISOString())
       .order('created_at', { ascending: false }).limit(5);
+    const swl = await sb.from('umb_auto_log').select('message_id,reason').in('message_id', (pv.data ?? []).map((x: any) => x.id));
+    const swOf = new Map<string, string>();
+    for (const r of swl.data ?? []) { const mm = SW_TAG.exec(String(r.reason ?? '')); if (mm) swOf.set(String(r.message_id), mm[1] + ' '); }
     for (const x of pv.data ?? []) {
-            const n2 = norm(ukMap(String(x.body ?? '').replace(/^\[(image|video|document)\]\s*/i, ''), ukOk)).replace(/হুডি\S*/g, 'hoodie').replace(/জ্যাকেট\S*/g, 'jacket').replace(/টি[\s-]*শার্ট\S*/g, 't shirt').replace(/ট্রাউজার\S*/g, 'trouser').replace(/শার্ট\S*/g, 'shirt').replace(/প্যান্ট\S*/g, 'pant');
+            const n2 = norm(ukMap((swOf.get(String(x.id)) ?? '') + String(x.body ?? '').replace(/^\[(image|video|document)\]\s*/i, ''), ukOk)).replace(/হুডি\S*/g, 'hoodie').replace(/জ্যাকেট\S*/g, 'jacket').replace(/টি[\s-]*শার্ট\S*/g, 't shirt').replace(/ট্রাউজার\S*/g, 'trouser').replace(/শার্ট\S*/g, 'shirt').replace(/প্যান্ট\S*/g, 'pant');
       const f = n2 ? findProd(n2.split(' '), n2, prods) : null;
       if (f) { ctxProd = f; break; }
     }
@@ -1105,6 +1186,13 @@ async function run(mid: string, ex: Extra) {
   // Photo or ad/post -> product. Only used for replies when the secret UMB_PHOTO_USE is 1; otherwise it is just written in the log.
   const pm = await photoMatch(ex, biz, prods, Deno.env.get('WA_ACCESS_TOKEN'));
   if (USE_PHOTO && pm?.prod && !unreadable) ctxProd = pm.prod;
+  // v3.36: a re-sent / screenshot photo with words ("eita nebo"): give the brain the product now, not only from the next message
+  if (USE_PHOTO && pm?.prod && !unreadable && !swipe && ex.media_id && !findProd(norm(SW_BN(text)).split(' '), norm(SW_BN(text)), prods)) {
+    swipe = pm.prod.name;
+    const h = LANG_HINT.get(text);
+    text = swipe + ' ' + text;
+    if (h) LANG_HINT.set(text, h);
+  }
 
   const hold = holdOf(s.holding_reply);
   let outParts: Out[] = [];
@@ -1361,7 +1449,7 @@ const discQ = isDiscQ(text);
 const timeQ = btype === 'existing' && /koto\s*din|kobe|কবে|কত\s*দিন/i.test(text) && !/order|parcel|courier|amar|amr|আমার|অর্ডার|পার্সেল/i.test(text) && (text.trim().split(/\s+/).length <= 8 || /[0-9০-৯]+\s*(?:ta|টা|টি|pcs)/i.test(text));
 if (!live.includes(btype) && !live.includes('watch') && !freeMode && !timeQ) reason = reason + ' · brain not asked [' + btype + ', not live]';
         else try {
-                                                              const rb = await fetch(Deno.env.get('SUPABASE_URL')! + '/functions/v1/umb-draft', { method: 'POST', headers: { Authorization: 'Bearer ' + Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, 'Content-Type': 'application/json' }, body: JSON.stringify(freeMode ? { conversation_id: c.id, code_only: true } : { conversation_id: c.id }), signal: AbortSignal.timeout(30000) });
+                                                              const rb = await fetch(Deno.env.get('SUPABASE_URL')! + '/functions/v1/umb-draft', { method: 'POST', headers: { Authorization: 'Bearer ' + Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, 'Content-Type': 'application/json' }, body: JSON.stringify({ conversation_id: c.id, ...(freeMode ? { code_only: true } : {}), ...(swipe ? { swipe: { message_id: m.id, words: swipe } } : {}) }), signal: AbortSignal.timeout(30000) });
                                                                     const bj: any = await rb.json().catch(() => ({}));
                                                                           if (!rb.ok) reason = reason + ' · brain: ' + String(bj?.error ?? rb.status).slice(0, 60);
                                                                                 else {
@@ -1523,6 +1611,7 @@ Deno.serve(async (req) => {
     const b = await req.json();
     id = String(b.message_id ?? '');
     if (b.media_id) { ex.media_id = String(b.media_id); ex.media_mime = String(b.media_mime ?? 'image/jpeg'); }
+    if (b.reply_to_wamid) ex.reply_to_wamid = String(b.reply_to_wamid).slice(0, 200);
     if (b.referral && typeof b.referral === 'object') {
       ex.referral = {
         source_id: b.referral.source_id ? String(b.referral.source_id) : null,
