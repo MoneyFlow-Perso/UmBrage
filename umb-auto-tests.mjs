@@ -149,6 +149,8 @@ const CASES = [
   ['Navy L ache? is answered, then 2 ta nibo makes the order', {}, [J, 'Navy L ache?', '2 ta nibo'], (l, all) => /সাইজ L\) আছে/.test(all) && /আপনার অর্ডার|your order/.test(l.reply)],
   ['"L hobe" without ? stays an order answer', {}, [J, 'L hobe'], (l) => /নোট করলাম/.test(l.reply)],
   ['"delivery hobe?" is still delivery', {}, [J, 'delivery hobe?'], (l) => /ডেলিভারি/.test(l.reply) && !/আছে\./.test(l.reply)],
+  ...[['only Navy L', 1], ['both', 2], ['দুটোই', 2], ['duita', 2], ['duitai', 2], ['Navy ta den', 1]].map(([ans, n]) => ['another colour swiped asks first; "' + ans + '" gives ' + n + ' line(s)', PICS, [J, 'Black L', 'Jacket chobi den', ['Eita nebo', onPhoto('p1', 'Navy')], ans, WHO], () => orders.length === 1 && orders[0].p_items.length === n && orders[0].p_items.some((i) => i.color === 'Navy')]),
+  ['the same colour swiped again is not counted twice', PICS, [J, 'Black M 1 ta nibo', 'Jacket chobi den', ['Eita nebo', onPhoto('p1', 'Black')], WHO], () => orders.length === 1 && orders[0].p_items.length === 1 && orders[0].p_items[0].qty === 1],
   ['silent after a person replied', { person: true }, [J], () => sentOut.length === 0],
 ];
 

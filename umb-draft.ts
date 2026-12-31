@@ -1972,6 +1972,7 @@ const handleReq = async (req: Request, rq: { shadow: string }) => {
                                                                                                                                                                                                     // v3.37: size letters written in Bangla next to the word সাইজ are read as letters
                 if (x.direction === 'in') x = { ...x, body: String(x.body ?? '').replace(/(^|\s)(এক্স\s*এল|এল|এম|এস)(?=\s*সাইজ)|(সাইজ\s*)(এক্স\s*এল|এল|এম|এস)(?=\s|[?？।.,]|$)/g, (_m, p1, a1, p2, a2) => (p1 ?? '') + (p2 ?? '') + (({ 'এল': 'L', 'এম': 'M', 'এস': 'S' } as any)[a1 ?? a2] ?? 'XL')) };
                 const sw = x.direction === 'in' ? swipeOf.get(String(x.id)) : undefined;
+                if (sw && sw.startsWith('=')) return sw.slice(1);
                 if (sw) return sw + ' ' + String(x.body ?? '').replace(/^\[image\]\s*/i, '');
                 const nm = photoOf.get(String(x.id));
                                                                                                                                                                                                                     if (!nm) return x.body;

@@ -1161,9 +1161,41 @@ async function run(mid: string, ex: Extra) {
     const am = /(?:জি, |Yes, )([^()\n]+?) \(([^,()]+), (?:সাইজ|size) ([^,()\s]+)\) (?:আছে|is available)/.exec(String((hist[0] as any).body ?? ''));
     if (am) swipe = [am[1], am[2], am[3]].join(' ');
   }
+  // v3.38: an order is being built and the customer swipes ANOTHER colour of the same product without saying "add" or "instead":
+  // ask which one he means, never count it as a second piece on our own.
+  let swAsk = '';
+  if (swipe && ex.reply_to_wamid && !unreadable && !/[?？]|\b(?:koto|kto|dam|price|ase|ache|chobi|photo|add|also|ar|aro|arek|arekta|o|sathe|shathe|both|dutoi|duitai|bodle|bodol|bodole|instead|change|shudhu|sudhu|only|na)\b|কত|দাম|আছে|ছবি|আরো|আরও|সাথে|দুটোই|দুইটাই|বদলে|শুধু|না(?![\u0980-\u09FF])|(?:^|\s)আর(?=\s)|টাও/i.test(text)) {
+    const newC = swipe.match(SW_COLOUR)?.[0] ?? '';
+    const own = hist.find((x: any) => Date.now() - new Date(x.created_at).getTime() < 6 * 3600 * 1000 && /(?:আপনার অর্ডার|your order)\s*:/i.test(String(x.body ?? '')));
+    const pn = swipe.replace(SW_COLOUR, '').trim();
+    const line = own && newC && pn ? String((own as any).body).split(pn + ' — ')[1]?.split(/[।.\n]| — /)[0] : '';
+    const had = String(line ?? '').split(', ').map((x) => x.replace(/\s*(?:×\s*)?[\d০-৯]+\s*(?:টি)?\s*$/, '').trim()).filter(Boolean);
+    if (had.length && !had.some((h) => h.toLowerCase().startsWith(newC.toLowerCase()))) {
+      const oq = await sb.from('umb_orders').select('status').eq('conversation_id', c.id).order('created_at', { ascending: false }).limit(1);
+      const st = String((oq.data ?? [])[0]?.status ?? '');
+      if (!st || st === 'draft' || st === 'cancelled') {
+        const zs = Array.from(new Set(had.map((h) => h.split(' ').slice(1).join(' '))));
+        const said = /(?:^|\s)(XXL|XL|S|M|L|\d{2})(?=\s|[.!।]|$)/.exec(text)?.[1] ?? '';
+        const newT = [newC, said || (zs.length === 1 ? zs[0] : '')].filter(Boolean).join(' ');
+        swAsk = lang(text) === 'en' ? newT + ' instead of ' + had.join(', ') + ', or both? Please reply "only ' + newT + '" or "both".'
+          : had.join(', ') + ' এর বদলে ' + newT + ', নাকি দুটোই নেবেন? "শুধু ' + newT + '" অথবা "দুটোই" লিখুন।';
+        if (!said && zs.length === 1) swipe = pn + ' ' + newT; // the size we ask about goes with that message, so "both" / "only" is complete
+      }
+    }
+  }
+  // v3.38: short answers to "instead, or both?" in other words ("duita", "duitai", "Navy ta den") are read as "both" / "only"
+  const ob = !swipe && !unreadable && hist[0] ? /(?:^|\n)(?:[^\n]*?) এর বদলে (.+?), নাকি দুটোই|(?:^|[.!] )([^.!?\n]+?) instead of [^\n]+?, or both\?/.exec(String((hist[0] as any).body ?? '')) : null;
+  if (ob && text.split(/\s+/).length <= 4 && !/[?？]|\b(?:na|no|nah)\b|না(?![\u0980-\u09FF])/i.test(text)) {
+    const col = String(ob[1] ?? ob[2] ?? '').trim().split(' ')[0].toLowerCase();
+    if (/\b(?:both|dono|donoi|dutoi|duitoi|duitai|dutai|duita|dui ?ta|2 ?ta[i]?)\b|দুটোই|দুটো|দুইটাই|দুইটা/i.test(text)) swipe = '=দুটোই'; // '=' means: read these words instead of the message
+    else if (col && text.toLowerCase().includes(col) && !/\b(?:only|shudh?[uo]|sudh?[uo])\b|শুধু/i.test(text)) {
+      const q = /"((?:শুধু|only) [^"]+)"/.exec(String((hist[0] as any).body ?? ''))?.[1];
+      if (q) swipe = '=' + q;
+    }
+  }
   if (swipe && !unreadable) {
     const h = LANG_HINT.get(text);
-    text = swipe + ' ' + text;
+    text = swipe.startsWith('=') ? swipe.slice(1) : swipe + ' ' + text;
     if (h) LANG_HINT.set(text, h);
   }
   // Product named in this customer's last messages (30 min): "Dam koto" after "Hoodie Ase".
@@ -1425,7 +1457,7 @@ const discQ = isDiscQ(text);
 
     // v3.14 (Phase 1C): the brain (umb-draft) is asked about every message that would only get the holding reply (not "I do not want it" or price pushes - Auto answers those itself). The message gets a TYPE (pay, order, price, other). If that type is LIVE the brain's OK / CLARIFY reply is sent; if not, it is only written in the Auto Log ("brain would say"). A HANDOVER always keeps the holding reply and the team flag.
       // Live types = column umb_settings.brain_live (a list such as ["pay","price"]). Column empty = pay + price. [] = the brain never sends.
-        if (decision === 'hold' && !leaving && !detTeam && (discQ || !bargains(text, pset))) {
+        if (!swAsk && decision === 'hold' && !leaving && !detTeam && (discQ || !bargains(text, pset))) {
             const PAYISH = /payment|paid|advance|bkash|bikash|nagad|rocket|trx|txn|transaction|send\s*money|\bbank\b|\bcod\b|cash\s*on|(?:taka|tk|টাকা)\s*(?:pathai|pathiy|pathal|dil|diy|dis)|(?:pathai|pathiy|pathal)(?:si|sh|chi|chhi|echi|am|lam)\b|trxid|tnx|পাঠিয়েছি|পাঠাইছি|পাঠালাম|পাঠাচ্ছি|টাকা\s*(?:দিয়েছি|দিলাম|দিছি)|পেমেন্ট|বিকাশ|নগদ|রকেট|ট্রানজেকশন|অ্যাডভান্স|এডভান্স|অগ্রিম|আগাম|ব্যাংক|ক্যাশ/i;
                 const ORDERISH = /size|সাইজ|colou?r|\brong\b|রং|রঙ|order|অর্ডার|\b(?:nibo|nebo|nite|kinbo|lagbe|chai|chaichi)\b|নিবো|নেবো|নিতে|লাগবে|চাই/i;
                 const HOBE_ORD = (s: string) => /\S\s+(?:hobe|হবে)[\s.!]*$/i.test(s) && !/^\s*(?:ji+|jee+|ok+|okay|haa?|han|yes|জি|ওকে|হ্যাঁ)\s/i.test(s) && !/[?？]|\b(?:koto|kto|dam|price|charge|delivery|na|nah|ki|kobe|kokhon|kemon)\b|কত|দাম|চার্জ|ডেলিভারি|না|কবে|কখন/i.test(s);
@@ -1472,6 +1504,7 @@ const isLive = live.includes(btype) || freeMode || (timeQ && (bfx.includes('topi
                                                                                                                                                                                       }
                                                                                                                                                                                                                   } catch (e) { reason = reason + ' · brain: ' + String((e as Error).message ?? e).slice(0, 60); }
                                                                                                                                                                                                                     }
+  if (swAsk) { decision = 'send'; outParts = [{ kind: 'text', text: swAsk }]; replyId = null; flagAfter = false; wantOffer = false; restock = null; orderDraft = null; reason = 'another colour swiped: asked instead or both'; }
   // v3.31: after a delivery or discount answer, ask the colour / size question again, so the next message is read as the order
   if (decision === 'send' && (discQ || reason.startsWith('delivery charge question')) && /কোন কালারের কোন সাইজ|which colou?r and size/i.test(String((hist[0] as any)?.body ?? ''))) {
     const t = String(outParts[0]?.text ?? '');
