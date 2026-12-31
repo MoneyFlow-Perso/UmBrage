@@ -2019,6 +2019,23 @@ return J({ error: 'could not read products or variants (' + String((pr.error ?? 
   for (const x of msgs) if (x.role === 'user') x.content = String(x.content).replace(/(^|[^A-Za-z])(?:asa|ace|asse|asey|asay|aase|aace|achey|achhe|acche|asce|aache)(?![A-Za-z])(?!\s*(?:kor|rakh))/gi, '$1ase').replace(/আচে/g, 'আছে');
 // v10.44: "give me 2 White M" / "I want two Navy L" - a count before a colour, after an asking word, is pieces
 const QTY_ASK = new RegExp('\\b(give me|send me|send|want|need|take|order)\\s+([1-9]|one|two|three|four|five)\\s+(?=(?:' + Object.keys(COLOR_ALIAS).join('|') + ')\\b)', 'gi');
+    // v11.2 (30 Dec): natural follow-ups from real chats are reworded before reading: "2 black ones in L", "sorry, Hoodie Black M hobe", and "Ji" / "Eigulai den" right after our colour / size question.
+    msgs.forEach((x: any, i: number) => {
+      if (x.role !== 'user') return;
+      const asked = [...msgs.slice(0, i)].reverse().find((m: any) => m.role === 'assistant');
+      const prev = [...msgs.slice(0, i)].reverse().map((m: any) => namedProds(String(m.content), prods)).find((n: any[]) => n.length);
+      const shown = prev && prev.length === 1 ? String(prev[0].name) : '';
+      let c = String(x.content);
+      if (shown) c = c.replace(/\b(black|white|navy|blue|red|gr[ae]y|green)\s+ones\b/gi, '$1 ' + shown);
+      const fix = /^\s*(sorry|na|no|না)\b[\s,.!]+/i.exec(c);
+      const want = fix ? namedProds(c, prods) : [];
+      if (fix && want.length && !/nibo\s+na|নিবো?\s+না|cancel|lagbe\s+na/i.test(c)) {
+        c = c.slice(fix[0].length).replace(/\bhobe\b|হবে/gi, 'nibo');
+        if (shown && want.length === 1 && want[0].name !== shown && /\bnibo\b/i.test(c) && /আপনার অর্ডার|your order/i.test(String(asked?.content ?? ''))) c = shown + ' bad den, ' + c;
+      }
+      if (asked && shown && /কোন কালারের|কোন সাইজ|which (colou?r|size)/i.test(String(asked.content)) && /^\s*(ji+|jee|জি|((ei|e|oi)\s*(gula|guloi?|gulai|ta|tai)|eta|etai|এটা|এটাই|এগুলো|এগুলোই)\s*(ta\s+)?(den|din|dao|দিন|দেন|দাও))\s*[.!।]*\s*$/i.test(c)) c = shown + ' nibo';
+      x.content = c;
+    });
 for (const x of msgs) if (x.role === 'user') x.content = String(x.content).replace(QTY_ASK, (_m: string, a: string, n: string) => a + ' ' + (['one', 'two', 'three', 'four', 'five'].indexOf(n.toLowerCase()) + 1 || n) + ' pcs ');
 // v10.45: every way of swapping one product for another is read as "X er bodole Y", and English order openings as "... nibo"
 const RAW_USER = msgs.filter((x) => x.role === 'user').map((x) => String(x.content));
@@ -3134,8 +3151,10 @@ if (spellAsk && !mediaOnly && !follow && !template) {
     return J({ text: addGreeting(L(SP_QBN(spellAsk), SP_QEN(spellAsk))), language: cBn ? 'bn' : 'en', intent: 'order', needs_human: false, reason: null, model: 'rules', left: t.data, script_ok: true, fixes: ['spell_q'].concat(spellFx), session: sess });
 }
 // cancel / "where is my order": never "which product?", and never claim anything was cancelled
-  const exK = mediaOnly ? 'none' : unExisting(fresh);
-  if ((exK === 'cancel' && /cancel|cancle|cencel|batil|বাতিল|order|oder|অর্ডার/i.test(fresh)) || (exK === 'status' && /order|oder|অর্ডার|parcel|পার্সেল/i.test(fresh))) {
+  // v11.2: more ways of asking where an order / parcel is
+  const STAT = /\b(parcel|order)\b[^?\n]{0,30}\b(kothay|koi|pai\s*nai|paini|pathaisen|pathaiso|pathiyechen|pathalen)\b|\bwhere\s+is\s+my\s+(order|parcel)\b|\bdelivery\s+status\b|পার্সেল[^\n]{0,30}(কই|কোথায়|পাইনি|পাই নাই|পাঠি?য়েছেন|পাঠাইছেন)|অর্ডার[^\n]{0,30}(কই|পাইনি|পাই নাই)/i.test(fresh);
+  const exK = mediaOnly ? 'none' : STAT ? 'status' : unExisting(fresh);
+  if ((exK === 'cancel' && /cancel|cancle|cencel|batil|বাতিল|order|oder|অর্ডার/i.test(fresh)) || (exK === 'status' && (STAT || /order|oder|অর্ডার|parcel|পার্সেল/i.test(fresh)))) {
     return J({ text: addGreeting(L('ধন্যবাদ! আপনার অর্ডারের বিষয়টি আমাদের টিম দেখে আপনাকে জানাবে।', 'Thank you! Our team will check your order and get back to you.')), language: cBn ? 'bn' : 'en', intent: 'order', needs_human: true, reason: 'other', model: 'rules', left: t.data, script_ok: true, fixes: ['existing_order'], session: sess });
   }
   // a phone number that cannot be a mobile number (e.g. 028...): ask, do not stay silent

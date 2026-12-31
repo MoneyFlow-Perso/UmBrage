@@ -59,6 +59,12 @@ const RC = { card: 5, items: R3, out: ['T-Shirt Black L'] }, D = 'Karim 01811112
 const D9 = 'Karim 01811112222 Savar, Dhaka';
 const D10 = 'Karim 01811112222 Savar, Dhaka';
 const CASES = [
+  ['"Ji" after a price asks colour and size', ['Jacket er dam koto', 'Ji'], [/কোন কালারের/], []],
+  ['"eigulai den" after a price', ['Jacket er dam koto', 'Eigulai den'], [/কোন কালারের/], []],
+  ['"sorry, Hoodie ... hobe" replaces the Jacket', ['Jacket Black M nibo', 'sorry, Hoodie Black M hobe'], [/Hoodie — Black M/], [/Jacket —/, /নাম পেয়েছি/]],
+  ['"2 black ones" is two pieces', ['Do you have jackets?', 'I need 2 black ones in L'], [/× 2/], []],
+  ['where is my parcel goes to the team', ['amar parcel kothay?'], [/টিম/], []],
+  ['not received is not "which product"', ['order ta ekhono pai nai'], [/টিম/], [/কোন পণ্য/]],
   ['not sold: "Do you have shirts?" (T-Shirt is not Shirt)', ['Do you have shirts?'], [/do not have Shirt/, /T-Shirt/], []],
   ['not sold: shirt asked while talking about Jacket', [J, 'shirt ache?'], [/Shirt এখন আমাদের কাছে নেই/], []],
   ['not sold: Bangla shirt', ['শার্ট আছে?'], [/Shirt এখন আমাদের কাছে নেই/], []],
