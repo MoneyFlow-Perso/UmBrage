@@ -2043,10 +2043,13 @@ const QTY_ASK = new RegExp('\\b(give me|send me|send|want|need|take|order)\\s+([
         const NUM = '([1-9]|[১-৯]|ekta|akta|duita|duto|tinta|charta|pachta|একটা|দুইটা|দুটো|তিনটা|চারটা|পাঁচটা)\\s*(?:ta|ti|pcs|টা|টি|পিস)?';
         const ITEM = NUM + '\\s+(black|white|navy|blue|red|green|gr[ae]y|কালো|সাদা|নেভি|নীল|লাল|সবুজ)\\s+(?:size\\s+|সাইজ\\s+)?(xxl|xl|s|m|l|[2-4][0-9]|এক্সএল|এস|এম|এল)(?![a-z\\u0980-\\u09FF0-9])';
         const found = [...c.matchAll(new RegExp('(?<![a-z0-9\\u0980-\\u09FF])' + ITEM, 'gi'))];
-        const rest = c.replace(new RegExp(ITEM, 'gi'), ' ').replace(/(?<![a-z])(ar|o|and|r|nibo|nebo|den|din|dao|lagbe|chai)(?![a-z])|আর|এবং|নিবো|নিব|দিন|দেন|লাগবে|[,;+.!।\s]/gi, '');
+        let bare = c.replace(new RegExp(ITEM, 'gi'), ' ');
+        const named = namedProds(c, prods);
+        if (named.length === 1) bare = bare.replace(new RegExp(String(named[0].name).replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + 's?', 'gi'), ' ');
+        const rest = bare.replace(/(?<![a-z])(ar|o|and|r|nibo|nebo|den|din|dao|lagbe|chai)(?![a-z])|আর|এবং|নিবো|নিব|দিন|দেন|লাগবে|[,;+.!।\s]/gi, '');
         if (found.length >= 2 && !rest) {
           const W: Record<string, string> = { ekta: '1', akta: '1', duita: '2', duto: '2', tinta: '3', charta: '4', pachta: '5', 'একটা': '1', 'দুইটা': '2', 'দুটো': '2', 'তিনটা': '3', 'চারটা': '4', 'পাঁচটা': '5' };
-          c = found.map((m) => `${m[2]} ${m[3]} ${W[m[1].toLowerCase()] ?? m[1]} ta`).join(', ') + ' nibo';
+          c = (named.length === 1 ? named[0].name + ' ' : '') + found.map((m) => `${m[2]} ${m[3]} ${W[m[1].toLowerCase()] ?? m[1]} ta`).join(', ') + ' nibo';
         }
       }
       // "ok den" / "accha den" after we asked for the details is a yes

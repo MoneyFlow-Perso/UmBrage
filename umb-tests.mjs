@@ -59,6 +59,8 @@ const RC = { card: 5, items: R3, out: ['T-Shirt Black L'] }, D = 'Karim 01811112
 const D9 = 'Karim 01811112222 Savar, Dhaka';
 const D10 = 'Karim 01811112222 Savar, Dhaka';
 const CASES = [
+  ['product name after the items keeps every piece', ['Jacket er dam koto', '2 ta Black M 2 ta Navy L     Jacket'], [/মোট ৪টি/], []],
+  ['product name before the items keeps every piece', ['Jacket er dam koto', 'Jacket 2 ta Black M 2 ta Navy L'], [/মোট ৪টি/], []],
   ['number before colour keeps every piece', ['Jacket er dam koto', '2 ta Black M 2 ta Navy L'], [/মোট ৪টি/], []],
   ['number before colour, in Bangla', ['Jacket er dam koto', '২টা কালো এম ৩টা নেভি এল'], [/মোট ৫টি/], []],
   ['"kalke nibo" then "ok den" brings the order back', ['Jacket Black M nibo', 'kalke nibo', 'ok den'], [/Jacket — Black M/], []],
