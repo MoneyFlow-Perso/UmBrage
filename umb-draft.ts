@@ -2034,6 +2034,10 @@ const QTY_ASK = new RegExp('\\b(give me|send me|send|want|need|take|order)\\s+([
         if (shown && want.length === 1 && want[0].name !== shown && /\bnibo\b/i.test(c) && /আপনার অর্ডার|your order/i.test(String(asked?.content ?? ''))) c = shown + ' bad den, ' + c;
       }
       if (asked && shown && /কোন কালারের|কোন সাইজ|which (colou?r|size)/i.test(String(asked.content)) && /^\s*(?:(?:tahole|taile|ok|okay|accha|acha|thik\s*ache|তাহলে|ঠিক\s*আছে)[\s,]+)?(ji+|jee|জি|((ei|e|oi)\s*(gula|guloi?|gulai|ta|tai)|eta|etai|এটা|এটাই|এগুলো|এগুলোই)\s*(ta\s+)?(den|din|dao|দিন|দেন|দাও))(?:\s+(?:tahole|taile|vai|bhai|apu|please|plz|তাহলে|ভাই|আপু))*\s*[.!।]*\s*$/i.test(c)) c = shown + ' nibo';
+      // v11.3: casual ways of asking for an item are read as the plain question ("Do you guys have X!", "do u sell X", "bhai jacket")
+      c = c.replace(/\bdo\s+(?:you|u)(?:\s+(?:guys|all))?\s+(?:have|sell)\b([^?!.\n]*)[!.]*/gi, 'do you have$1?');
+      const bare = /^\s*(?:(?:bhai|bhaiya|vai|vaiya|apu|sir|hello|hi)[\s,]+)([^\s?!]+)[\s!.?]*$/i.exec(c);
+      if (bare && namedProds(bare[1], prods).length) c = bare[1] + ' ase?';
       x.content = c;
     });
 for (const x of msgs) if (x.role === 'user') x.content = String(x.content).replace(QTY_ASK, (_m: string, a: string, n: string) => a + ' ' + (['one', 'two', 'three', 'four', 'five'].indexOf(n.toLowerCase()) + 1 || n) + ' pcs ');
@@ -2990,7 +2994,7 @@ const cBn = CHAT_LANG ? CHAT_LANG === 'bn' : enNow ? false : custBn(lastUser) ||
         const sizesOfProd: string[] = sprod ? uniq((va.data ?? []).filter((v: any) => v.product_id === sprod.product_id).map((v: any) => String(v[vsk] ?? '').trim())).sort(sizeCmp) : [];
         const joinL = (arr: string[]) => (arr.length < 2 ? arr.join('') : arr.slice(0, -1).join(', ') + (cBn ? ' ও ' : ' and ') + arr[arr.length - 1]);
         // v11.1 (30 Dec): an item we do not sell ("Do you have shirts?", "shoes ase?") is answered in code with our product list. "T-Shirt" is not "Shirt".
-        if (!follow && !template && prods.length > 0 && tokensOf(fresh).length <= 9 && !/01\d{9}/.test(toEn(fresh))) {
+        if (!follow && !template && prods.length > 0 && tokensOf(fresh).length <= 16 && !/01\d{9}/.test(toEn(fresh))) {
           const TEE = /(?<![a-z])(?:t[\s-]*|tee[\s-]*|ti[\s-]*)(?:shirt|shart|sart|sirt)s?|(?<![a-z])tis[eh]?i?rts?|(?:টি|টী)[\s-]*শার্ট/gi;
           const OTHER: [RegExp, string][] = [[/\bpolos?\b/i, 'Polo'], [/\b(shirts?|sharts?|sarts?)\b|শার্ট/i, 'Shirt'], [/\b(panjabi|punjabi)s?\b|পাঞ্জাবি/i, 'Panjabi'], [/\b(saree|sari)s?\b|শা(?:\u09DC|\u09A1\u09BC)ি/i, 'Saree'],
             [/\b(shoes?|juta)\b|জুতা/i, 'Shoes'], [/\bwatch(es)?\b|ঘড়ি/i, 'Watch'], [/\bbags?\b|ব্যাগ/i, 'Bag'], [/\bjeans\b|জিন্স/i, 'Jeans'], [/\b(borka|burka)\b|বোরকা/i, 'Borka'], [/\bkurt[ai]s?\b|কুর্তি/i, 'Kurti'], [/\bsweaters?\b|সোয়েটার/i, 'Sweater']];
@@ -3000,7 +3004,9 @@ const cBn = CHAT_LANG ? CHAT_LANG === 'bn' : enNow ? false : custBn(lastUser) ||
           // while the talk is about the T-Shirt, a bare "shirt" means that T-Shirt
           const teeTalk = miss?.[1] === 'Shirt' && /t[\s-]?shirt/i.test(String(sprod?.name ?? ''));
           const asks = /[?？]|\b(ache|ase|achhe|available|stock|nei|nai|nae|hobe|dam|price|koto|nibo|nebo|lagbe|chai|want|need|buy|order|dekhan|dekhi|show)\b|do\s+(you|u)\s+(have|sell)|have\s+(you|u)|আছে|নেই|দাম|কত|নিব|নেব|চাই|লাগবে|হবে|দেখ/i.test(said);
-          if (miss && !ours && !teeTalk && asks) {
+          // v11.3 (31 Dec): naming a clothing item we do not sell is enough, however it is asked ("Do you guys have shirts!"). Bag / Watch also mean other things, so they still need a question word. A complaint goes to the team.
+          const byName = !!miss && !['Bag', 'Watch'].includes(miss[1]) && !/chira|chera|vul|bhul|problem|return|exchange|ferot|refund|damage|ছেঁড়া|ভুল|সমস্যা|ফেরত/i.test(said);
+          if (miss && !ours && !teeTalk && (asks || byName)) {
             const names = prods.slice(0, 6).map((p: any) => String(p.name));
             return J({ text: addGreeting(L(`দুঃখিত, ${miss[1]} এখন আমাদের কাছে নেই। আমাদের পণ্য: ${joinL(names)}। কোনটি দেখতে চান?`, `Sorry, we do not have ${miss[1]} right now. We have ${joinL(names)}. Which one would you like to see?`)), language: cBn ? 'bn' : 'en', intent: 'stock', needs_human: false, reason: null, model: 'rules', left: t.data, script_ok: true, result: 'OK', fixes: ['code_more', 'product_missing'], session: sess });
           }
