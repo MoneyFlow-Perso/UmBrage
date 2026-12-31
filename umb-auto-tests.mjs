@@ -119,6 +119,8 @@ const CASES = [
   ['quality question with no details gets the standard line', {}, [J, 'Is the quality good?'], (l) => /superior finishing/.test(l.reply)],
   ['quality question in Banglish', {}, [J, 'quality kemon?'], (l) => /ফিনিশিং/.test(l.reply)],
   ['picture request is answered and sent', {}, [J, 'chobi den'], (l) => /ছবি পাঠাবে/.test(l.reply)],
+  ['no saved photo: the team is asked to send one', {}, [J, 'photo den'], (l) => /ছবি পাঠাবে/.test(l.reply)],
+  ['photo asked in other words', {}, [J, 'can you show me'], (l) => /ছবি পাঠাবে|show|team/i.test(l.reply)],
   ['silent after a person replied', { person: true }, [J], () => sentOut.length === 0],
 ];
 

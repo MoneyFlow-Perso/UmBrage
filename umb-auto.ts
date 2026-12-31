@@ -1218,6 +1218,22 @@ const discQ = isDiscQ(text);
       hold.bn = EXIT.bn; hold.en = EXIT.en;
       reason = 'price objection (' + op.name + '): pushed a third time, polite exit, team flagged';
     }
+  } else if (/(chobi|chhobi|sobi|ছবি|ফটো|পিক(?![\u0980-\u09FF])|পিকচার|photo|\bfoto|\bpho?tu\b|\bpics?\b|\bpik\b|picture|\bpix\b|\bimages?\b|real\s*look|দেখতে\s*(কেমন|চাই)|dekhte\s*(kemon|chai)|\bdekha(n|o|w|ben)\b|দেখান|দেখাবেন|দেখাও|dekhte\s*(pari|parbo|parben)|show\s+me(?!\s+(the\s+)?(price|size|chart|colou?r|stock))|(want|like)\s+to\s+see(?!\s+(the\s+)?(price|size))|(can|may)\s+i\s+see(?!\s+(the\s+)?(price|size))|let\s+me\s+see(?!\s+(the\s+)?(price|size))|দেখতে\s*(পারি|পারবো|পারব))/i.test(text)
+    && !/pathalam|pathaisi|pathiyechi|pathailam|pathiyesi|disi|dilam|পাঠালাম|পাঠিয়েছি|দিলাম|return|exchange|damage|problem|kharap|রিটার্ন|সমস্যা|খারাপ|size\s*chart|সাইজ\s*চার্ট|\b(nibo\s+na|lagbe\s+na)\b|লাগবে\s+না|\b(dam|price|delivery|order|parcel)\b|দাম|ডেলিভারি|অর্ডার/i.test(text)
+    && !/\b(ei|this)\s+(chobi|photo|pic|picture)|এই\s*ছবি/i.test(text)
+    && (() => { const p = findProd(norm(text).split(' '), norm(text), prods) || ctxProd; return !!p; })()) {
+    // v3.33: "chobi den" -> send the saved photos of the product (the asked colour only, up to 3), no AI. No photo saved -> the usual "team will send"
+    const p: any = findProd(norm(text).split(' '), norm(text), prods) || ctxProd;
+    const got = await sb.from('umb_product_photos').select('path,color,created_at').eq('business_id', biz).eq('product_id', p.id).order('created_at', { ascending: false });
+    let list: any[] = (got.data ?? []).filter((r: any) => r.path);
+    const COL: [RegExp, string][] = [[/\bblack\b|কালো/i, 'black'], [/\bwhite\b|সাদা/i, 'white'], [/\bnavy\b|নেভি/i, 'navy'], [/\bblue\b|\bnil\b|নীল/i, 'blue'], [/\bred\b|\blal\b|লাল/i, 'red'], [/\bgr[ae]y\b|ধূসর|গ্রে/i, 'gr[ae]y'], [/\bgreen\b|সবুজ/i, 'green']];
+    const want = COL.find(([re]) => re.test(text));
+    if (want && list.some((r: any) => r.color)) list = list.filter((r: any) => new RegExp(want[1], 'i').test(String(r.color ?? '')));
+    if (list.length) {
+      decision = 'send'; replyId = null; flagCode = 'other'; reason = 'picture request: sent photos of ' + p.name;
+      outParts = [{ kind: 'text', text: lg === 'bn' ? 'জি, ' + p.name + '-এর ছবি পাঠাচ্ছি। কোন কালারের কোন সাইজ নিতে চান?' : 'Sure, here are the photos of ' + p.name + '. Which colour and size would you like?' },
+        ...list.slice(0, 3).map((r: any) => ({ kind: 'photo' as const, path: String(r.path) }))];
+    }
   } else if (/quality|মান\s*কেমন|(?:valo|bhalo)\s*(?:hobe|hbe|to)\b|ভালো\s*(?:হবে|তো)|\bis\s+(?:it|this|the\s+\w+)\s+good\b|fabric|material|\bgsm\b|\bcotton\b|\bkapor\b|\bdetails?\b|কোয়ালিটি|কাপ(?=[\u09A1\u09DC\u09B0])|ফেব্রিক|ম্যাটেরিয়াল|কটন|সুতি|বিস্তারিত/i.test(text)
     && !/delivery|order|return|exchange|bad|poor|kharap|damage|problem|complain|ডেলিভারি|অর্ডার|রিটার্ন|এক্সচেঞ্জ|খারাপ|বাজে|সমস্যা|নষ্ট/i.test(text)
     && (() => { const p = findProd(norm(text).split(' '), norm(text), prods) || ctxProd; return !!p; })()) {
