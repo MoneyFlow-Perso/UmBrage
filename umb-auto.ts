@@ -1218,7 +1218,7 @@ const discQ = isDiscQ(text);
       hold.bn = EXIT.bn; hold.en = EXIT.en;
       reason = 'price objection (' + op.name + '): pushed a third time, polite exit, team flagged';
     }
-  } else if (/quality|fabric|material|\bgsm\b|\bcotton\b|\bkapor\b|\bdetails?\b|কোয়ালিটি|কাপ(?=[\u09A1\u09DC\u09B0])|ফেব্রিক|ম্যাটেরিয়াল|কটন|সুতি|বিস্তারিত/i.test(text)
+  } else if (/quality|মান\s*কেমন|(?:valo|bhalo)\s*(?:hobe|hbe|to)\b|ভালো\s*(?:হবে|তো)|\bis\s+(?:it|this|the\s+\w+)\s+good\b|fabric|material|\bgsm\b|\bcotton\b|\bkapor\b|\bdetails?\b|কোয়ালিটি|কাপ(?=[\u09A1\u09DC\u09B0])|ফেব্রিক|ম্যাটেরিয়াল|কটন|সুতি|বিস্তারিত/i.test(text)
     && !/delivery|order|return|exchange|bad|poor|kharap|damage|problem|complain|ডেলিভারি|অর্ডার|রিটার্ন|এক্সচেঞ্জ|খারাপ|বাজে|সমস্যা|নষ্ট/i.test(text)
     && (() => { const p = findProd(norm(text).split(' '), norm(text), prods) || ctxProd; return !!p; })()) {
     // v3.29: a question only about quality / fabric / details -> answered from the product's own text, no AI
@@ -1230,6 +1230,10 @@ const discQ = isDiscQ(text);
       const pl = !ap ? '' : lg === 'bn' ? p.name + '-এর দাম ' + bnNum(String(p.price)) + ' টাকা। ' : p.name + ' is ' + p.price + ' taka. ';
       outParts = [{ kind: 'text', text: pl + fill(det, { p, name: nm }).trim() + (/[.!?।]$/.test(det) ? ' ' : (lg === 'bn' ? '। ' : '. ')) + (lg === 'bn' ? 'কোন কালারের কোন সাইজ নিতে চান?' : 'Which colour and size would you like?') }];
       reason = 'details question: sent the details of ' + p.name;
+    } else if (!/kapor|fabric|material|cotton|\bgsm\b|কাপড|কাপড়|ফেব্রিক|ম্যাটেরিয়াল|কটন|সুতি|detail|বিস্তারিত|original|authentic|আসল|অরিজিনাল/i.test(text)) {
+      // v3.32: a general "is the quality good?" with no details written gets the shop's standard quality line
+      decision = 'send'; replyId = null; flagCode = 'other'; reason = 'quality question: standard reply (' + p.name + ')';
+      outParts = [{ kind: 'text', text: lg === 'bn' ? 'জি, ' + p.name + '-এর মান, উন্নত ফিনিশিং ও টেকসই হওয়ার দিকে আমরা বিশেষ খেয়াল রাখি। কোন কালারের কোন সাইজ নিতে চান?' : 'Yes, we take care of the quality, superior finishing and durability of ' + p.name + '. Which colour and size would you like?' }];
     } else { detTeam = true; flagCode = 'unknown_detail'; reason = 'details question (' + p.name + '): no details written in this language - left to the team'; }
   } else {
     const o = match(text, rows, 'whatsapp', prods, ctxProd);

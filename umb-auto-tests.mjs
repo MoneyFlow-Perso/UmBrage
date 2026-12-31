@@ -116,6 +116,9 @@ const CASES = [
   ['"Eigulai den tahole" after a price asks colour and size', {}, [J, 'Eigulai den tahole'], (l) => /কোন কালারের/.test(l.reply)],
   ['where is my parcel is sent', {}, ['amar parcel kothay?'], (l) => /টিম/.test(l.reply)],
   ['unsold item, casual wording', {}, ['Do you guys have shirts!'], (l) => /do not have Shirt/.test(l.reply)],
+  ['quality question with no details gets the standard line', {}, [J, 'Is the quality good?'], (l) => /superior finishing/.test(l.reply)],
+  ['quality question in Banglish', {}, [J, 'quality kemon?'], (l) => /ফিনিশিং/.test(l.reply)],
+  ['picture request is answered and sent', {}, [J, 'chobi den'], (l) => /ছবি পাঠাবে/.test(l.reply)],
   ['silent after a person replied', { person: true }, [J], () => sentOut.length === 0],
 ];
 

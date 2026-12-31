@@ -2584,7 +2584,7 @@ let oldChange = false; // asks to add to / change the finished order -> staff
     return q9('পেমেন্টের বিষয়টি আমাদের টিম আপনাকে জানাবে।', 'Our team will tell you about payment.', true, 'cod_team');
   }
   if (short && /^(?:(?:eta|ta|product(?:ta)?)\s+)?(?:original|authentic|আসল|অরিজিনাল)(?:\s+(?:naki|ki|kina|তো|কিনা|নাকি))?\s*[?？]*$/i.test(c9)) return q9('এই বিষয়টি আমাদের টিম আপনাকে জানাবে।', 'Our team will answer this for you.', true, 'original_team');
-  if (short && /(?<![a-z])(?:picture|pic|photo|chobi|sobi)(?![a-z])|ছবি/i.test(c9) && /den|dao|din|pathan|send|dekhan|দিন|দেন|পাঠান|দেখান/i.test(c9)) return q9('জি, আমাদের টিম আপনাকে ছবি পাঠাবে।', 'Sure, our team will send you a picture.', true, 'picture_team');
+  if (short && /(?<![a-z])(?:picture|pic|photo|chobi|sobi)(?![a-z])|ছবি/i.test(c9) && /den|dao|din|pathan|send|dekhan|দিন|দেন|পাঠান|দেখান/i.test(c9)) return J({ text: EN ? 'Sure, our team will send you a picture.' : 'জি, আমাদের টিম আপনাকে ছবি পাঠাবে।', language: EN ? 'en' : 'bn', intent: 'general', result: 'OK', needs_human: true, reason: 'other', staff_note: 'Customer asked for a picture - please send one.', model: 'rules', left: t.data, script_ok: true, fixes: ['picture_team'] });
   const qual = /quality\s*(?:kemon|kmn|how)|how is the quality|কোয়ালিটি কেমন|মান কেমন/i.test(c9), pick = /(?<![a-z])(?:konta|kontha|which one)(?![a-z]).*(?:valo|bhalo|better|best)|কোনটা ভালো/i.test(c9);
   if (short && (qual || pick)) {
     const nm = namedProds(c9, prods)[0]?.name ?? hand;
