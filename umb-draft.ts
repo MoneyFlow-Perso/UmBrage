@@ -2033,7 +2033,7 @@ const QTY_ASK = new RegExp('\\b(give me|send me|send|want|need|take|order)\\s+([
         c = c.slice(fix[0].length).replace(/\bhobe\b|হবে/gi, 'nibo');
         if (shown && want.length === 1 && want[0].name !== shown && /\bnibo\b/i.test(c) && /আপনার অর্ডার|your order/i.test(String(asked?.content ?? ''))) c = shown + ' bad den, ' + c;
       }
-      if (asked && shown && /কোন কালারের|কোন সাইজ|which (colou?r|size)/i.test(String(asked.content)) && /^\s*(ji+|jee|জি|((ei|e|oi)\s*(gula|guloi?|gulai|ta|tai)|eta|etai|এটা|এটাই|এগুলো|এগুলোই)\s*(ta\s+)?(den|din|dao|দিন|দেন|দাও))\s*[.!।]*\s*$/i.test(c)) c = shown + ' nibo';
+      if (asked && shown && /কোন কালারের|কোন সাইজ|which (colou?r|size)/i.test(String(asked.content)) && /^\s*(?:(?:tahole|taile|ok|okay|accha|acha|thik\s*ache|তাহলে|ঠিক\s*আছে)[\s,]+)?(ji+|jee|জি|((ei|e|oi)\s*(gula|guloi?|gulai|ta|tai)|eta|etai|এটা|এটাই|এগুলো|এগুলোই)\s*(ta\s+)?(den|din|dao|দিন|দেন|দাও))(?:\s+(?:tahole|taile|vai|bhai|apu|please|plz|তাহলে|ভাই|আপু))*\s*[.!।]*\s*$/i.test(c)) c = shown + ' nibo';
       x.content = c;
     });
 for (const x of msgs) if (x.role === 'user') x.content = String(x.content).replace(QTY_ASK, (_m: string, a: string, n: string) => a + ' ' + (['one', 'two', 'three', 'four', 'five'].indexOf(n.toLowerCase()) + 1 || n) + ' pcs ');
@@ -3002,7 +3002,7 @@ const cBn = CHAT_LANG ? CHAT_LANG === 'bn' : enNow ? false : custBn(lastUser) ||
           const asks = /[?？]|\b(ache|ase|achhe|available|stock|nei|nai|nae|hobe|dam|price|koto|nibo|nebo|lagbe|chai|want|need|buy|order|dekhan|dekhi|show)\b|do\s+(you|u)\s+(have|sell)|have\s+(you|u)|আছে|নেই|দাম|কত|নিব|নেব|চাই|লাগবে|হবে|দেখ/i.test(said);
           if (miss && !ours && !teeTalk && asks) {
             const names = prods.slice(0, 6).map((p: any) => String(p.name));
-            return J({ text: addGreeting(L(`দুঃখিত, ${miss[1]} এখন আমাদের কাছে নেই। আমাদের পণ্য: ${joinL(names)}। কোনটি দেখতে চান?`, `Sorry, we do not have ${miss[1]} right now. We have ${joinL(names)}. Which one would you like to see?`)), language: cBn ? 'bn' : 'en', intent: 'stock', needs_human: false, reason: null, model: 'rules', left: t.data, script_ok: true, fixes: ['code_more', 'product_missing'], session: sess });
+            return J({ text: addGreeting(L(`দুঃখিত, ${miss[1]} এখন আমাদের কাছে নেই। আমাদের পণ্য: ${joinL(names)}। কোনটি দেখতে চান?`, `Sorry, we do not have ${miss[1]} right now. We have ${joinL(names)}. Which one would you like to see?`)), language: cBn ? 'bn' : 'en', intent: 'stock', needs_human: false, reason: null, model: 'rules', left: t.data, script_ok: true, result: 'OK', fixes: ['code_more', 'product_missing'], session: sess });
           }
         }
 // v9.2: the same colour / size question a third time (both wordings already said): nothing is sent to the customer and no AI is asked; the chat is held for the team with a note.
@@ -3252,7 +3252,7 @@ const namesP = prods.slice(0, 6).map((p: any) => String(p.name));
 const mpShow = /^[a-z]/i.test(missP[1]) ? missP[1].charAt(0).toUpperCase() + missP[1].slice(1) : missP[1];
 const tP = L(`দুঃখিত, ${mpShow} এখন আমাদের কাছে নেই। আমাদের পণ্য: ${joinL(namesP)}। কোনটি দেখতে চান?`, `Sorry, we do not have ${mpShow} right now. We have ${joinL(namesP)}. Which one would you like to see?`);
 if (!prevA.some((pv) => similar(pv, tP)))
-return J({ text: addGreeting(tP), language: cBn ? 'bn' : 'en', intent: 'stock', needs_human: false, reason: null, model: 'rules', left: t.data, script_ok: true, fixes: ['code_more', 'product_missing'], session: sess });
+return J({ text: addGreeting(tP), language: cBn ? 'bn' : 'en', intent: 'stock', needs_human: false, reason: null, model: 'rules', left: t.data, script_ok: true, result: 'OK', fixes: ['code_more', 'product_missing'], session: sess });
 } }
 if (!sess?.product && !sess?.products_mentioned && !leavingLike && !general && ASKY_RE.test(fresh)) return stay('pre:product', 'other');
                                                                                                                                                                                                                                                                         }

@@ -112,6 +112,9 @@ const CASES = [
   ['simulated chat is never sent to', { sim: true }, [J], () => sentOut.length === 0],
   ['opted-out customer is never sent to', { out: true }, [J], () => sentOut.length === 0],
   ['auto OFF sends nothing', { off: true }, [J], () => sentOut.length === 0],
+  ['unsold item is really sent', {}, ['Do you have shirts?'], (l) => /do not have Shirt/.test(l.reply)],
+  ['"Eigulai den tahole" after a price asks colour and size', {}, [J, 'Eigulai den tahole'], (l) => /কোন কালারের/.test(l.reply)],
+  ['where is my parcel is sent', {}, ['amar parcel kothay?'], (l) => /টিম/.test(l.reply)],
   ['silent after a person replied', { person: true }, [J], () => sentOut.length === 0],
 ];
 
