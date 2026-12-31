@@ -1233,6 +1233,11 @@ const discQ = isDiscQ(text);
       decision = 'send'; replyId = null; flagCode = 'other'; reason = 'picture request: sent photos of ' + p.name;
       outParts = [{ kind: 'text', text: lg === 'bn' ? 'জি, ' + p.name + '-এর ছবি পাঠাচ্ছি। কোন কালারের কোন সাইজ নিতে চান?' : 'Sure, here are the photos of ' + p.name + '. Which colour and size would you like?' },
         ...list.slice(0, 3).map((r: any) => ({ kind: 'photo' as const, path: String(r.path) }))];
+    } else {
+      // v3.34: no saved photo for this product (or colour) -> say the team will send it, flag the chat, never leave it to the AI
+      decision = 'send'; replyId = null; flagAfter = true; flagCode = 'other';
+      reason = 'picture request: NO PHOTO SAVED for ' + p.name + (want ? ' in that colour' : '') + ' - please send one';
+      outParts = [{ kind: 'text', text: lg === 'bn' ? 'জি, আমাদের টিম আপনাকে ' + p.name + '-এর ছবি পাঠাবে।' : 'Sure, our team will send you a picture of ' + p.name + '.' }];
     }
   } else if (/quality|মান\s*কেমন|(?:valo|bhalo)\s*(?:hobe|hbe|to)\b|ভালো\s*(?:হবে|তো)|\bis\s+(?:it|this|the\s+\w+)\s+good\b|fabric|material|\bgsm\b|\bcotton\b|\bkapor\b|\bdetails?\b|কোয়ালিটি|কাপ(?=[\u09A1\u09DC\u09B0])|ফেব্রিক|ম্যাটেরিয়াল|কটন|সুতি|বিস্তারিত/i.test(text)
     && !/delivery|order|return|exchange|bad|poor|kharap|damage|problem|complain|ডেলিভারি|অর্ডার|রিটার্ন|এক্সচেঞ্জ|খারাপ|বাজে|সমস্যা|নষ্ট/i.test(text)
