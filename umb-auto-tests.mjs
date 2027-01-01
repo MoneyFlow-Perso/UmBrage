@@ -79,8 +79,13 @@ function shop(o) {
   const prods = [['Jacket', 2000], ['Hoodie', 1200], ['Trouser', 1050]].map(([name, price], i) => ({ id: 'p' + (i + 1), product_id: 'p' + (i + 1), business_id: 'b', code: null, name, price, description: '', details_bn: '', active: true }));
   const vars = [];
   for (const p of prods) for (const color of ['Black', 'Navy']) for (const size of ['M', 'L']) vars.push({ id: 'v' + vars.length, variant_id: 'v' + vars.length, product_id: p.id, business_id: 'b', color, size, active: true, ok: true, in_stock: true, left_qty: 10 });
+  if (o.one) { // Jacket comes in Black only, M L XL
+    for (let i = vars.length - 1; i >= 0; i--) if (vars[i].product_id === 'p1') vars.splice(i, 1);
+    for (const size of ['M', 'L', 'XL']) vars.push({ id: 'vj' + size, variant_id: 'vj' + size, product_id: 'p1', business_id: 'b', color: 'Black', size, active: true, ok: true, in_stock: true, left_qty: 10 });
+    if (o.sold) for (const size of ['M', 'L']) vars.push({ id: 'vn' + size, variant_id: 'vn' + size, product_id: 'p1', business_id: 'b', color: 'Navy', size, active: true, ok: true, in_stock: false, left_qty: 0 });
+  }
   db = {
-    umb_products: prods, umb_ai_products: prods, umb_variants: vars, umb_ai_variants: vars, umb_stock: vars.map((v) => ({ business_id: 'b', variant_id: v.id, qty: 10 })),
+    umb_products: prods, umb_ai_products: prods, umb_variants: vars, umb_ai_variants: vars, umb_stock: vars.map((v) => ({ business_id: 'b', variant_id: v.id, qty: v.left_qty })),
     umb_settings: [{ business_id: 'b', auto_mode: true, show_stock: 'yn', show_sizes: true, delivery_dhaka: 60, delivery_outside: 120, delivery: 'ঢাকা ৳৬০, ঢাকার বাইরে ৳১২০', holding_reply: '', brain_live: ['pay', 'price', 'order', 'other', 'free'] }],
     umb_conversations: [{ id: 'c', business_id: 'b', channel: 'whatsapp', customer_id: 'k', identity_id: 'i', last_inbound_at: new Date(Date.now() - (o.age || 0) * 3600e3).toISOString() }],
     umb_identities: [{ id: 'i', external_id: o.sim ? 'sim-1' : '8801700000000', opted_out_at: o.out ? new Date().toISOString() : null }],
@@ -151,6 +156,11 @@ const CASES = [
   ['"delivery hobe?" is still delivery', {}, [J, 'delivery hobe?'], (l) => /ডেলিভারি/.test(l.reply) && !/আছে\./.test(l.reply)],
   ...[['only Navy L', 1], ['both', 2], ['দুটোই', 2], ['duita', 2], ['duitai', 2], ['Navy ta den', 1]].map(([ans, n]) => ['another colour swiped asks first; "' + ans + '" gives ' + n + ' line(s)', PICS, [J, 'Black L', 'Jacket chobi den', ['Eita nebo', onPhoto('p1', 'Navy')], ans, WHO], () => orders.length === 1 && orders[0].p_items.length === n && orders[0].p_items.some((i) => i.color === 'Navy')]),
   ['the same colour swiped again is not counted twice', PICS, [J, 'Black M 1 ta nibo', 'Jacket chobi den', ['Eita nebo', onPhoto('p1', 'Black')], WHO], () => orders.length === 1 && orders[0].p_items.length === 1 && orders[0].p_items[0].qty === 1],
+  ['a photo with no words that matches a product is answered as availability', {}, [['[image]', null, { media_id: 'x1', referral: { source_id: 's1' } }]], (l) => /Hoodie/.test(l.reply) && /স্টকে আছে/.test(l.reply)],
+  ['after that photo, colour and size make the order', {}, [['[image]', null, { media_id: 'x1', referral: { source_id: 's1' } }], 'Black M 1 ta', WHO], () => orders.length === 1 && orders[0].p_items[0].product_name === 'Hoodie'],
+  ['sold-out second colour: "L hobe" does not ask which colour', { one: true, sold: true }, [J, 'L Hobe !'], (l) => /Black L/.test(l.reply) && !/কোন কালার/.test(l.reply)],
+  ...['Thak eitai den', 'Ji koren', 'Ekto agei apnake bolesi to !!', 'ok confirm koren'].map((t) => ['"' + t + '" after a side question asks only for the details', { one: true, sold: true }, [J, 'L Hobe', 'Kono offer ba discount Ase !', t], (l) => /Black L/.test(l.reply) && /ফোন/.test(l.reply) && !/কোন কালার/.test(l.reply)]),
+  ['details after that go-ahead make the order', { one: true, sold: true }, [J, 'L Hobe', 'Kono offer ba discount Ase !', 'Thak eitai den', 'Ji koren', WHO], () => orders.length === 1 && orders[0].p_items.length === 1 && orders[0].p_items[0].qty === 1 && orders[0].p_items[0].size === 'L'],
   ['silent after a person replied', { person: true }, [J], () => sentOut.length === 0],
 ];
 

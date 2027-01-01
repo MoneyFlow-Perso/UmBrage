@@ -7,7 +7,7 @@
 // v3.4 (audit): never sends a reply with broken letters (Arabic, Thai, accented Latin) - holds it for the team instead; sizes: single digits (shoes 7, 8), half sizes (8.5), capital single letters (M, L), phone / house numbers are not sizes; label "সাইজ 32"; Banglish and two-word colours; "Shirt" no longer matches "T-Shirt"; salam answered; one automatic reply per customer message.
 // v3: photo matching. umb-webhook now sends the WhatsApp photo id and any ad/post referral.
 //   The photo is fingerprinted (same dHash as the app) and compared with the marketing photos on Products.
-//   By default this only WRITES WHAT IT FOUND INTO THE AUTO LOG. It changes no reply until you add the secret UMB_PHOTO_USE = 1.
+//   A clear match is used for the reply (and written in the Auto Log). Add the secret UMB_PHOTO_USE = 0 to only log it.
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.45.4';
 import jpeg from 'npm:jpeg-js@0.4.4';
 
@@ -444,7 +444,7 @@ type Extra = {
 type Rgba = { w: number; h: number; data: Uint8Array };
 const MATCH_MAX = 10; // a photo this close (out of 64 bits) counts as the same picture
 const MATCH_GAP = 6;  // and the next product must be at least this much further away
-const USE_PHOTO = Deno.env.get('UMB_PHOTO_USE') === '1';
+const USE_PHOTO = Deno.env.get('UMB_PHOTO_USE') !== '0'; // v3.39: on unless the secret is set to 0
 const lum = (d: Uint8Array, i: number) => 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
 // Cut plain borders (black or white bars of a screenshot), at most 20% from each side.
 function trimBox(im: Rgba): [number, number, number, number] {
@@ -1133,7 +1133,7 @@ async function run(mid: string, ex: Extra) {
   const body = String(m.body ?? '').trim();
     let text = body.replace(/^\[(image|video|document)\]\s*/i, '').trim();
         text = text.replace(/(^|[^A-Za-z])(?:asa|ace|asse|asey|asay|aase|aace|achey|achhe|acche|asce|aache)(?![A-Za-z])(?!\s*(?:kor|rakh))/gi, '$1ase').replace(/আচে/g, 'আছে');
-      const unreadable = !text || /^\[[^\]]+\]$/.test(text);
+      let unreadable = !text || /^\[[^\]]+\]$/.test(text);
         const ukOk: any[] = (await sb.from('umb_unknown_words').select('word,meaning').eq('business_id', biz).eq('status', 'approved').limit(500)).data ?? [];
           if (!unreadable) text = ukMap(text, ukOk);
     // v3.13 (1/2): customers often send 2-3 messages in a row. Wait a few seconds; if a newer message came in this chat, this one is skipped and the newest is answered (it sees the whole chat), so no message is lost to the one-open-reply rule.
@@ -1193,6 +1193,22 @@ async function run(mid: string, ex: Extra) {
       if (q) swipe = '=' + q;
     }
   }
+  // v3.40: the order is already known and the customer says go ahead ("thak eitai den", "ji koren") or "I told you already":
+  // repeat it and ask only for the details. Never ask colour / size again.
+  let goAsk = '';
+  const told = /\b(?:bol[es]?si|bol[e]?chi|boll?am|already\s+(?:told|said))\b|বললাম|বলেছি|বলছি তো/i.test(text);
+  const goOn = /^(?:(?:ok|okay|accha|acha|thik\s+a(?:s|ch)e|ji|jee|hmm|yes|thak|tahole|আচ্ছা|ঠিক আছে|জি|থাক|তাহলে)[\s,]*)*(?:(?:eitai|etai|eta|oitai|oita|এটাই|এটা|ওটাই)[\s,]*)?(?:(?:confirm\s*)?(?:koren|korun|kore\s*den|den|din|dien|pathan|pathiye\s*den|করেন|করুন|করে\s*দিন|দিন|দেন|পাঠান)|confirm|কনফার্ম(?:\s*(?:করেন|করুন))?)\s*[.!।]*$/i.test(text.trim());
+  if (!swipe && !unreadable && (told || goOn) && !(hist[0] && /নাকি|or both/.test(String((hist[0] as any).body ?? '')))) {
+    const own: any = hist.find((x: any) => Date.now() - new Date(x.created_at).getTime() < 6 * 3600 * 1000 && /(?:আপনার অর্ডার|your order)\s*:/i.test(String(x.body ?? '')));
+    const line = own ? /(?:আপনার অর্ডার|your order)\s*:\s*([^।\n]+?(?:টি|×\s*\d+))\s*[।.]/i.exec(String(own.body))?.[1] : '';
+    if (line) {
+      const done = await sb.from('umb_orders').select('status').eq('conversation_id', c.id).gte('created_at', own.created_at).limit(1);
+      if (!(done.data ?? []).length) {
+        goAsk = lang(text) === 'en' ? (told ? 'Sorry about that. ' : 'Sure. ') + 'Your order: ' + line + '. To confirm it, please send your name, phone number and full address.'
+          : (told ? 'দুঃখিত। ' : 'জি অবশ্যই। ') + 'আপনার অর্ডার: ' + line + '। অর্ডার কনফার্ম করতে আপনার নাম, ফোন নম্বর ও সম্পূর্ণ ঠিকানা দিন।';
+      }
+    }
+  }
   if (swipe && !unreadable) {
     const h = LANG_HINT.get(text);
     text = swipe.startsWith('=') ? swipe.slice(1) : swipe + ' ' + text;
@@ -1217,6 +1233,12 @@ async function run(mid: string, ex: Extra) {
 
   // Photo or ad/post -> product. Only used for replies when the secret UMB_PHOTO_USE is 1; otherwise it is just written in the log.
   const pm = await photoMatch(ex, biz, prods, Deno.env.get('WA_ACCESS_TOKEN'));
+  // v3.39: a photo with no words that clearly shows one of our products is read as "is this available?"
+  if (USE_PHOTO && pm?.prod && unreadable && !swipe && /^(\[image\])?$/i.test(text)) {
+    text = pm.prod.name + ' ase?';
+    swipe = '=' + text;
+    unreadable = false;
+  }
   if (USE_PHOTO && pm?.prod && !unreadable) ctxProd = pm.prod;
   // v3.36: a re-sent / screenshot photo with words ("eita nebo"): give the brain the product now, not only from the next message
   if (USE_PHOTO && pm?.prod && !unreadable && !swipe && ex.media_id && !findProd(norm(SW_BN(text)).split(' '), norm(SW_BN(text)), prods)) {
@@ -1457,7 +1479,7 @@ const discQ = isDiscQ(text);
 
     // v3.14 (Phase 1C): the brain (umb-draft) is asked about every message that would only get the holding reply (not "I do not want it" or price pushes - Auto answers those itself). The message gets a TYPE (pay, order, price, other). If that type is LIVE the brain's OK / CLARIFY reply is sent; if not, it is only written in the Auto Log ("brain would say"). A HANDOVER always keeps the holding reply and the team flag.
       // Live types = column umb_settings.brain_live (a list such as ["pay","price"]). Column empty = pay + price. [] = the brain never sends.
-        if (!swAsk && decision === 'hold' && !leaving && !detTeam && (discQ || !bargains(text, pset))) {
+        if (!swAsk && !goAsk && decision === 'hold' && !leaving && !detTeam && (discQ || !bargains(text, pset))) {
             const PAYISH = /payment|paid|advance|bkash|bikash|nagad|rocket|trx|txn|transaction|send\s*money|\bbank\b|\bcod\b|cash\s*on|(?:taka|tk|টাকা)\s*(?:pathai|pathiy|pathal|dil|diy|dis)|(?:pathai|pathiy|pathal)(?:si|sh|chi|chhi|echi|am|lam)\b|trxid|tnx|পাঠিয়েছি|পাঠাইছি|পাঠালাম|পাঠাচ্ছি|টাকা\s*(?:দিয়েছি|দিলাম|দিছি)|পেমেন্ট|বিকাশ|নগদ|রকেট|ট্রানজেকশন|অ্যাডভান্স|এডভান্স|অগ্রিম|আগাম|ব্যাংক|ক্যাশ/i;
                 const ORDERISH = /size|সাইজ|colou?r|\brong\b|রং|রঙ|order|অর্ডার|\b(?:nibo|nebo|nite|kinbo|lagbe|chai|chaichi)\b|নিবো|নেবো|নিতে|লাগবে|চাই/i;
                 const HOBE_ORD = (s: string) => /\S\s+(?:hobe|হবে)[\s.!]*$/i.test(s) && !/^\s*(?:ji+|jee+|ok+|okay|haa?|han|yes|জি|ওকে|হ্যাঁ)\s/i.test(s) && !/[?？]|\b(?:koto|kto|dam|price|charge|delivery|na|nah|ki|kobe|kokhon|kemon)\b|কত|দাম|চার্জ|ডেলিভারি|না|কবে|কখন/i.test(s);
@@ -1505,6 +1527,7 @@ const isLive = live.includes(btype) || freeMode || (timeQ && (bfx.includes('topi
                                                                                                                                                                                                                   } catch (e) { reason = reason + ' · brain: ' + String((e as Error).message ?? e).slice(0, 60); }
                                                                                                                                                                                                                     }
   if (swAsk) { decision = 'send'; outParts = [{ kind: 'text', text: swAsk }]; replyId = null; flagAfter = false; wantOffer = false; restock = null; orderDraft = null; reason = 'another colour swiped: asked instead or both'; }
+  if (goAsk) { decision = 'send'; outParts = [{ kind: 'text', text: goAsk }]; replyId = null; flagAfter = false; wantOffer = false; restock = null; orderDraft = null; reason = 'order already known: asked for the details only'; }
   // v3.31: after a delivery or discount answer, ask the colour / size question again, so the next message is read as the order
   if (decision === 'send' && (discQ || reason.startsWith('delivery charge question')) && /কোন কালারের কোন সাইজ|which colou?r and size/i.test(String((hist[0] as any)?.body ?? ''))) {
     const t = String(outParts[0]?.text ?? '');
