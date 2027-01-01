@@ -34,6 +34,84 @@
 // v9.9: a NEW product ordered on old name / phone / address (sent before an earlier team-will-check summary): ask once "same details as your earlier order?", no draft until answered.
 // v9.8: (1) phone and address already in the chat: the AI is told, and any sentence that asks for them again is taken out (the team-will-check line goes in); (2) no size numbers for the product: one honest line to the customer and a flag for the team, not only the holding message.
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.45.4';
+// v10.49: common ways of saying "I will take it" and "when will it come" are put in the plain form the order reader knows
+function orderWords(t: string): string {
+  const s = t.trim();
+  if (!s || s.includes('\n') || /[0-9০-৯]{8,}|[?？]/.test(s) && !/\b(kobe|kokhon)\b|কবে|কখন/i.test(s)) return t;
+  if (/^(?:ami\s+)?(?:kobe|kokhon)\s+(?:pabo|pabe|paibo|asbe|hate\s+pabo)\s*[?.!]*$|^(?:কবে|কখন)\s*(?:পাবো|পাব|আসবে)\s*[?।!]*$/i.test(s)) return 'delivery time?';
+  const en = /^(?:ok(?:ay)?[, ]+)?(?:i\s*(?:will|'ll|’ll|want to|would like to)\s+(?:take|have|order)|give me)\s+(?!it\b|this\b|that\b)(.+?)[.!]*$/i.exec(s);
+  if (en) return en[1] + ' nibo';
+  const u = s.replace(/^(?:(?:thik\s*a(?:che|se)|accha|acha|ok(?:ay)?|ঠিক আছে|আচ্ছা)[, ]+)(?=.*\b(?:black|white|navy|grey|kalo|sada|xs|s|m|l|xl|xxl)\b)/i, '').replace(/^(?!.*\b(?:ei\w*|eta\w*|oi\w*|og\w*)\b)(.+?)\s+(?:den|din|dao)\s+tahole$/i, '$1 nibo');
+  const bare = /^(?:(?:\d{1,2}\s*(?:ta|pcs?)?|black|white|navy|grey|gray|red|blue|green|cream|maroon|kalo|sada|xs|s|m|l|xl|xxl)[ ,]*){2,}$/i;
+  // only with a counted quantity (1 ta) or a Banglish colour: a plain "Black M" is already read correctly
+  return bare.test(u) && /\b(?:xs|s|m|l|xl|xxl)\b/i.test(u) && (/\d\s*(?:ta|pcs?)\b/i.test(u) && /black|white|navy|grey|gray|red|blue|green|cream|maroon|kalo|sada/i.test(u) || /\b(?:kalo|sada)\b/i.test(u)) ? u + ' nibo' : u;
+}
+// v10.48: misspelled shop words are read as the right word (by sound and by one typing slip), without AI
+const SP_EDIT = 'picture delivery available jacket trouser confirm address discount quality payment exchange lagbe colour'.split(' ');
+const SP_KEY = 'photo price order charge dam koto size black white navy maroon nibo pathan koren'.split(' ');
+const SP_VOWEL = 'chobi lagbe koto'.split(' ');
+const SP_KEEP = new Set('chabi shobi sobi chobbis kotha kata koti kito pite pata pati poth pot put dim dom dum den din dan dao tui ache asi nite nile nibe nebo nibi lage lagba lagbo large charge change orders older odor white while write nave never sizes color deliver delivers lagche lagse laglo lagchilo side site prize pride piece pick pic back block blank lack adress coat cost code come card care cart dear deer deal done down'.split(' '));
+const spKey = (w: string) => w.toLowerCase().replace(/ph/g, 'f').replace(/chh|ch/g, 'C').replace(/([bdgjkst])h/g, '$1').replace(/ck|q|c/g, 'k').replace(/[vw]/g, 'b').replace(/z/g, 'j').replace(/x/g, 'ks').replace(/ee|ey$|ie|y/g, 'i').replace(/oo|ou/g, 'u').replace(/(.)\1+/g, '$1');
+function spOne(a: string, b: string): boolean { // one letter added, missing, changed or swapped; the first letter must agree
+  if (a === b) return true;
+  if (a[0] !== b[0] || Math.abs(a.length - b.length) > 1) return false;
+  let i = 0; while (i < a.length && a[i] === b[i]) i++;
+  const x = a.slice(i), y = b.slice(i);
+  return x.slice(1) === y.slice(1) || x.slice(1) === y || x === y.slice(1) || (x[0] === y[1] && x[1] === y[0] && x.slice(2) === y.slice(2));
+}
+function spellFix(text: string, extra: string[] = [], isEnglish: (w: string) => boolean = () => false): string {
+  // names, phone numbers and addresses are never touched
+  if (/[0-9০-৯]{8,}|\b(name|nam|address|thikana|road|house|thana|village|gram)\b\s*[:,-]|নাম|ঠিকানা/i.test(text)) return text;
+  const shop = extra.flatMap((s) => String(s).toLowerCase().split(/[^a-z]+/)).filter((s) => s.length >= 4);
+  const words = [...new Set([...SP_EDIT, ...SP_KEY, ...SP_VOWEL, ...shop])];
+  return text.replace(/(^|[^A-Za-z0-9#_-])([A-Za-z]{3,})(?![A-Za-z0-9_-])/g, (all: string, pre: string, w: string) => {
+    const l = w.toLowerCase();
+    if (words.includes(l) || words.includes(l.replace(/s$/, '')) || SP_KEEP.has(l) || isEnglish(l)) return all;
+    const k = spKey(l);
+    let hit = words.filter((c) => spKey(c) === k);
+    if (!hit.length && k.length >= 5) hit = words.filter((c) => (SP_EDIT.includes(c) || (shop.includes(c) && c.length >= 6)) && spOne(k, spKey(c)));
+    if (!hit.length && k.length >= 4) { const sk = (s: string) => s.replace(/[aeiou]/g, '_'); hit = words.filter((c) => (SP_VOWEL.includes(c) || shop.includes(c)) && spKey(c).length === k.length && sk(spKey(c)) === sk(k) && spOne(k, spKey(c))); }
+    return hit.length === 1 ? pre + hit[0] : all;
+  });
+}
+// v10.47: a typed photo-stamp code (23B60-NV, #23B60 NV, JKT-BK) is read as the product name and colour
+const CODE_LET: Record<string, string> = { black: 'BK', white: 'WH', navy: 'NV', 'navy blue': 'NV', grey: 'GY', gray: 'GY', cream: 'CR', red: 'RD', blue: 'BL', 'sky blue': 'SB', green: 'GN', olive: 'OL', brown: 'BR', maroon: 'MR', pink: 'PK', yellow: 'YL', beige: 'BG', purple: 'PR', orange: 'OR' };
+const codeLet = (c: string) => { const k = c.trim().toLowerCase(); if (!k) return ''; if (CODE_LET[k]) return CODE_LET[k]; const w = k.split(/\s+/); return (w.length > 1 ? w.map((x) => x[0]).join('') : k.slice(0, 3)).toUpperCase(); };
+async function codeList(db: any, biz: string): Promise<any[]> {
+  try {
+    const p = await db.from('umb_products').select('id,code,name,active').eq('business_id', biz).eq('active', true);
+    const list = (p.data ?? []).filter((x: any) => String(x.code ?? '').replace(/[^A-Za-z0-9]/g, '').length >= 3);
+    if (!list.length) return [];
+    const v = await db.from('umb_variants').select('product_id,color,active').in('product_id', list.map((x: any) => x.id));
+    return list.map((x: any) => {
+      const colours: Record<string, string> = {};
+      for (const r of v.data ?? []) if (r.product_id === x.id && r.active !== false && r.color) colours[codeLet(String(r.color))] = String(r.color);
+      const parts = String(x.code).replace(/^#/, '').toUpperCase().split(/[^A-Z0-9]+/).filter(Boolean);
+      return { name: String(x.name), parts, colours };
+    });
+  } catch { return []; }
+}
+function codeWords(text: string, list: any[]): string {
+  let out = text;
+  const forms: any[] = [];
+  for (const p of list) {
+    forms.push({ p, parts: p.parts, short: false });
+    const s = p.parts.slice(1);
+    if (s.length && s.join('').length >= 3 && list.filter((q: any) => q.parts.slice(1).join('-') === s.join('-')).length === 1) forms.push({ p, parts: s, short: true });
+  }
+  forms.sort((a, b) => b.parts.join('').length - a.parts.join('').length);
+  for (const f of forms) {
+    const lets = Object.keys(f.p.colours).sort((a, b) => b.length - a.length);
+    const core = f.parts.join('[-_ ]?');
+    const re = new RegExp('(^|[^A-Za-z0-9])(#)?' + core + (lets.length ? '(?:[-_ ]?(' + lets.join('|') + '))?' : '()') + '(?![A-Za-z0-9])', 'gi');
+    out = out.replace(re, (all: string, pre: string, hash: string, col: string) => {
+      const mixed = /[A-Z]/.test(f.parts.join('')) && /\d/.test(f.parts.join(''));
+      if (f.short ? !col : !(hash || col || mixed)) return all; // a bare number or word is not a code (it could be a price or a quantity)
+      return pre + f.p.name + (col ? ' ' + f.p.colours[col.toUpperCase()] : '');
+    });
+  }
+  return out;
+}
 const cors = {
     'Access-Control-Allow-Origin': '*',
     'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
@@ -120,7 +198,7 @@ function closedAt(msgs: { role: string; content: string }[]): number {
 const NOT_ADDR = /[?？]|\b(koto|deliver\w*|charge|inside|outside|thaki|baire|vitore|bhitore?)\b|কত|ডেলিভারি|চার্জ|থাকি|বাইরে|ভিতরে/i;
 // a short place such as "Dhamrai, Dhaka" is a full enough address; a district name alone is not
 const shortAddr = (u: string) => !NOT_ADDR.test(u) && tokensOf(u).filter((w) => !/^\d+$/.test(w)).length >= 2 && tokensOf(u).length <= 8 && !!areaOf([{ role: 'user', content: u }]);
-const NOT_NAME = /(^|\s)(না|নাহ|nah|ok|okay|ji|jee|yes|no|na|nai|hmm+|thanks?|thank you|dhonnobad|order|confirm|nibo|nebo|lagbe|den|din|dao|diben|pathan|pathaben|koto|dam|price|ase|ache|vai|bhai|apu|sir|hello|hi|salam|assalamualaikum|delivery|cash|bkash|nagad|cancel|change|size|colou?r|ar|aro|same|ager|age|pore|kobe|kokhon)(\s|$)|(^|\s)(ধন্যবাদ|অর্ডার|কনফার্ম|নিব|নিবো|নেব|নেবো|দিন|দেন|কত|কতো|আছে|ঠিক|আচ্ছা|জি|হ্যাঁ|লাগবে|পাঠান|পাঠাবেন|ভাই|আপু|আগের|একই)(টা|টি)?(?=\s|$)/i; // v10.52: whole words only, so names like উদ্দিন are not rejected
+const NOT_NAME = /(^|\s)(না|নাহ|nah|ok|okay|ji|jee|yes|no|na|nai|hmm+|thanks?|thank you|dhonnobad|order|confirm|nibo|nebo|lagbe|den|din|dao|diben|pathan|pathaben|koto|dam|price|ase|ache|vai|bhai|apu|sir|hello|hi|salam|assalamualaikum|delivery|cash|bkash|nagad|cancel|change|size|colou?r|ar|aro|same|ager|age|pore|kobe|kokhon|payment|pay|kivabe|kibhabe|kemne|korbo|taka|পেমেন্ট|কিভাবে|কীভাবে)(\s|$)|(^|\s)(ধন্যবাদ|অর্ডার|কনফার্ম|নিব|নিবো|নেব|নেবো|দিন|দেন|কত|কতো|আছে|ঠিক|আচ্ছা|জি|হ্যাঁ|লাগবে|পাঠান|পাঠাবেন|ভাই|আপু|আগের|একই)(টা|টি)?(?=\s|$)/i; // v10.52: whole words only, so names like উদ্দিন are not rejected
 function nameIn(msgs: { role: string; content: string }[], prods: any[]): string {
   let found = '', asked = false;
   for (const m of msgs) {
@@ -1947,6 +2025,10 @@ const handleReq = async (req: Request, rq: { shadow: string }) => {
                 .in('status', ['received', 'approved', 'sending', 'sent', 'delivered', 'read'])
                 .order('created_at', { ascending: false }).limit(16);
             const rows = m.data ?? [];
+            const CL = await codeList(sb, biz); for (const x of rows as any[]) if (x.direction === 'in') x.body = codeWords(String(x.body ?? ''), CL);
+            await loadWords(sb, (rows as any[]).map((x) => String(x.body ?? '')));
+            const SN = ((await sb.from('umb_products').select('name').eq('business_id', biz)).data ?? []).map((p: any) => String(p.name));
+            for (const x of rows as any[]) if (x.direction === 'in') x.body = orderWords(spellFix(String(x.body ?? ''), SN, (w) => WL.get(w) === 'en'));
             const newest = rows.length ? Date.parse(rows[0].created_at) : Date.now();
             const CTX_HOURS = 3;
             // v3.4: a customer photo that Auto matched to a product (see Auto Log) is given to the AI as text, so the draft does not say it cannot see it.
@@ -2521,6 +2603,8 @@ let oldChange = false; // asks to add to / change the finished order -> staff
   const set = (v: string) => { msgs[i9] = { ...msgs[i9], content: v }; };
   let c9 = String(msgs[i9].content).trim();
   const q9 = (bn: string, en: string, human: boolean, tag: string) => quick(EN ? en : bn, human, tag);
+// v10.50: "ok den" after "pore janabo" (nothing chosen yet): ask what to send
+if (/^(?:(?:ok(?:ay)?|thik ache|accha)\s+)?(?:den|din|dao|দিন|দেন|দাও)\s*[.!।]*$/i.test(c9) && !sumTxt && msgs.slice(0, i9).some((x) => x.role === 'assistant' && /কোনো সমস্যা নেই|no problem/i.test(String(x.content)))) return q9('জি অবশ্যই। কোন কালারের কোন সাইজ কয়টি করে নিতে চান?', 'Sure. Which colour and size would you like, and how many?', false, 'back_again');
   // 2) "aro 1 ta": one more of the only item in the order
   const more = /^(?:aro|aaro|arekta|আরও|আরো)\s*(\d+|ekta|একটা)?\s*(?:ta|টা|টি|pcs)?(?:\s*(?:den|din|dao|nibo|lagbe|দিন|দেন|নিবো))?\s*[.!।]*$/i.exec(toEn(c9));
   if (more && sumTxt) {
@@ -4535,7 +4619,7 @@ if (!follow && !template && orderNow) {
   if (f.length <= 160 && !team.test(f) && !/01\d{9}/.test(toEn(f)) && (named.length ? ask.test(f) : all9.test(f))) {
     const vrows: any[] = va.data ?? [];
     const ck = pickKey(vrows, /colou?r/i, ['color', 'colour']), zk = pickKey(vrows, /size/i, ['size']);
-    const list = named.length ? named : prods.slice(0, 12);
+    const list = named.length ? named : prods.slice(0, 12); const stockRows: string[] = []; // v10.46: approved layout - intro, price, question, blank line, stock list last
     const blocks = list.map((p: any) => {
       const got = vrows.filter((v: any) => v.product_id === p.product_id && v.in_stock === true);
       const by = new Map<string, string[]>();
@@ -4545,11 +4629,11 @@ if (!follow && !template && orderNow) {
       if (!named.length) return p.name + ' - ' + price;
       if (!got.length) return cBn ? `দুঃখিত, ${p.name} এখন স্টকে নেই।` : `Sorry, ${p.name} is out of stock right now.`;
       const head = cBn ? `${p.name} অর্ডার করতে পারবেন। দাম ${price}।` : `${p.name} is available. Price: ${price}.`;
-      return head + (st.data?.show_sizes === false ? '' : '\n' + (cBn ? 'স্টকে আছে:' : 'In stock:') + '\n' + lines.join('\n'));
+      if (st.data?.show_sizes !== false) stockRows.push((list.length > 1 ? p.name + ':\n' : '') + lines.join('\n')); return head;
     });
     const askQ = cBn ? (named.length ? 'কোন কালারের কোন সাইজ কয়টি করে নিতে চান?' : 'কোন পণ্যটি দেখতে চান?') : (named.length ? 'Which colour and size would you like, and how many?' : 'Which product would you like to see?');
     const hi = msgs.some((x) => x.role !== 'user') ? '' : 'Assalamualaikum! ';
-    const text = hi + (cBn ? 'জি, ' : '') + (named.length ? blocks.join('\n\n') : (cBn ? 'আমাদের কাছে আছে:' : 'We have:') + '\n' + blocks.join('\n')) + '\n\n' + askQ;
+    const text = hi + (cBn ? 'জি, ' : '') + (named.length ? blocks.join('\n\n') : (cBn ? 'আমাদের কাছে আছে:' : 'We have:') + '\n' + blocks.join('\n')) + (named.length ? ' ' : '\n\n') + askQ + (stockRows.length ? '\n\n' + (cBn ? 'স্টকে আছে:' : 'In stock:') + '\n' + stockRows.join('\n') : '');
     return new Response(JSON.stringify({ result: 'OK', text, needs_human: false, intent: 'general', language: cBn ? 'bn' : 'en', fixes: ['catalogue', 'result:OK'], left: t.data }), { status: 200, headers: { ...cors, 'Content-Type': 'application/json' } });
   }
 }

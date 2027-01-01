@@ -77,6 +77,8 @@ await load(draftFile, (h) => { draftServe = h; });
 function shop(o) {
   seq = 0; clock = 0; sentOut = []; orders = [];
   const prods = [['Jacket', 2000], ['Hoodie', 1200], ['Trouser', 1050]].map(([name, price], i) => ({ id: 'p' + (i + 1), product_id: 'p' + (i + 1), business_id: 'b', code: null, name, price, description: '', details_bn: '', active: true }));
+  const payInfo = o.pay ? [{ business_id: 'b', cod_enabled: true, bkash_number: '01700000001', bkash_kind: 'personal' }] : [];
+  if (o.codes) { prods[0].code = '#23B60'; prods[1].code = 'D01-HOD'; }
   const vars = [];
   for (const p of prods) for (const color of ['Black', 'Navy']) for (const size of ['M', 'L']) vars.push({ id: 'v' + vars.length, variant_id: 'v' + vars.length, product_id: p.id, business_id: 'b', color, size, active: true, ok: true, in_stock: true, left_qty: 10 });
   if (o.one) { // Jacket comes in Black only, M L XL
@@ -85,6 +87,7 @@ function shop(o) {
     if (o.sold) for (const size of ['M', 'L']) vars.push({ id: 'vn' + size, variant_id: 'vn' + size, product_id: 'p1', business_id: 'b', color: 'Navy', size, active: true, ok: true, in_stock: false, left_qty: 0 });
   }
   db = {
+    umb_payment_info: payInfo,
     umb_products: prods, umb_ai_products: prods, umb_variants: vars, umb_ai_variants: vars, umb_stock: vars.map((v) => ({ business_id: 'b', variant_id: v.id, qty: v.left_qty })),
     umb_settings: [{ business_id: 'b', auto_mode: true, show_stock: 'yn', show_sizes: true, delivery_dhaka: 60, delivery_outside: 120, delivery: 'ঢাকা ৳৬০, ঢাকার বাইরে ৳১২০', holding_reply: '', brain_live: ['pay', 'price', 'order', 'other', 'free'] }],
     umb_conversations: [{ id: 'c', business_id: 'b', channel: 'whatsapp', customer_id: 'k', identity_id: 'i', last_inbound_at: new Date(Date.now() - (o.age || 0) * 3600e3).toISOString() }],
@@ -131,6 +134,24 @@ const CASES = [
   ['picture request is answered and sent', {}, [J, 'chobi den'], (l) => /ছবি পাঠাবে|টিম আপনাকে .*ছবি পাঠাবে/.test(l.reply)],
   ['no saved photo: the team is asked to send one', {}, [J, 'photo den'], (l) => /ছবি পাঠাবে|টিম আপনাকে .*ছবি পাঠাবে/.test(l.reply)],
   ['photo asked in other words', {}, [J, 'can you show me'], (l) => /ছবি পাঠাবে|show|team/i.test(l.reply)],
+  ['mistyped photo request chibi', PICS, ['Jacket er aro chibi Ase !'], (l) => { console.log('OUT', JSON.stringify(l)); return !/অর্ডার করতে পারবেন/.test(l.reply||''); }],
+  ['mistyped photo request choby', PICS, ['Jacket er aro choby Ase !'], (l) => { console.log('OUT', JSON.stringify(l)); return !/অর্ডার করতে পারবেন/.test(l.reply||''); }],
+  ['mistyped photo request chovi', PICS, ['Jacket er aro chovi Ase !'], (l) => { console.log('OUT', JSON.stringify(l)); return !/অর্ডার করতে পারবেন/.test(l.reply||''); }],
+  ['typed code with colour', { codes: true }, ['23B60-NV ase?'], (l) => /Navy/.test(l.reply) && /Jacket|সাইজ/.test(l.reply)],
+  ['typed code then size makes an order', { codes: true }, ['#23B60 NV', 'M 1 ta nibo', WHO], (l) => orders.length === 1 && orders[0].p_items[0].color === 'Navy' && orders[0].p_items[0].product_id === 'p1'],
+  ['typed code in one line', { codes: true }, ['23b60-bk L 1 ta nibo', WHO], (l) => orders.length === 1 && orders[0].p_items[0].color === 'Black' && orders[0].p_items[0].size === 'L'],
+  ['short code', { codes: true }, ['HOD-BK dam koto?'], (l) => /১২০০|1200/.test(l.reply)],
+  ['misspelled product and price', {}, ['hudi er pprice koto?'], (l) => /১২০০|1200/.test(l.reply)],
+  ['misspelled order', {}, ['Jakat Black M 1 ta laagbe', WHO], (l) => orders.length === 1 && orders[0].p_items[0].product_id === 'p1'],
+  ['a name is not respelled', {}, ['Jacket Black M 1 ta nibo', 'নাম: Nobi Hoque\nফোন: 01712345678\nঠিকানা: Mirpur 10, Dhaka'], (l) => orders.length === 1 && orders[0].p_name === 'Nobi Hoque'],
+  ['I will take it after a question', {}, ['how much is the trouser', 'delivery time?', 'ok I will take black M', WHO], (l) => orders.length === 1 && orders[0].p_items[0].product_id === 'p3'],
+  ['colour size 1ta after a discount question', {}, ['jacket koto', 'discount ache?', 'Black M 1ta', WHO], (l) => orders.length === 1 && orders[0].p_items[0].product_id === 'p1'],
+  ['hoddie navi L is an order', {}, ['hoddie navi L 1 ta', WHO], (l) => orders.length === 1 && orders[0].p_items[0].product_id === 'p2'],
+  ['cash on delivery is answered', { pay: true }, ['Jacket lagbe', 'cash on delivery ache?'], (l) => /ক্যাশ অন ডেলিভারি/.test(l.reply)],
+  ['how to pay is not taken as a name', { pay: true }, ['hoodie Navy L 1 ta', 'payment kivabe korbo'], (l) => !/নাম পেয়েছি/.test(l.reply) && /বিকাশ|ক্যাশ/.test(l.reply)],
+  ['confirm korsen is answered', {}, ['hoodie Black M 1 ta', WHO, 'confirm korsen?'], (l) => /কনফার্ম হলে/.test(l.reply)],
+  ['a new address is acknowledged', {}, ['hoodie Black M 1 ta', WHO, 'address change korbo', 'House 9 Banani Dhaka'], (l) => /নতুন ঠিকানা পেয়েছি/.test(l.reply)],
+  ['ok den after pore janabo', {}, ['hoodie lagbe', 'pore janabo', 'ok den'], (l) => /কোন কালারের/.test(l.reply)],
   ['swipe "Eita nebo" on a Navy Jacket photo', PICS, ['Jacket chobi den', ['Eita nebo', onPhoto('p1', 'Navy')]], (l) => /Jacket|সাইজ/.test(l.reply) && /Navy/.test(l.reply)],
   ['swipe on a photo with a size gives that product and colour', PICS, ['Jacket chobi den', ['eta M 1 ta den', onPhoto('p1', 'Navy')]], (l) => /Jacket/.test(l.reply) && /Navy M/.test(l.reply) && !/Black M/.test(l.reply)],
   ['swipe in Bangla', PICS, ['Jacket chobi den', ['এইটা M ১টা দিন', onPhoto('p1', 'Black')]], (l) => /Jacket/.test(l.reply) && /Black M/.test(l.reply)],
@@ -156,6 +177,9 @@ const CASES = [
   ['"delivery hobe?" is still delivery', {}, [J, 'delivery hobe?'], (l) => /ডেলিভারি/.test(l.reply) && !/আছে\./.test(l.reply)],
   ...[['only Navy L', 1], ['both', 2], ['দুটোই', 2], ['duita', 2], ['duitai', 2], ['Navy ta den', 1]].map(([ans, n]) => ['another colour swiped asks first; "' + ans + '" gives ' + n + ' line(s)', PICS, [J, 'Black L', 'Jacket chobi den', ['Eita nebo', onPhoto('p1', 'Navy')], ans, WHO], () => orders.length === 1 && orders[0].p_items.length === n && orders[0].p_items.some((i) => i.color === 'Navy')]),
   ['the same colour swiped again is not counted twice', PICS, [J, 'Black M 1 ta nibo', 'Jacket chobi den', ['Eita nebo', onPhoto('p1', 'Black')], WHO], () => orders.length === 1 && orders[0].p_items.length === 1 && orders[0].p_items[0].qty === 1],
+  ['photo reply keeps the approved layout', {}, [['[image] ei ta nite chai', null, { media_id: 'x1', referral: { source_id: 's1' } }]], (l) => { return /চান\?\n\nস্টকে আছে:\n/.test(l.reply); }],
+  ['photo without words keeps the approved layout', {}, [['[image]', null, { media_id: 'x1', referral: { source_id: 's1' } }]], (l) => { return /চান\?\n\nস্টকে আছে:\n/.test(l.reply); }],
+  ['catalogue question keeps the approved layout', {}, ['Hoodie lagbe'], (l) => { return /চান\?\n\nস্টকে আছে:\n/.test(l.reply); }],
   ['a photo with no words that matches a product is answered as availability', {}, [['[image]', null, { media_id: 'x1', referral: { source_id: 's1' } }]], (l) => /Hoodie/.test(l.reply) && /স্টকে আছে/.test(l.reply)],
   ['after that photo, colour and size make the order', {}, [['[image]', null, { media_id: 'x1', referral: { source_id: 's1' } }], 'Black M 1 ta', WHO], () => orders.length === 1 && orders[0].p_items[0].product_name === 'Hoodie'],
   ['sold-out second colour: "L hobe" does not ask which colour', { one: true, sold: true }, [J, 'L Hobe !'], (l) => /Black L/.test(l.reply) && !/কোন কালার/.test(l.reply)],

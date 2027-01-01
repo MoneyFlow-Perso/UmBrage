@@ -13,6 +13,84 @@ import jpeg from 'npm:jpeg-js@0.4.4';
 
 const GRAPH = 'https://graph.facebook.com/v27.0';
 const sb = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!);
+// v10.49: common ways of saying "I will take it" and "when will it come" are put in the plain form the order reader knows
+function orderWords(t: string): string {
+  const s = t.trim();
+  if (!s || s.includes('\n') || /[0-9০-৯]{8,}|[?？]/.test(s) && !/\b(kobe|kokhon)\b|কবে|কখন/i.test(s)) return t;
+  if (/^(?:ami\s+)?(?:kobe|kokhon)\s+(?:pabo|pabe|paibo|asbe|hate\s+pabo)\s*[?.!]*$|^(?:কবে|কখন)\s*(?:পাবো|পাব|আসবে)\s*[?।!]*$/i.test(s)) return 'delivery time?';
+  const en = /^(?:ok(?:ay)?[, ]+)?(?:i\s*(?:will|'ll|’ll|want to|would like to)\s+(?:take|have|order)|give me)\s+(?!it\b|this\b|that\b)(.+?)[.!]*$/i.exec(s);
+  if (en) return en[1] + ' nibo';
+  const u = s.replace(/^(?:(?:thik\s*a(?:che|se)|accha|acha|ok(?:ay)?|ঠিক আছে|আচ্ছা)[, ]+)(?=.*\b(?:black|white|navy|grey|kalo|sada|xs|s|m|l|xl|xxl)\b)/i, '').replace(/^(?!.*\b(?:ei\w*|eta\w*|oi\w*|og\w*)\b)(.+?)\s+(?:den|din|dao)\s+tahole$/i, '$1 nibo');
+  const bare = /^(?:(?:\d{1,2}\s*(?:ta|pcs?)?|black|white|navy|grey|gray|red|blue|green|cream|maroon|kalo|sada|xs|s|m|l|xl|xxl)[ ,]*){2,}$/i;
+  // only with a counted quantity (1 ta) or a Banglish colour: a plain "Black M" is already read correctly
+  return bare.test(u) && /\b(?:xs|s|m|l|xl|xxl)\b/i.test(u) && (/\d\s*(?:ta|pcs?)\b/i.test(u) && /black|white|navy|grey|gray|red|blue|green|cream|maroon|kalo|sada/i.test(u) || /\b(?:kalo|sada)\b/i.test(u)) ? u + ' nibo' : u;
+}
+// v10.48: misspelled shop words are read as the right word (by sound and by one typing slip), without AI
+const SP_EDIT = 'picture delivery available jacket trouser confirm address discount quality payment exchange lagbe colour'.split(' ');
+const SP_KEY = 'photo price order charge dam koto size black white navy maroon nibo pathan koren'.split(' ');
+const SP_VOWEL = 'chobi lagbe koto'.split(' ');
+const SP_KEEP = new Set('chabi shobi sobi chobbis kotha kata koti kito pite pata pati poth pot put dim dom dum den din dan dao tui ache asi nite nile nibe nebo nibi lage lagba lagbo large charge change orders older odor white while write nave never sizes color deliver delivers lagche lagse laglo lagchilo side site prize pride piece pick pic back block blank lack adress coat cost code come card care cart dear deer deal done down'.split(' '));
+const spKey = (w: string) => w.toLowerCase().replace(/ph/g, 'f').replace(/chh|ch/g, 'C').replace(/([bdgjkst])h/g, '$1').replace(/ck|q|c/g, 'k').replace(/[vw]/g, 'b').replace(/z/g, 'j').replace(/x/g, 'ks').replace(/ee|ey$|ie|y/g, 'i').replace(/oo|ou/g, 'u').replace(/(.)\1+/g, '$1');
+function spOne(a: string, b: string): boolean { // one letter added, missing, changed or swapped; the first letter must agree
+  if (a === b) return true;
+  if (a[0] !== b[0] || Math.abs(a.length - b.length) > 1) return false;
+  let i = 0; while (i < a.length && a[i] === b[i]) i++;
+  const x = a.slice(i), y = b.slice(i);
+  return x.slice(1) === y.slice(1) || x.slice(1) === y || x === y.slice(1) || (x[0] === y[1] && x[1] === y[0] && x.slice(2) === y.slice(2));
+}
+function spellFix(text: string, extra: string[] = [], isEnglish: (w: string) => boolean = () => false): string {
+  // names, phone numbers and addresses are never touched
+  if (/[0-9০-৯]{8,}|\b(name|nam|address|thikana|road|house|thana|village|gram)\b\s*[:,-]|নাম|ঠিকানা/i.test(text)) return text;
+  const shop = extra.flatMap((s) => String(s).toLowerCase().split(/[^a-z]+/)).filter((s) => s.length >= 4);
+  const words = [...new Set([...SP_EDIT, ...SP_KEY, ...SP_VOWEL, ...shop])];
+  return text.replace(/(^|[^A-Za-z0-9#_-])([A-Za-z]{3,})(?![A-Za-z0-9_-])/g, (all: string, pre: string, w: string) => {
+    const l = w.toLowerCase();
+    if (words.includes(l) || words.includes(l.replace(/s$/, '')) || SP_KEEP.has(l) || isEnglish(l)) return all;
+    const k = spKey(l);
+    let hit = words.filter((c) => spKey(c) === k);
+    if (!hit.length && k.length >= 5) hit = words.filter((c) => (SP_EDIT.includes(c) || (shop.includes(c) && c.length >= 6)) && spOne(k, spKey(c)));
+    if (!hit.length && k.length >= 4) { const sk = (s: string) => s.replace(/[aeiou]/g, '_'); hit = words.filter((c) => (SP_VOWEL.includes(c) || shop.includes(c)) && spKey(c).length === k.length && sk(spKey(c)) === sk(k) && spOne(k, spKey(c))); }
+    return hit.length === 1 ? pre + hit[0] : all;
+  });
+}
+// v10.47: a typed photo-stamp code (23B60-NV, #23B60 NV, JKT-BK) is read as the product name and colour
+const CODE_LET: Record<string, string> = { black: 'BK', white: 'WH', navy: 'NV', 'navy blue': 'NV', grey: 'GY', gray: 'GY', cream: 'CR', red: 'RD', blue: 'BL', 'sky blue': 'SB', green: 'GN', olive: 'OL', brown: 'BR', maroon: 'MR', pink: 'PK', yellow: 'YL', beige: 'BG', purple: 'PR', orange: 'OR' };
+const codeLet = (c: string) => { const k = c.trim().toLowerCase(); if (!k) return ''; if (CODE_LET[k]) return CODE_LET[k]; const w = k.split(/\s+/); return (w.length > 1 ? w.map((x) => x[0]).join('') : k.slice(0, 3)).toUpperCase(); };
+async function codeList(db: any, biz: string): Promise<any[]> {
+  try {
+    const p = await db.from('umb_products').select('id,code,name,active').eq('business_id', biz).eq('active', true);
+    const list = (p.data ?? []).filter((x: any) => String(x.code ?? '').replace(/[^A-Za-z0-9]/g, '').length >= 3);
+    if (!list.length) return [];
+    const v = await db.from('umb_variants').select('product_id,color,active').in('product_id', list.map((x: any) => x.id));
+    return list.map((x: any) => {
+      const colours: Record<string, string> = {};
+      for (const r of v.data ?? []) if (r.product_id === x.id && r.active !== false && r.color) colours[codeLet(String(r.color))] = String(r.color);
+      const parts = String(x.code).replace(/^#/, '').toUpperCase().split(/[^A-Z0-9]+/).filter(Boolean);
+      return { name: String(x.name), parts, colours };
+    });
+  } catch { return []; }
+}
+function codeWords(text: string, list: any[]): string {
+  let out = text;
+  const forms: any[] = [];
+  for (const p of list) {
+    forms.push({ p, parts: p.parts, short: false });
+    const s = p.parts.slice(1);
+    if (s.length && s.join('').length >= 3 && list.filter((q: any) => q.parts.slice(1).join('-') === s.join('-')).length === 1) forms.push({ p, parts: s, short: true });
+  }
+  forms.sort((a, b) => b.parts.join('').length - a.parts.join('').length);
+  for (const f of forms) {
+    const lets = Object.keys(f.p.colours).sort((a, b) => b.length - a.length);
+    const core = f.parts.join('[-_ ]?');
+    const re = new RegExp('(^|[^A-Za-z0-9])(#)?' + core + (lets.length ? '(?:[-_ ]?(' + lets.join('|') + '))?' : '()') + '(?![A-Za-z0-9])', 'gi');
+    out = out.replace(re, (all: string, pre: string, hash: string, col: string) => {
+      const mixed = /[A-Z]/.test(f.parts.join('')) && /\d/.test(f.parts.join(''));
+      if (f.short ? !col : !(hash || col || mixed)) return all; // a bare number or word is not a code (it could be a price or a quantity)
+      return pre + f.p.name + (col ? ' ' + f.p.colours[col.toUpperCase()] : '');
+    });
+  }
+  return out;
+}
 const J = (o: unknown, s = 200) =>
   new Response(JSON.stringify(o), { status: s, headers: { 'Content-Type': 'application/json' } });
 
@@ -1230,7 +1308,9 @@ async function run(mid: string, ex: Extra) {
   if (/^customer$/i.test(nm)) nm = '';
 
   // What did the customer write? Placeholders such as [image] or [voice message] cannot be read.
-  const body = String(m.body ?? '').trim();
+  const CL = await codeList(sb, c.business_id);
+  await loadWords(sb, [String(m.body ?? '')]);
+  const body = orderWords(spellFix(codeWords(String(m.body ?? '').trim(), CL), prods.map((p: any) => p.name), (w) => WL.get(w) === 'en'));
     let text = body.replace(/^\[(image|video|document)\]\s*/i, '').trim();
         text = text.replace(/(^|[^A-Za-z])(?:asa|ace|asse|asey|asay|aase|aace|achey|achhe|acche|asce|aache)(?![A-Za-z])(?!\s*(?:kor|rakh))/gi, '$1ase').replace(/আচে/g, 'আছে');
       let unreadable = !text || /^\[[^\]]+\]$/.test(text);
@@ -1335,7 +1415,7 @@ async function run(mid: string, ex: Extra) {
     const swOf = new Map<string, string>();
     for (const r of swl.data ?? []) { const mm = SW_TAG.exec(String(r.reason ?? '')); if (mm) swOf.set(String(r.message_id), mm[1] + ' '); }
     for (const x of pv.data ?? []) {
-            const n2 = norm(ukMap((swOf.get(String(x.id)) ?? '') + String(x.body ?? '').replace(/^\[(image|video|document)\]\s*/i, ''), ukOk)).replace(/হুডি\S*/g, 'hoodie').replace(/জ্যাকেট\S*/g, 'jacket').replace(/টি[\s-]*শার্ট\S*/g, 't shirt').replace(/ট্রাউজার\S*/g, 'trouser').replace(/শার্ট\S*/g, 'shirt').replace(/প্যান্ট\S*/g, 'pant');
+            const n2 = norm(ukMap((swOf.get(String(x.id)) ?? '') + codeWords(String(x.body ?? ''), CL).replace(/^\[(image|video|document)\]\s*/i, ''), ukOk)).replace(/হুডি\S*/g, 'hoodie').replace(/জ্যাকেট\S*/g, 'jacket').replace(/টি[\s-]*শার্ট\S*/g, 't shirt').replace(/ট্রাউজার\S*/g, 'trouser').replace(/শার্ট\S*/g, 'shirt').replace(/প্যান্ট\S*/g, 'pant');
       const f = n2 ? findProd(n2.split(' '), n2, prods) : null;
       if (f) { ctxProd = f; break; }
     }
@@ -1470,7 +1550,7 @@ const discQ = isDiscQ(text);
       hold.bn = EXIT.bn; hold.en = EXIT.en;
       reason = 'price objection (' + op.name + '): pushed a third time, polite exit, team flagged';
     }
-  } else if (/(chobi|chhobi|sobi|ছবি|ফটো|পিক(?![\u0980-\u09FF])|পিকচার|photo|\bfoto|\bpho?tu\b|\bpics?\b|\bpik\b|picture|\bpix\b|\bimages?\b|real\s*look|দেখতে\s*(কেমন|চাই)|dekhte\s*(kemon|chai)|\bdekha(n|o|w|ben)\b|দেখান|দেখাবেন|দেখাও|dekhte\s*(pari|parbo|parben)|show\s+me(?!\s+(the\s+)?(price|size|chart|colou?r|stock))|(want|like)\s+to\s+see(?!\s+(the\s+)?(price|size))|(can|may)\s+i\s+see(?!\s+(the\s+)?(price|size))|let\s+me\s+see(?!\s+(the\s+)?(price|size))|দেখতে\s*(পারি|পারবো|পারব))/i.test(text)
+  } else if (/(chobi|chhobi|sobi|\b(?:chibi|choby|chovi|chobbi|cobi|chhabi|chabi|phto|poto|photu|phot|fotu|pikchar|pikcar|picar|piccher|pikture|pictur)\b|ছবি|ফটো|পিক(?![\u0980-\u09FF])|পিকচার|photo|\bfoto|\bpho?tu\b|\bpics?\b|\bpik\b|picture|\bpix\b|\bimages?\b|real\s*look|দেখতে\s*(কেমন|চাই)|dekhte\s*(kemon|chai)|\bdekha(n|o|w|ben)\b|দেখান|দেখাবেন|দেখাও|dekhte\s*(pari|parbo|parben)|show\s+me(?!\s+(the\s+)?(price|size|chart|colou?r|stock))|(want|like)\s+to\s+see(?!\s+(the\s+)?(price|size))|(can|may)\s+i\s+see(?!\s+(the\s+)?(price|size))|let\s+me\s+see(?!\s+(the\s+)?(price|size))|দেখতে\s*(পারি|পারবো|পারব))/i.test(text)
     && !/pathalam|pathaisi|pathiyechi|pathailam|pathiyesi|disi|dilam|পাঠালাম|পাঠিয়েছি|দিলাম|return|exchange|damage|problem|kharap|রিটার্ন|সমস্যা|খারাপ|size\s*chart|সাইজ\s*চার্ট|\b(nibo\s+na|lagbe\s+na)\b|লাগবে\s+না|\b(dam|price|delivery|order|parcel)\b|দাম|ডেলিভারি|অর্ডার/i.test(text)
     && !/\b(ei|this)\s+(chobi|photo|pic|picture)|এই\s*ছবি/i.test(text)
     && (() => { const p = findProd(norm(text).split(' '), norm(text), prods) || ctxProd; return !!p; })()) {
@@ -1623,8 +1703,8 @@ if (!live.includes(btype) && !live.includes('watch') && !freeMode && !timeQ) rea
                                                                                                                 const res = String(bj.result ?? '?');
 const isLive = live.includes(btype) || freeMode || (timeQ && (bfx.includes('topics') || /[0-9০-৯]+\s*(?:ta|টা|টি|pcs)/i.test(text)));
                                                                                                                                 // a payment reply must come from the payment code; a price reply must carry the price (or be a question to the customer)
-                                                                                                                                        const typeOk = discQ || bfx.includes('topics') ? true : btype === 'pay' ? (res === 'OK' && !!payFx) : btype === 'price' ? (res === 'CLARIFY' || /[0-9\u09E6-\u09EF]{3}/.test(btxt)) : true;
-                                                                                                                                                if (isLive && btxt && (res === 'OK' || res === 'CLARIFY') && typeOk) {
+                                                                                                                                        const typeOk = discQ || bfx.includes('topics') ? true : btype === 'pay' ? (res === 'OK' && (!!payFx || bfx.includes('cod_yes'))) : btype === 'price' ? (res === 'CLARIFY' || /[0-9\u09E6-\u09EF]{3}/.test(btxt)) : true;
+                                                                                                                                                if (isLive && btxt && (((res === 'OK' || res === 'CLARIFY') && typeOk) || (res === 'HANDOVER' && bfx.some((x) => x === 'addr_new' || x === 'confirm_asked' || x === 'cod_team')))) { // v10.50: a ready "team will confirm" sentence is sent and the chat is still flagged
                                                                                                                                                           decision = 'send'; outParts = [{ kind: 'text', text: btxt }]; replyId = null; lg = /[\u0980-\u09FF]/.test(btxt) ? 'bn' : 'en';
                                                                                                                                                                     flagAfter = bj.needs_human === true; flagCode = String(bj.reason ?? 'other'); orderDraft = bj.order_draft && typeof bj.order_draft === 'object' ? bj.order_draft : null; cardHint = bj.card ?? null;
                                                                                                                                                                               reason = 'brain ' + res + ' [' + btype + ']' + (bfx.length ? ' (' + bfx.join(',') + ')' : '') + ': ' + String(bj.staff_note ?? bj.topic ?? 'reply').slice(0, 100);
