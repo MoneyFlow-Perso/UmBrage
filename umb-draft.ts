@@ -2479,7 +2479,7 @@ let oldChange = false; // asks to add to / change the finished order -> staff
       for (let k = msgs.length - 2; done >= 0 && k > done; k--) {
         const c = String(msgs[k].content);
         if (msgs[k].role !== 'assistant' || msgs[k - 1].role !== 'user') continue;
-        if (!PN.some((p) => c.includes(p + ' অর্ডার করতে পারবেন') || c.includes('Yes, ' + p + ' is available'))) continue;
+        if (!PN.some((p) => c.includes(p + ' অর্ডার করতে পারবেন') || c.includes(p + ' is available'))) continue;
         const later = msgs.slice(k + 1).filter((x) => x.role === 'user').map((x) => String(x.content)).join(' ');
         if (!/change|cancel|instead|bodol|bodle|(?<![a-z])ager(?![a-z])|previous|বদল|বাতিল|ক্যান্সেল|আগের/i.test(later)) msgs.splice(0, k - 1);
         break;

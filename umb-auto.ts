@@ -386,10 +386,9 @@ async function availOf(text: string, p: any, biz: string, useSizes: boolean) {
   if (!f.length || !f.some((v) => v.id in q)) return null;
   const inS = (v: any) => (q[v.id] ?? 0) > 0;
   const yes = f.some(inS);
-  const labB = [...co, ...(sz.length ? ['সাইজ ' + sz.join(', ')] : [])].join(', ');
-  const labE = [...co, ...(sz.length ? [(sz.length > 1 ? 'sizes ' : 'size ') + sz.join(', ')] : [])].join(', ');
-  const nmB = p.name + (labB ? ' (' + labB + ')' : '');
-  const nmE = p.name + (labE ? ' (' + labE + ')' : '');
+  // v3.41: no brackets (his rule, 1 Jan): "Black Jacket সাইজ M"
+  const nmB = [co.join(', '), p.name, sz.length ? 'সাইজ ' + sz.join(', ') : ''].filter(Boolean).join(' ');
+  const nmE = [co.join(', '), p.name, sz.length ? (sz.length > 1 ? 'sizes ' : 'size ') + sz.join(', ') : ''].filter(Boolean).join(' ');
   const price = Number(p.price) > 0 ? fmtPrice(p.price) : '';
   const have = f.filter(inS);
   let bn = '', en = '';
@@ -506,8 +505,100 @@ async function fetchMedia(id: string, token: string): Promise<{ bytes?: Uint8Arr
   if (!f.ok) return { why: 'photo download failed ' + f.status };
   return { bytes: new Uint8Array(await f.arrayBuffer()) };
 }
+// ===== v3.41: screenshots, zoomed and cropped copies, ads (no AI) =====
+// The photo is first cut out of the screen, then many parts of it are compared, both ways round. Used only when the quick
+// comparison above is not clear, with a stricter limit.
+const DEEP_MAX = 6;
+type Ints = { w: number; h: number; s: Float64Array };
+function photoArea(im: Rgba): Rgba { // the tallest block of rows that are not one flat colour
+  const { w, h, data } = im; let a = 0, b = 0, st = -1;
+  const step = Math.max(1, Math.floor(w / 180));
+  for (let y = 0; y <= h; y++) {
+    let busy = false;
+    if (y < h) {
+      let s = 0, q = 0, n = 0;
+      for (let x = 0; x < w; x += step) { const l = lum(data, (y * w + x) * 4); s += l; q += l * l; n++; }
+      busy = q / n - (s / n) ** 2 > 60;
+    }
+    if (busy && st < 0) st = y;
+    if (!busy && st >= 0) { if (y - st > b - a) { a = st; b = y; } st = -1; }
+  }
+  return b - a < h * 0.2 ? im : { w, h: b - a, data: data.subarray(a * w * 4, b * w * 4) as Uint8Array };
+}
+function integral(im: Rgba): Ints { // a small grey copy with running sums, so one part costs almost nothing
+  const k = Math.min(1, 360 / Math.max(im.w, im.h)), w = Math.max(16, Math.round(im.w * k)), h = Math.max(16, Math.round(im.h * k));
+  const s = new Float64Array((w + 1) * (h + 1));
+  for (let y = 0; y < h; y++) {
+    const ya = Math.floor(y * im.h / h), yb = Math.max(ya + 1, Math.floor((y + 1) * im.h / h));
+    let row = 0;
+    for (let x = 0; x < w; x++) {
+      const xa = Math.floor(x * im.w / w), xb = Math.max(xa + 1, Math.floor((x + 1) * im.w / w));
+      let t = 0, n = 0;
+      for (let v = ya; v < yb && v < im.h; v++) for (let u = xa; u < xb && u < im.w; u++) { t += lum(im.data, (v * im.w + u) * 4); n++; }
+      row += n ? t / n : 0;
+      s[(y + 1) * (w + 1) + x + 1] = s[y * (w + 1) + x + 1] + row;
+    }
+  }
+  return { w, h, s };
+}
+// the fingerprint of one part; '' when the part is nearly plain (a plain wall would "match" any plain wall)
+function partHash(I: Ints, x0: number, y0: number, x1: number, y1: number): string {
+  const W = I.w + 1, cell: number[] = [];
+  for (let cy = 0; cy < 8; cy++) for (let cx = 0; cx < 9; cx++) {
+    const xa = Math.round(I.w * (x0 + (x1 - x0) * cx / 9)), xb = Math.max(xa + 1, Math.round(I.w * (x0 + (x1 - x0) * (cx + 1) / 9)));
+    const ya = Math.round(I.h * (y0 + (y1 - y0) * cy / 8)), yb = Math.max(ya + 1, Math.round(I.h * (y0 + (y1 - y0) * (cy + 1) / 8)));
+    cell.push((I.s[yb * W + xb] - I.s[ya * W + xb] - I.s[yb * W + xa] + I.s[ya * W + xa]) / ((xb - xa) * (yb - ya)));
+  }
+  const m = cell.reduce((a, v) => a + v, 0) / 72;
+  if (cell.reduce((a, v) => a + (v - m) ** 2, 0) / 72 < 150) return '';
+  let hex = '';
+  for (let r = 0; r < 8; r++) for (let q = 0; q < 2; q++) {
+    let n = 0;
+    for (let b = 0; b < 4; b++) { const xx = q * 4 + b; n = n * 2 + (cell[r * 9 + xx] > cell[r * 9 + xx + 1] ? 1 : 0); }
+    hex += n.toString(16);
+  }
+  return hex;
+}
+const PARTS: number[][] = (() => {
+  const out = new Map<string, number[]>();
+  for (const sw of [1, .9, .8, .7, .6]) for (const sh of [1, .9, .8, .7, .6]) for (let i = 0; i <= 4; i++) for (let j = 0; j <= 4; j++) {
+    const x = (1 - sw) * i / 4, y = (1 - sh) * j / 4;
+    out.set([x, y, sw, sh].map((v) => v.toFixed(3)).join(), [x, y, x + sw, y + sh]);
+  }
+  return [...out.values()];
+})();
+const hashParts = (I: Ints) => Array.from(new Set(PARTS.map((p) => partHash(I, p[0], p[1], p[2], p[3])).filter(Boolean)));
+// the parts of our own saved photos are made once and kept in umb_product_photos.win_hashes (a few new ones per message)
+async function savedParts(biz: string, rows: any[]): Promise<void> {
+  const todo = rows.filter((r) => !r.win_hashes && r.path).slice(0, 8);
+  for (const r of todo) {
+    try {
+      const f = await sb.storage.from('umb-media').download(r.path);
+      if (f.error || !f.data) continue;
+      const d = jpeg.decode(new Uint8Array(await f.data.arrayBuffer()), { useTArray: true, formatAsRGBA: true, maxMemoryUsageInMB: 150 });
+      r.win_hashes = hashParts(integral({ w: d.width, h: d.height, data: d.data as unknown as Uint8Array })).join(',') || '-';
+      const u = await sb.from('umb_product_photos').update({ win_hashes: r.win_hashes }).eq('business_id', biz).eq('path', r.path);
+      if (u.error) await wlog(false, 'photo parts not saved: ' + u.error.message);
+    } catch (e) { await wlog(false, 'photo parts failed: ' + String((e as Error).message ?? e)); }
+  }
+}
+// closest product; its colour only when no other colour of it is nearly as close
+function rankPhotos(rows: any[], dist: (r: any) => number, prods: any[]) {
+  const d = rows.map((r) => ({ id: r.product_id, c: String(r.color ?? '').trim(), d: dist(r) }));
+  const best: Record<string, number> = {};
+  d.forEach((z) => { if (!(z.id in best) || z.d < best[z.id]) best[z.id] = z.d; });
+  const rank = Object.keys(best).map((id) => ({ p: prods.find((y: any) => y.id === id), d: best[id] })).filter((z) => z.p).sort((a, b) => a.d - b.d);
+  let colour = '';
+  if (rank[0]) {
+    const mine = d.filter((z) => z.id === rank[0].p.id).sort((a, b) => a.d - b.d);
+    if (mine[0].c && !mine.some((z) => z.c !== mine[0].c && z.d < mine[0].d + MATCH_GAP)) colour = mine[0].c;
+  }
+  return { a: rank[0], b: rank[1], colour };
+}
+// ===== end v3.41 =====
+
 // Which product does this photo / ad / post point to? Returns null when there is nothing to check.
-async function photoMatch(x: Extra, biz: string, prods: any[], token: string | undefined): Promise<null | { prod: any | null; note: string }> {
+async function photoMatch(x: Extra, biz: string, prods: any[], token: string | undefined): Promise<null | { prod: any | null; note: string; colour?: string }> {
   const rf = x.referral;
   if (!rf && !x.media_id) return null;
   try {
@@ -519,7 +610,9 @@ async function photoMatch(x: Extra, biz: string, prods: any[], token: string | u
     if (!x.media_id) return { prod: null, note: (rf?.source_type || 'ad') + ' ' + String(rf?.source_id ?? '').slice(0, 20) + ' not in the source list' };
     if (!token) return { prod: null, note: 'photo not read (no WhatsApp token)' };
     if (!/jpe?g/i.test(x.media_mime || 'image/jpeg')) return { prod: null, note: 'photo type ' + x.media_mime + ' not read' };
-    const pr = await sb.from('umb_product_photos').select('product_id,hash,hash_c').eq('business_id', biz);
+    let pr: any = await sb.from('umb_product_photos').select('product_id,color,path,hash,hash_c,win_hashes').eq('business_id', biz);
+    const keepParts = !pr.error; // false until the win_hashes column is added
+    if (pr.error) pr = await sb.from('umb_product_photos').select('product_id,color,path,hash,hash_c').eq('business_id', biz);
     const rows = (pr.data ?? []).filter((r: any) => prods.some((y: any) => y.id === r.product_id));
     if (!rows.length) return { prod: null, note: 'photo not checked (no marketing photos saved)' };
     const m = await fetchMedia(x.media_id, token);
@@ -530,17 +623,24 @@ async function photoMatch(x: Extra, biz: string, prods: any[], token: string | u
     const cf = fp(im, 0, 0, 1, 1), cm = fp(im, 0.1, 0.1, 0.9, 0.9);
     const tf = fp(im, tx0, ty0, tx1, ty1);
     const tm = fp(im, tx0 + (tx1 - tx0) * 0.1, ty0 + (ty1 - ty0) * 0.1, tx0 + (tx1 - tx0) * 0.9, ty0 + (ty1 - ty0) * 0.9);
-    const best: Record<string, number> = {};
-    rows.forEach((r: any) => {
-      const dd = Math.min(ham(cf, r.hash), ham(cm, r.hash_c), ham(tf, r.hash), ham(tm, r.hash_c));
-      if (!(r.product_id in best) || dd < best[r.product_id]) best[r.product_id] = dd;
-    });
-    const rank = Object.keys(best).map((id) => ({ p: prods.find((y: any) => y.id === id), d: best[id] })).filter((z) => z.p).sort((a, b) => a.d - b.d);
-    const a = rank[0], b = rank[1];
+    let found = rankPhotos(rows, (r: any) => Math.min(ham(cf, r.hash), ham(cm, r.hash_c), ham(tf, r.hash), ham(tm, r.hash_c)), prods);
+    const sure = (f: typeof found, max: number) => !!f.a && f.a.d <= max && (!f.b || f.b.d - f.a.d >= MATCH_GAP);
+    let clear = sure(found, MATCH_MAX), deep = false;
+    if (!clear) {
+      if (keepParts) await savedParts(biz, rows);
+      const I = integral(photoArea(im)), parts = hashParts(I), whole = partHash(I, 0, 0, 1, 1);
+      const again = rankPhotos(rows, (r: any) => {
+        let dd = 64;
+        for (const q of parts) dd = Math.min(dd, ham(q, r.hash), ham(q, r.hash_c));
+        if (whole && r.win_hashes) for (const h of String(r.win_hashes).split(',')) dd = Math.min(dd, ham(whole, h));
+        return dd;
+      }, prods);
+      if (sure(again, DEEP_MAX)) { found = again; clear = true; deep = true; }
+    }
+    const { a, b } = found;
     if (!a) return { prod: null, note: 'photo not checked' };
-    const clear = a.d <= MATCH_MAX && (!b || b.d - a.d >= MATCH_GAP);
-    const note = 'photo ' + (clear ? 'looks like ' : 'unsure, nearest ') + a.p.name + ' d' + a.d + (b ? ' (next ' + b.p.name + ' d' + b.d + ')' : '');
-    return { prod: clear ? a.p : null, note };
+    const note = 'photo ' + (clear ? 'looks like ' : 'unsure, nearest ') + a.p.name + ' d' + a.d + (b ? ' (next ' + b.p.name + ' d' + b.d + ')' : '') + (deep ? ' [part of the picture]' : '');
+    return { prod: clear ? a.p : null, note, colour: clear ? found.colour : '' };
   } catch (e) {
     await wlog(false, 'photo check failed: ' + String((e as Error).message ?? e));
     return { prod: null, note: 'photo check failed' };
@@ -1158,8 +1258,8 @@ async function run(mid: string, ex: Extra) {
                                                                             }
   // v3.37: we said "Jacket (Black, সাইজ M) আছে" and the customer answers only "1 ta" / "nibo": that is this colour and size
   if (!swipe && !unreadable && hist[0] && /^\s*(?:(?:\d{1,2}|[০-৯]{1,2}|ek|akta|ekta|dui|duita|একটা|দুইটা)\s*(?:ta|টা|টি|pcs|pc|pieces?)?)?\s*(?:nibo|nebo|den|din|dao|lagbe|নিব|নিবো|নেবো|দিন|দেন|দাও|লাগবে)?\s*[.!।]*\s*$/i.test(text) && Date.now() - new Date((hist[0] as any).created_at).getTime() < 6 * 3600 * 1000) {
-    const am = /(?:জি, |Yes, )([^()\n]+?) \(([^,()]+), (?:সাইজ|size) ([^,()\s]+)\) (?:আছে|is available)/.exec(String((hist[0] as any).body ?? ''));
-    if (am) swipe = [am[1], am[2], am[3]].join(' ');
+    const am = /(?:জি, |Yes, )([^\n।.]+?) (?:সাইজ|size) ([^,\s।.]+) (?:আছে|is available)/.exec(String((hist[0] as any).body ?? ''));
+    if (am && SW_COLOUR.test(am[1])) swipe = [am[1], am[2]].join(' ');
   }
   // v3.38: an order is being built and the customer swipes ANOTHER colour of the same product without saying "add" or "instead":
   // ask which one he means, never count it as a second piece on our own.
@@ -1183,7 +1283,17 @@ async function run(mid: string, ex: Extra) {
       }
     }
   }
-  // v3.38: short answers to "instead, or both?" in other words ("duita", "duitai", "Navy ta den") are read as "both" / "only"
+  // v3.41: after "জি, Black Jacket অর্ডার করতে পারবেন" (the colour read from his photo), "L" or "1 ta" means that colour
+  if (!swipe && !unreadable && hist[0] && text.split(/\s+/).length <= 5 && !SW_COLOUR.test(text) && (hobeQ(text) || !/[?？]/.test(text)) && !/\b(?:koto|dam|price|onno|other)\b|কত|দাম/i.test(text)
+    && /(?:^|\s)(?:XXL|XL|S|M|L|m|l|\d{1,2}|[০-৯]{1,2})(?=\s|[.!।]|$)/.test(text)) {
+    const body = String((hist[0] as any).body ?? '');
+    const vq = await sb.from('umb_variants').select('product_id,color').eq('business_id', biz);
+    for (const v of vq.data ?? []) {
+      const pn = prods.find((y: any) => y.id === (v as any).product_id)?.name, col = String((v as any).color ?? '').trim();
+      if (pn && col && [' অর্ডার', ' আছে', ' is available'].some((t) => body.includes('জি, ' + col + ' ' + pn + t) || body.includes('Yes, ' + col + ' ' + pn + t) || (t === ' is available' && body.includes(col + ' ' + pn + t)))) { swipe = pn + ' ' + col; break; }
+    }
+  }
+  // v3.38: short answers to "instead, or both?\" in other words ("duita", "duitai", "Navy ta den") are read as "both" / "only"
   const ob = !swipe && !unreadable && hist[0] ? /(?:^|\n)(?:[^\n]*?) এর বদলে (.+?), নাকি দুটোই|(?:^|[.!] )([^.!?\n]+?) instead of [^\n]+?, or both\?/.exec(String((hist[0] as any).body ?? '')) : null;
   if (ob && text.split(/\s+/).length <= 4 && !/[?？]|\b(?:na|no|nah)\b|না(?![\u0980-\u09FF])/i.test(text)) {
     const col = String(ob[1] ?? ob[2] ?? '').trim().split(' ')[0].toLowerCase();
@@ -1528,6 +1638,16 @@ const isLive = live.includes(btype) || freeMode || (timeQ && (bfx.includes('topi
                                                                                                                                                                                                                     }
   if (swAsk) { decision = 'send'; outParts = [{ kind: 'text', text: swAsk }]; replyId = null; flagAfter = false; wantOffer = false; restock = null; orderDraft = null; reason = 'another colour swiped: asked instead or both'; }
   if (goAsk) { decision = 'send'; outParts = [{ kind: 'text', text: goAsk }]; replyId = null; flagAfter = false; wantOffer = false; restock = null; orderDraft = null; reason = 'order already known: asked for the details only'; }
+  // v3.41: the colour his photo shows is named in the first line ("জি, Black Jacket অর্ডার করতে পারবেন।"), only when it is in stock
+  if (USE_PHOTO && pm?.prod && pm.colour) {
+    const cv = await sb.from('umb_variants').select('id,color').eq('business_id', biz).eq('product_id', pm.prod.id);
+    const ids = (cv.data ?? []).filter((v: any) => String(v.color ?? '').trim() === pm.colour).map((v: any) => v.id);
+    const st = ids.length ? await sb.from('umb_stock').select('qty').eq('business_id', biz).in('variant_id', ids) : { data: [] as any[] };
+    if ((st.data ?? []).some((r: any) => Number(r.qty) > 0)) {
+      const nm = String(pm.prod.name);
+      outParts = outParts.map((p: any) => p.kind !== 'text' ? p : { ...p, text: ['জি, ' + nm + ' অর্ডার', 'জি, ' + nm + ' আছে', nm + ' is available'].reduce((t: string, h) => t.replace(h, h.replace(nm, pm.colour + ' ' + nm)), String(p.text)) });
+    }
+  }
   // v3.31: after a delivery or discount answer, ask the colour / size question again, so the next message is read as the order
   if (decision === 'send' && (discQ || reason.startsWith('delivery charge question')) && /কোন কালারের কোন সাইজ|which colou?r and size/i.test(String((hist[0] as any)?.body ?? ''))) {
     const t = String(outParts[0]?.text ?? '');
