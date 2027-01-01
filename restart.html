@@ -3517,6 +3517,20 @@ function fp(im,x0,y0,x1,y1){
  return hex}
 function jpg(im,max){var sw=im.naturalWidth||im.width,sh=im.naturalHeight||im.height,k=Math.min(1,max/Math.max(sw,sh)),c=cvs(Math.round(sw*k),Math.round(sh*k));c.getContext('2d').drawImage(im,0,0,c.width,c.height);return new Promise(function(ok,no){c.toBlob(function(b){b?ok(b):no(new Error('Could not prepare the picture'))},'image/jpeg',0.85)})}
 function rid(){return Date.now()+'-'+Math.random().toString(36).slice(2,8)}
+/* Code stamp: product code + colour letters printed on newly added photos. Settings stay on this device. */
+function stampGet(){var o={on:false,color:'white',pos:'br'};try{var s=JSON.parse(localStorage.getItem('umbStamp')||'{}');for(var k in s)o[k]=s[k]}catch(e){}return o}
+function stampSet(o){try{localStorage.setItem('umbStamp',JSON.stringify(o))}catch(e){}}
+var CLET={black:'BK',white:'WH',navy:'NV','navy blue':'NV',grey:'GY',gray:'GY',cream:'CR',red:'RD',blue:'BL','sky blue':'SB',green:'GN',olive:'OL',brown:'BR',maroon:'MR',pink:'PK',yellow:'YL',beige:'BG',purple:'PR',orange:'OR'};
+function colLet(c){var k=String(c||'').trim().toLowerCase();if(!k)return'';if(CLET[k])return CLET[k];var w=k.split(/\s+/);return(w.length>1?w.map(function(x){return x.charAt(0)}).join(''):k.slice(0,3)).toUpperCase()}
+function stampText(code,col){var c=String(code||'').trim().toUpperCase().replace(/\s+/g,'-');if(!c)return'';var l=colLet(col);return l?c+'-'+l:c}
+function stampJpg(im,max,text){if(!text)return jpg(im,max);
+ var sw=im.naturalWidth||im.width,sh=im.naturalHeight||im.height,k=Math.min(1,max/Math.max(sw,sh)),c=cvs(Math.round(sw*k),Math.round(sh*k)),g=c.getContext('2d'),o=stampGet();
+ g.drawImage(im,0,0,c.width,c.height);
+ var fs=Math.max(14,Math.round(c.width*0.045)),m=Math.round(fs*0.8);g.font='bold '+fs+'px Arial,sans-serif';
+ var tw=g.measureText(text).width;if(tw>c.width-2*m){fs=Math.floor(fs*(c.width-2*m)/tw);g.font='bold '+fs+'px Arial,sans-serif';tw=g.measureText(text).width}
+ var x=o.pos.charAt(1)==='l'?m:c.width-m-tw,y=o.pos.charAt(0)==='t'?m+fs:c.height-m;
+ g.lineJoin='round';g.lineWidth=Math.max(2,fs/6);g.strokeStyle=o.color==='black'?'#fff':'#000';g.strokeText(text,x,y);g.fillStyle=o.color;g.fillText(text,x,y);
+ return new Promise(function(ok,no){c.toBlob(function(b){b?ok(b):no(new Error('Could not prepare the picture'))},'image/jpeg',0.85)})}
 var SQ=[],SQT=null;
 function sign1(path){return sb.storage.from('umb-media').createSignedUrl(path,3600).then(function(r){var u=(r&&r.data&&r.data.signedUrl)||'';if(u)URLC[path]=u;return u}).catch(function(){return ''})}
 function sign(path){if(URLC[path])return Promise.resolve(URLC[path]);
@@ -3582,7 +3596,16 @@ prodCard=function(p){
      names.forEach(function(nm){var mb=h('button',{type:'button',style:'margin:4px 6px 0 0'},nm);mb.addEventListener('click',function(){moveTo(ids,nm)});kids.push(mb)})}
     var ab=h('button',{type:'button'},'+ Add photos');
     ab.addEventListener('click',function(){if(arr.length>=MAXP)return err({message:'Up to '+MAXP+' photos here. Remove one first.'});fi.click()});
-    kids.push(h('div',{style:'margin-top:8px'},ab,fi,st))}
+    kids.push(h('div',{style:'margin-top:8px'},ab,fi,st));
+     var so=stampGet(),cb=h('input',{type:'checkbox',style:'width:auto;margin-right:6px'});cb.checked=!!so.on;
+     var upd=function(k,v){var o=stampGet();o[k]=v;stampSet(o);PS.forEach(function(s){s.redraw()})};
+     cb.addEventListener('change',function(){upd('on',cb.checked)});
+     kids.push(h('label',{style:'display:flex;align-items:center;margin-top:8px'},cb,'Stamp code on new photos'));
+     if(so.on){
+      var pick=function(k,list){var e=h('select',{style:'width:auto;margin:4px 6px 0 0'});list.forEach(function(a){e.append(h('option',{value:a[0]},a[1]))});e.value=so[k];e.addEventListener('change',function(){upd(k,e.value)});return e};
+      var t=stampText(p.code,getCol());
+      kids.push(h('div',{},pick('color',[['white','White'],['black','Black'],['yellow','Yellow'],['#19f39b','Green']]),pick('pos',[['br','Bottom right'],['bl','Bottom left'],['tr','Top right'],['tl','Top left']])));
+      kids.push(h('div',{style:muted},t?'Code: '+t:'Enter the Product code and save the product first. Without it no code is stamped.'))}}
    sec.replaceChildren(...kids)};
   fi.addEventListener('change',function(){var fl=[].slice.call(fi.files||[]);fi.value='';if(fl.length)add(fl)});
   async function add(fl){
@@ -3592,7 +3615,7 @@ prodCard=function(p){
     if(arr.length>=MAXP){err({message:'Up to '+MAXP+' photos here.'});break}
     try{
      st.textContent='Adding '+(i+1)+' of '+fl.length+'...';
-     var L=await loadImg(fl[i]),full=fp(L.im,0,0,1,1),mid=fp(L.im,0.1,0.1,0.9,0.9),bl=await jpg(L.im,1280);URL.revokeObjectURL(L.u);
+     var L=await loadImg(fl[i]),full=fp(L.im,0,0,1,1),mid=fp(L.im,0.1,0.1,0.9,0.9),bl=await stampJpg(L.im,1280,stampGet().on?stampText(p.code,col):'');URL.revokeObjectURL(L.u);
      var path=BIZ+'/products/'+p.id+'/'+rid()+'.jpg',up=await sb.storage.from('umb-media').upload(path,bl,{contentType:'image/jpeg'});if(up.error)throw up.error;
      var ins=await sb.from('umb_product_photos').insert({business_id:BIZ,product_id:p.id,hash:full,hash_c:mid,path:path,label:p.name||null,source:'marketing',color:col||null}).select('id,path,source,created_at,color').single();
      if(ins.error){await sb.storage.from('umb-media').remove([path]);throw ins.error}
