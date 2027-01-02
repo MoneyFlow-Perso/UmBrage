@@ -4909,6 +4909,7 @@ async function save(){
   S={risk_advance_on:on,risk_advance_level:lv};if(window.__rkCfgReset)window.__rkCfgReset();draw();
   say('rkm',on?'Saved. Risky orders are blocked until an advance is recorded.':'Saved. Risky orders are only flagged.',on?'':'#fbbf24')}
  catch(e){say('rkm','Could not save: '+((e&&e.message)||e),'#fb7185')}}
+setInterval(function(){window.BARG&&BARG(C,cur===KEY&&adm(),sb,BIZ)},1000);
 var _t=(window.__tp||function(f){return f})(tab,"L4506");
 tab=function(t){_t.apply(this,arguments);cur=String(t);
  if(cur===KEY&&adm()){var c=mk();if(c){c.style.display='';if(!loaded)look();else draw()}}
@@ -5983,6 +5984,31 @@ async function draw(b,sb,biz){
    m.textContent=u.error?' Not saved: '+u.error.message:(u.data&&u.data.length?' Saved':' Not saved')};
   c.append(o,v,m);b.append(c)})}
 })();
+</script>
+<script>
+/* ===== Bargaining switch, lowest price and original / copy per product (admin only) ===== */
+(function(){var D=null,busy=false;
+function el(t,x,c){var e=document.createElement(t);if(x)e.textContent=x;if(c)e.className=c;return e}
+window.BARG=async function(anchor,show,sb,biz){
+ if(!show||!anchor){if(D){D.remove();D=null}return}
+ if(D&&D.isConnected||busy)return;busy=true;
+ try{var st=await sb.from('umb_settings').select('bargain_on').eq('business_id',biz).maybeSingle();
+  var pr=await sb.from('umb_products').select('id,name,price,min_price,origin').eq('business_id',biz).eq('active',true).order('name').limit(1000);
+  D=el('details','','rs-card p');D.style.cssText='display:block;margin:0 0 12px';var on=!!(st.data&&st.data.bargain_on);
+  var sum=el('summary','BARGAINING AND ORIGINAL · '+(on?'ON':'OFF'));D.append(sum);
+  if(st.error||pr.error){D.append(el('p','Run the SQL step first: '+((st.error||pr.error).message)));anchor.after(D);return}
+  var m=el('p');var sw=el('button',on?'Turn bargaining OFF':'Turn bargaining ON','rs-btn small primary');
+  sw.onclick=async function(){var u=await sb.from('umb_settings').update({bargain_on:!on}).eq('business_id',biz).select('business_id');
+   if(u.error||!u.data.length){m.textContent='Not saved';return}D.remove();D=null};
+  D.append(sw,el('p','OFF: price bargaining goes to your team. ON: the bot steps down, never below the lowest price.'),m);
+  pr.data.forEach(function(p){var r=el('div');r.style.margin='10px 0';r.append(el('b',p.name+' · ৳'+p.price));
+   var i=el('input');i.type='number';i.placeholder='Lowest price';i.value=p.min_price||'';
+   var o=el('select');[['','Original? Ask team'],['original','Original brand'],['copy','Master copy']].forEach(function(x){var q=el('option',x[1]);q.value=x[0];o.append(q)});o.value=p.origin||'';
+   var v=el('button','Save','rs-btn small'),n=el('small');
+   v.onclick=async function(){var low=i.value?Number(i.value):null;if(low!==null&&!(low>0&&low<Number(p.price))){n.textContent=' Must be below ৳'+p.price;return}
+    var u=await sb.from('umb_products').update({min_price:low,origin:o.value||null}).eq('id',p.id).select('id');n.textContent=u.error?' '+u.error.message:(u.data.length?' Saved':' Not saved')};
+   r.append(i,o,v,n);D.append(r)});
+  anchor.after(D)}finally{busy=false}}})();
 </script>
 </body>
 </html>

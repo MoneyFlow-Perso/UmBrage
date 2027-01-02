@@ -985,6 +985,11 @@ function cheaperElsewhere(tk: string[], prices: Set<number>, hasPrice: boolean):
   const amt = tk.some((t) => /^\d{3,5}$/.test(t) && !prices.has(Number(t)));
   return hasPrice || low || amt;
 }
+// null = SQL not run yet (old behaviour), otherwise ON / OFF
+async function bargainOn(biz: string): Promise<boolean | null> {
+  const r: any = await sb.from('umb_settings').select('bargain_on').eq('business_id', biz).maybeSingle();
+  return r.error || !r.data ? null : r.data.bargain_on === true;
+}
 function bargains(text: string, prices: Set<number>): boolean {
   const tk = norm(text).split(' ').filter(Boolean);
   if (!tk.length) return false;
@@ -1495,6 +1500,13 @@ const discQ = isDiscQ(text);
       if (haveSize.length) noSize = askedSz.filter((z) => !haveSize.includes(z));
     }
   }
+  // the product in question, with its bargaining and original settings (null until the SQL is run)
+  const mt9 = norm(text), hit9: any = findProd(mt9 ? mt9.split(' ') : [], mt9, prods) || ctxProd;
+  let op9: any = null;
+  if (hit9 && (bargains(text, pset) || /original|orginal|authentic|আসল|অরিজিনাল/i.test(text))) {
+    const q9r: any = await sb.from('umb_products').select('name,price,min_price,origin').eq('id', hit9.id).maybeSingle();
+    op9 = q9r.error ? null : q9r.data;
+  }
   if (noSize.length && !unreadable && !leaving) {
     decision = 'send'; replyId = null; flagCode = 'other'; reason = 'size not listed for ' + sizeP.name + ': ' + noSize.join(', ');
     const z = noSize.join(', '), h = s.show_sizes === false ? '' : haveSize.join(', ');
@@ -1509,8 +1521,34 @@ const discQ = isDiscQ(text);
     hold.bn = EXIT.bn; hold.en = EXIT.en; flagCode = 'discount';
     lg = (/not interested|no thanks|no thank you|will not buy|wont buy|not now|later|nope|dont want|do not want|dont need|no need/.test(ntx) || /(^| )(no|not|i|ill|im|leave|forget|skip|drop|let|never|nevermind|changed|maybe)( |$)/.test(ntx)) ? 'en' : 'bn'; // short Banglish like "Thak" is Bangla
     reason = 'customer does not want it: polite exit, team flagged';
+  } else if (op9 && op9.origin && /^\s*(?:(?:eta|eita|ata|product(?:ta)?|is (?:this|it)|এটা|এটি)\s+)?(?:ki\s+)?(?:original|orginal|authentic|আসল|অরিজিনাল)(?:\s+(?:naki|ki|kina|product|তো|কিনা|নাকি|কি))*\s*[?？!.]*$/i.test(text)) {
+    decision = 'send'; replyId = null; flagCode = 'other'; reason = 'original question: answered from the product setting';
+    outParts = [{ kind: 'text', text: op9.origin === 'original'
+      ? (lg === 'bn' ? 'জি, এটি অরিজিনাল ব্র্যান্ডের পণ্য।' : 'Yes, this is an original brand product.')
+      : (lg === 'bn' ? 'জি না, এটি ব্র্যান্ডের অরিজিনাল নয়, তবে ভালো মানের কপি।' : 'No, this is not the brand original. It is a good quality copy.') }];
   } else if (discQ) {
     reason = 'discount question'; flagCode = 'discount'; // v3.23: the brain (umb-draft) answers it from the offer settings
+  } else if (bargains(text, pset) && (await bargainOn(biz)) !== null) {
+    // Bargaining button (Automation Center): ON = two steps down to the product's lowest price; OFF or no lowest price = team
+    flagCode = 'discount';
+    const price = Number(op9?.price) || 0, min = Number(op9?.min_price) || 0;
+    const many = /(?:^|\s)(?:[2-9]|[১-৯]|[1-9][0-9])\s*(?:ta|টা|pcs|pieces?|টি)/i.test(text);
+    if (!(await bargainOn(biz)) || !op9 || !(min > 0 && min < price) || many) {
+      reason = 'price bargaining: left to the team';
+    } else {
+      const back9 = await sb.from('umb_messages').select('body').eq('conversation_id', c.id).eq('direction', 'out')
+        .gte('created_at', new Date(Date.now() - 3 * 3600 * 1000).toISOString()).order('created_at', { ascending: false }).limit(12);
+      const mine = (back9.data ?? []).map((x: any) => String(x.body ?? '')).filter((t: string) => t.includes(op9.name));
+      const given = mine.flatMap((t: string) => [...t.matchAll(/(?:বিশেষ দাম|special price of) ([0-9০-৯]+)/g)].map((m9) => Number(m9[1].replace(/[০-৯]/g, (d) => String('০১২৩৪৫৬৭৮৯'.indexOf(d))))));
+      const last = given.length ? Math.min(...given) : 0;
+      const held = mine.some((t: string) => /দাম রাখা হয়েছে|price reflects its quality/.test(t));
+      const next = last ? min : Math.max(min, Math.ceil((price + min) / 20) * 10);
+      const n = (v: number) => (lg === 'bn' ? bnNum(String(v)) : String(v));
+      const out = !last && !held
+        ? (lg === 'bn' ? `বুঝতে পারছি। ${op9.name}-এর দাম ${n(price)} টাকা, পণ্যের মান ও ফিনিশিং ভেবেই দাম রাখা হয়েছে। অর্ডার করতে চান?` : `I understand. ${op9.name} is ${price} taka, and the price reflects its quality and finishing. Would you like to order?`)
+        : (lg === 'bn' ? `আপনার জন্য ${op9.name}-এর বিশেষ দাম ${n(next)} টাকা${next === min ? ' (এটাই শেষ দাম)' : ''}। অর্ডার করতে চান?` : `For you, ${op9.name} has a special price of ${next} taka${next === min ? ' (this is our final price)' : ''}. Would you like to order?`);
+      decision = 'send'; replyId = null; outParts = [{ kind: 'text', text: out }]; reason = 'price bargaining: ' + (!last && !held ? 'held the price' : 'offered ' + next);
+    }
   } else if (bargains(text, pset)) {
     // v3.7: first push on the price -> the product's own Bangla price reply (written and approved by him); v3.9: second push -> one firm friendly reply; third -> polite exit.
     const mt = norm(text), op = findProd(mt ? mt.split(' ') : [], mt, prods) || ctxProd;

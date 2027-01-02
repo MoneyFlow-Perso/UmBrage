@@ -4300,7 +4300,17 @@ if (what4) { const stkL = Object.entries(byCol).filter(([c, a]) => a.length && (
 const cm = multi ? cartMoney(cartIt, offerSet, va.data ?? []) : null;
 const gross = cm ? cm.gross : price * total;
                         const freeNow = cm ? cm.free : !!(ofr && ((ofr.fd > 0 && total >= ofr.fd) || (ofr.fdMin > 0 && gross >= ofr.fdMin)));
-                        const discNow = cm ? cm.disc : ofr && ofr.bp > 0 && ofr.bd > 0 && total >= ofr.bp && (!ofr.cs || stockCovers(os.lines, sprod.product_id, va.data ?? [])) ? ofr.bd : 0;
+                        let agreed9 = 0;
+                        if (!cm) {
+                            const said = msgs.filter((x) => x.role === 'assistant' && String(x.content).includes(sprod.name)).flatMap((x) => [...String(x.content).matchAll(/(?:বিশেষ দাম|special price of) ([0-9০-৯]+)/g)].map((m9) => Number(m9[1].replace(/[০-৯]/g, (d) => String('০১২৩৪৫৬৭৮৯'.indexOf(d))))));
+                            if (said.length) {
+                                const mp: any = await sb.from('umb_products').select('min_price').eq('id', sprod.product_id).maybeSingle();
+                                const lo = Number(mp.data?.min_price) || 0;
+                                if (lo > 0) agreed9 = Math.max(0, price - Math.max(lo, Math.min(...said))) * total;
+                            }
+                        }
+                        const offDisc = cm ? cm.disc : ofr && ofr.bp > 0 && ofr.bd > 0 && total >= ofr.bp && (!ofr.cs || stockCovers(os.lines, sprod.product_id, va.data ?? [])) ? ofr.bd : 0;
+                        const discNow = Math.max(offDisc, agreed9); // the agreed price or the offer, whichever is better, never both
                         const won = freeNow || discNow > 0;
                         const area = areaOf(msgs);
                         const dc = area === 'Dhaka' ? DC_IN : DC_OUT;
