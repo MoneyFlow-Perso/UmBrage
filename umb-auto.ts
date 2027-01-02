@@ -805,7 +805,17 @@ async function waSend(acct: string, token: string, to: string, payload: Record<s
   return wamid as string;
 }
 
+// Standard replies: wording the admin changed in umb_settings.reply_texts
+const STD_T: [string, string[], string[]][] = [["ask", ["অর্ডার কনফার্ম করতে আপনার নাম, ফোন নম্বর ও সম্পূর্ণ ঠিকানা পাঠিয়ে দিন।", "অর্ডার কনফার্ম করতে আপনার নাম, ফোন নম্বর ও সম্পূর্ণ ঠিকানা দিন।"], ["To confirm the order, please send your name, phone number and full address.", "To confirm your order, please send your name, phone number and full address."]], ["no_buy", ["ঠিক আছে, কোনো সমস্যা নেই। আপনি চাইলে আমাদের অন্য পণ্যগুলোও দেখতে পারেন। যেকোনো সময় সাহায্য লাগলে জানাবেন।"], ["That's perfectly fine. You are welcome to look at our other products, and message us any time you need help."]], ["team", ["ধন্যবাদ! আপনার মেসেজটি আমরা পেয়েছি। আমাদের টিম খুব শীঘ্রই আপনাকে জানাবে।"], ["Thank you! We received your message and our team will get back to you shortly."]], ["prev", ["আগের অর্ডারের নাম, ফোন নম্বর ও ঠিকানাই কি ব্যবহার করব? অন্য হলে নতুন করে পাঠিয়ে দিন।"], ["Shall we use the same name, phone number and address as your earlier order? If they are different, please send the new ones."]]];
+async function stdOut(biz: string, t: string) {
+  try {
+    const c: any = (await sb.from('umb_settings').select('reply_texts').eq('business_id', biz).maybeSingle()).data?.reply_texts;
+    if (c) for (const [k, bn, en] of STD_T) for (const [g, list] of [['bn', bn], ['en', en]] as const) { const v = c[k]?.[g]; if (v) for (const o of list) t = t.split(o).join(v); }
+  } catch { /* built-in wording */ }
+  return t;
+}
 async function deliver(x: { biz: string; conv: string; acct: string; token: string; to: string; lang: string; replyId: string | null }, part: Out) {
+  if (part.kind === 'text') part = { ...part, text: await stdOut(x.biz, part.text ?? '') };
   const row: Record<string, unknown> = {
     business_id: x.biz, conversation_id: x.conv, direction: 'out', status: 'draft',
     body: part.kind === 'text' ? part.text : '[photo]', language: x.lang,

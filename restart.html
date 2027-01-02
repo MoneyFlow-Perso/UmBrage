@@ -2557,96 +2557,6 @@ n.addEventListener('click',function(){tab('deliv');try{n.scrollIntoView({inline:
 var o=mb.querySelector('[data-t="ord"]');if(o)o.after(n);else mb.appendChild(n);
   try{var Ls=JSON.parse(localStorage.getItem('umb:layout:v1')||'{}').mbar;if(Ls&&Ls.indexOf('deliv')>-1){var bs={};Array.prototype.forEach.call(mb.querySelectorAll('button'),function(b){bs[b.dataset.t]=b});Ls.forEach(function(i){if(bs[i])mb.appendChild(bs[i])});Array.prototype.forEach.call(mb.querySelectorAll('button'),function(b){if(Ls.indexOf(b.dataset.t)<0)mb.appendChild(b)})}}catch(e){}
 })();
- /* ===== Reply Intelligence: 5 pills (step 3a: Overview + Reply Library) ===== */
-(function(){
-var KEYT='soon:RI-old',PILL='lib',EDIT=false,CUR=null,TK=0,ROWS=[],P=[];
-var CAT=['Products','Pricing','Delivery','Returns and exchange','Customer support','Sales and conversion','Brand identity','Promotions','Operations','FAQ'];
-var CH=[['whatsapp','WhatsApp'],['instagram','Instagram'],['messenger','Messenger'],['website','Website']];
-var LGS=[['bn','Bangla'],['banglish','Banglish'],['en','English']];
-var PL=[['ovw','Overview'],['lib','Reply Library'],['sug','Suggestions'],['qlab','Quality Lab'],['aset','Auto & Settings']];
-function esc(s){return String(s==null?'':s).replace(/[&<>"]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]})}
-function ago(t){var m=Math.round((Date.now()-new Date(t).getTime())/6e4);return m<1?'just now':m<60?m+' min ago':m<1440?Math.round(m/60)+' h ago':Math.round(m/1440)+' d ago'}
-function box(x){return '<div class="card" style="max-width:none">'+x+'</div>'}
-function fail(e){$('#rib').innerHTML=box('Could not load: '+esc((e&&e.message)||e))}
-var sec=document.createElement('section');sec.id='t-ri';sec.hidden=true;
-sec.innerHTML='<div class="ovr" id="rir" style="margin:6px 0 12px;overflow-x:auto;flex-wrap:nowrap"></div><div id="rib"></div>';
-$('#t-soon').after(sec);
-function pills(){var r=$('#rir');r.replaceChildren();
-PL.forEach(function(x){var b=document.createElement('button');b.className='rs-btn small'+(x[0]===PILL?' primary':'');b.style.whiteSpace='nowrap';b.textContent=x[1];
-b.addEventListener('click',function(){PILL=x[0];EDIT=false;CUR=null;pills();show()});r.append(b)})}
-function show(){var b=$('#rib');
-if(!sb||!BIZ){b.innerHTML=box('Connect Supabase in Settings & Data to use Reply Intelligence.');return}
-if(PILL==='ovw')overview();
-else if(PILL==='lib'){if(EDIT)editor();else library()}
-else b.innerHTML=box('<b>'+esc(PL.filter(function(x){return x[0]===PILL})[0][1])+'</b><div style="margin-top:6px;color:var(--muted);font-size:13px">'+(PILL==='sug'?'Your waiting examples are still in AI Training for now. They will move here in a later step.':'Coming in a later step.')+'</div>')}
-async function overview(){var b=$('#rib'),my=++TK;b.innerHTML=box('<small style="color:var(--muted)">Loading...</small>');
-try{var d=new Date().toISOString().slice(0,10);
-var a=await sb.from('umb_learned_responses').select('status,auto_answer,suspended').eq('business_id',BIZ).neq('status','rejected');
-var u=await sb.from('umb_ai_usage').select('calls,rule_replies').eq('business_id',BIZ).eq('day',d).limit(1);
-if(my!==TK)return;if(a.error)throw a.error;
-var L=a.data||[],act=L.filter(function(x){return x.status==='approved'&&!x.suspended}),U=(u.data&&u.data[0])||{};
-var T=[['ACTIVE REPLIES',act.length],['WAITING APPROVAL',L.filter(function(x){return x.status==='pending'}).length],['ANSWER AUTOMATICALLY',act.filter(function(x){return x.auto_answer}).length],['SUSPENDED',L.filter(function(x){return x.suspended}).length],['AI CALLS TODAY',U.calls||0],['ANSWERED BY RULES TODAY',U.rule_replies||0]];
-b.innerHTML='<div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px">'+T.map(function(t){return '<div class="rs-card p"><div class="rs-sub">'+t[0]+'</div><div class="kv">'+t[1]+'</div></div>'}).join('')+'</div>'}
-catch(e){if(my===TK)fail(e)}}
-async function library(){var b=$('#rib'),my=++TK;b.innerHTML=box('<small style="color:var(--muted)">Loading...</small>');
-try{var r=await sb.from('umb_learned_responses').select('*').eq('business_id',BIZ).eq('status','approved').order('keep_top',{ascending:false}).order('created_at',{ascending:false}).limit(300);
-if(my!==TK)return;if(r.error)throw r.error;ROWS=r.data||[];drawLib('')}catch(e){if(my===TK)fail(e)}}
-function drawLib(q){var b=$('#rib'),qq=q.toLowerCase();
-var L=ROWS.filter(function(x){return !qq||[x.title,x.category,(x.triggers||[]).join(' '),x.approved_reply,(x.tags||[]).join(' ')].join(' ').toLowerCase().indexOf(qq)>-1});
-b.innerHTML='<div style="display:flex;gap:8px;margin-bottom:10px"><input id="ris" placeholder="Search replies..." value="'+esc(q)+'" style="flex:1"><button class="rs-btn primary" id="rinw">+ New reply</button></div>'+
-(L.length?L.map(function(x){var t=x.title||(x.triggers&&x.triggers[0])||x.customer_text||'Reply';
-return '<div class="card" data-id="'+x.id+'" style="max-width:none;cursor:pointer;margin-bottom:10px"><b>'+esc(t)+'</b>'+(x.keep_top?' <small>\u2605</small>':'')+'<div style="font-size:13px;color:var(--muted);margin-top:4px">'+esc((x.triggers||[]).slice(0,2).join(' \u00B7 '))+'</div><div style="font-size:13px;margin-top:6px">'+esc((x.approved_reply||'').slice(0,90))+'</div><div style="margin-top:8px;font-size:11px;color:var(--muted)">'+(x.category?esc(x.category)+' \u00B7 ':'')+'v'+(x.version||1)+(x.auto_answer?' \u00B7 <span style="color:var(--green)">Answers automatically</span>':'')+(x.suspended?' \u00B7 <span style="color:#ffc96b">Suspended</span>':'')+'</div></div>'}).join(''):box('No replies found.'));
-var s=$('#ris');s.addEventListener('input',function(){drawLib(s.value);var n=$('#ris');n.focus();n.setSelectionRange(n.value.length,n.value.length)});
-$('#rinw').addEventListener('click',function(){CUR=null;EDIT=true;show()});
-b.querySelectorAll('[data-id]').forEach(function(c){c.addEventListener('click',function(){CUR=ROWS.filter(function(x){return x.id===c.dataset.id})[0];EDIT=true;show()})})}
-function drawParts(){var d=$('#rip');d.replaceChildren();
-P.forEach(function(p,i){var w=document.createElement('div');w.style.cssText='display:flex;gap:6px;margin-bottom:6px;align-items:flex-start';
-if(p.type==='text'){var t=document.createElement('textarea');t.rows=3;t.style.flex='1';t.value=p.text||'';t.addEventListener('input',function(){p.text=t.value});w.append(t)}
-else{var s=document.createElement('div');s.style.flex='1';s.className='notice';s.textContent=p.type+' (kept as is)';w.append(s)}
-var x=document.createElement('button');x.className='gh';x.textContent='\u00D7';x.setAttribute('aria-label','Remove');x.addEventListener('click',function(){P.splice(i,1);drawParts()});w.append(x);d.append(w)})}
-function editor(){var b=$('#rib'),r=CUR||{},ch=r.channels||CH.map(function(x){return x[0]});
-P=JSON.parse(JSON.stringify(r.parts&&r.parts.length?r.parts:[{type:'text',text:r.approved_reply||''}]));
-var wr=(r.word_rules||[]).map(function(w){return(w.any||[]).join(', ')}).join('\n'),lab='display:flex;gap:8px;align-items:center';
-b.innerHTML=box('<b>'+(CUR?'Edit reply':'New reply')+'</b>'+
-'<label>Title</label><input id="rit" value="'+esc(r.title||'')+'">'+
-'<label>Category</label><select id="ric"><option value="">(none)</option>'+CAT.map(function(c){return '<option'+(r.category===c?' selected':'')+'>'+c+'</option>'}).join('')+'</select>'+
-'<label>When the customer writes (one line each)</label><textarea id="rig" rows="4">'+esc((r.triggers||[]).join('\n'))+'</textarea>'+
-'<label>Word rules, optional (one rule per line, words split by commas, any of them triggers it)</label><textarea id="riw" rows="3" placeholder="dam, koto, taka, kemon">'+esc(wr)+'</textarea>'+
-'<label>Reply, sent in this order</label><div id="rip"></div><button class="rs-btn small" id="riam">+ Add a message</button> <small style="color:var(--muted)">Photos and products come in the next step.</small>'+
-'<label>Language</label><select id="ril">'+LGS.map(function(l){return '<option value="'+l[0]+'"'+((r.language||'banglish')===l[0]?' selected':'')+'>'+l[1]+'</option>'}).join('')+'</select>'+
-'<label>Channels</label><div style="display:flex;flex-wrap:wrap;gap:12px">'+CH.map(function(c){return '<label style="'+lab+'"><input type="checkbox" class="rich" value="'+c[0]+'"'+(ch.indexOf(c[0])>-1?' checked':'')+'>'+c[1]+'</label>'}).join('')+'</div>'+
-'<label>Review date, optional</label><input type="date" id="rid" value="'+esc(r.review_on||'')+'">'+
-'<label style="'+lab+'"><input type="checkbox" id="rik"'+(r.keep_top?' checked':'')+'> Keep at the top of the list</label>'+
-'<label style="'+lab+'"><input type="checkbox" id="ria"'+(r.auto_answer?' checked':'')+'> Answer automatically</label><small style="color:var(--muted)">When Auto mode is on and a customer writes one of the lines above, this reply goes out by itself, no AI.</small>'+
-'<label style="'+lab+'"><input type="checkbox" id="rix"'+(r.suspended?' checked':'')+'> Suspended (not used until you turn this off)</label>'+
-'<p class="ac" style="margin-top:14px"><button class="gh" id="rica">Cancel</button>'+(CUR?'<button class="gh" id="rihi">History</button>':'')+'<button class="pri" id="risv">Save</button></p><div id="rihl"></div>');
-drawParts();
-$('#riam').addEventListener('click',function(){P.push({type:'text',text:''});drawParts()});
-$('#ria').addEventListener('change',function(){if(this.checked&&!confirm('This reply will go out by itself when Auto mode is on, with no AI and no review. Turn it on?'))this.checked=false});
-$('#rica').addEventListener('click',function(){EDIT=false;CUR=null;show()});
-if(CUR)$('#rihi').addEventListener('click',async function(){var h=$('#rihl');h.innerHTML='<small style="color:var(--muted)">Loading...</small>';
-try{var v=await sb.from('umb_reply_versions').select('version,changed_at,snapshot').eq('reply_id',CUR.id).order('changed_at',{ascending:false}).limit(10);if(v.error)throw v.error;
-h.innerHTML=v.data.length?v.data.map(function(x){return '<div style="margin-top:8px;font-size:13px"><b>v'+x.version+'</b> \u00B7 '+ago(x.changed_at)+'<div style="color:var(--muted)">'+esc(((x.snapshot&&x.snapshot.approved_reply)||'').slice(0,120))+'</div></div>'}).join(''):'<small style="color:var(--muted)">No earlier versions yet.</small>'}catch(e){err(e)}});
-$('#risv').addEventListener('click',async function(){
-var trig=$('#rig').value.split('\n').map(function(s){return s.trim()}).filter(Boolean),
-wrd=$('#riw').value.split('\n').map(function(s){return s.split(',').map(function(w){return w.trim().toLowerCase()}).filter(Boolean)}).filter(function(a){return a.length}).map(function(a){return{any:a}}),
-parts=P.filter(function(p){return p.type!=='text'||(p.text||'').trim()}).map(function(p){return p.type==='text'?{type:'text',text:p.text.trim()}:p}),
-tx=parts.filter(function(p){return p.type==='text'}),
-chs=Array.prototype.map.call(document.querySelectorAll('.rich:checked'),function(c){return c.value});
-if(!trig.length&&!wrd.length){err({message:'Add at least one customer line or word rule.'});return}
-if(!tx.length){err({message:'Add a text message to the reply.'});return}
-if(!chs.length){err({message:'Choose at least one channel.'});return}
-var sus=$('#rix').checked,o={title:$('#rit').value.trim()||null,category:$('#ric').value||null,triggers:trig,word_rules:wrd,parts:parts,language:$('#ril').value,channels:chs,auto_answer:$('#ria').checked,keep_top:$('#rik').checked,suspended:sus,suspended_reason:sus?'Switched off by staff':null,review_on:$('#rid').value||null,customer_text:trig[0]||wrd[0].any.join(' '),approved_reply:tx[0].text};
-try{var q;
-if(CUR)q=await sb.from('umb_learned_responses').update(o).eq('id',CUR.id).select('id');
-else q=await sb.from('umb_learned_responses').insert(Object.assign(o,{business_id:BIZ,status:'approved',reviewed_by:UID,reviewed_at:new Date().toISOString(),created_by:UID})).select('id');
-if(q.error)throw q.error;if(!q.data||!q.data.length)throw new Error('Not saved. Your account may not be allowed to change this.');
-$('#st').style.borderColor='';$('#st').textContent='Reply saved.';EDIT=false;CUR=null;show()}catch(e){err(e)}})}
-var _tRI=(window.__tp||function(f){return f})(tab,"L2224");
-tab=function(t){var s=$('#t-ri');
-if(t===KEYT){_tRI(t);var so=$('#t-soon');if(so)so.hidden=true;s.hidden=false;$('#pt').textContent='Reply Intelligence';pills();show();return}
-s.hidden=true;_tRI(t)};
-})();
   /* ===== Reply Intelligence v2: premium look + photo and product parts ===== */
 (function(){
 var KEYT='soon:Reply Intelligence',PILL='lib',EDIT=false,CUR=null,TK=0,ROWS=[],P=[],URLS={};
@@ -2711,13 +2621,14 @@ function prod(id){return PR.filter(function(p){return p.id===id})[0]}
 function sig(path){if(URLS[path])return Promise.resolve(URLS[path]);
 return sb.storage.from('umb-media').createSignedUrl(path,3600).then(function(r){var u=r&&r.data&&r.data.signedUrl;if(u)URLS[path]=u;return u||''}).catch(function(){return ''})}
 var sec=document.createElement('section');sec.id='t-rx';sec.hidden=true;
-sec.innerHTML='<div class="rx-pills" id="rxp"></div><div id="rxb"></div>';
+sec.innerHTML='<div class="rx-pills" id="rxp"></div><div id="rxstd"></div><div id="rxb"></div>';
 $('#t-soon').after(sec);
 function pills(){var r=$('#rxp');r.replaceChildren();
 PL.forEach(function(x){var b=document.createElement('button');b.className='rs-btn small'+(x[0]===PILL?' primary':'');b.textContent=x[1];
 b.addEventListener('click',function(){PILL=x[0];EDIT=false;CUR=null;pills();show()});r.append(b)})}
 function show(){var b=$('#rxb');
 if(!sb||!BIZ){b.innerHTML=box('Connect Supabase in Settings & Data to use Reply Intelligence.');return}
+                if(window.STDR&&STDR(PILL,EDIT,sb,BIZ,show))return;
                 if(window.RIX&&RIX.pill&&RIX.pill(PILL,b,EDIT))return;
 if(PILL==='ovw')overview();
 else if(PILL==='lib'){if(EDIT)editor();else library()}
@@ -2740,9 +2651,12 @@ try{var r=await sb.from('umb_learned_responses').select('*').eq('business_id',BI
 if(my!==TK)return;if(r.error)throw r.error;ROWS=r.data||[];drawLib('')}catch(e){if(my===TK)fail(e)}}
 function drawLib(q){var b=$('#rxb'),qq=q.toLowerCase();
 var L=ROWS.filter(function(x){return !qq||[x.title,x.category,(x.triggers||[]).join(' '),x.approved_reply,(x.tags||[]).join(' ')].join(' ').toLowerCase().indexOf(qq)>-1});
-b.innerHTML='<div style="display:flex;gap:8px;margin-bottom:12px"><input id="rxs" placeholder="Search replies..." value="'+esc(q)+'" style="flex:1"><button class="rs-btn primary" id="rxnw">+ New</button></div>'+
+var J={},LEAD={},nm=function(x){return String(x.title||'').replace(/\s*\(English\)\s*$/i,'').trim().toLowerCase()};
+L.filter(function(x){return x.language==='en'&&/\(English\)\s*$/i.test(x.title||'')}).forEach(function(e){var m=L.filter(function(x){return x.language!=='en'&&!LEAD[x.id]&&nm(x)===nm(e)})[0];if(m){LEAD[m.id]=e;J[e.id]=1}});
+L=[].concat.apply([],L.filter(function(x){return !J[x.id]}).map(function(x){return LEAD[x.id]?[x,LEAD[x.id]]:[x]}));
+b.innerHTML='<style>.rx-item.rx-lead{margin-bottom:0!important;border-bottom-left-radius:0!important;border-bottom-right-radius:0!important}.rx-item.rx-join{border-top-left-radius:0!important;border-top-right-radius:0!important;border-top:1px dashed var(--muted)!important}.rx-join .rx-it{font-size:12px;color:var(--muted)}</style><div style="display:flex;gap:8px;margin-bottom:12px"><input id="rxs" placeholder="Search replies..." value="'+esc(q)+'" style="flex:1"><button class="rs-btn primary" id="rxnw">+ New</button></div>'+
 (L.length?L.map(function(x,i){var t=x.title||(x.triggers&&x.triggers[0])||x.customer_text||'Reply',ps=x.parts||[],n=function(k){return ps.filter(function(p){return p.type===k}).length},lg=LGS.filter(function(l){return l[0]===x.language})[0];
-return '<div class="rx-item'+(x.suspended?' off':'')+'" data-id="'+x.id+'" style="animation-delay:'+Math.min(i,8)*.04+'s"><div class="rx-it">'+esc(t)+(x.keep_top?' <span style="color:var(--green)">\u2605</span>':'')+'</div>'+
+return '<div class="rx-item'+(x.suspended?' off':'')+(LEAD[x.id]?' rx-lead':'')+(J[x.id]?' rx-join':'')+'" data-id="'+x.id+'" style="animation-delay:'+Math.min(i,8)*.04+'s"><div class="rx-it">'+esc(J[x.id]?'English':t)+(x.keep_top?' <span style="color:var(--green)">\u2605</span>':'')+'</div>'+
 '<div class="rx-tr">'+esc((x.triggers||[]).slice(0,2).join('  \u00B7  ')||((x.word_rules||[])[0]&&(x.word_rules[0].any||[]).join(', '))||'')+'</div>'+
 '<div class="rx-rp">'+esc((x.approved_reply||'').slice(0,100))+'</div>'+
 (x.category?'<span class="rx-c">'+esc(x.category)+'</span>':'')+(lg?'<span class="rx-c mu">'+lg[1]+'</span>':'')+
@@ -6039,6 +5953,35 @@ window.RIX.pill=function(pill,b,edit){
  if(pill==='qlab'&&adm()){box=el('div',null,'margin:0 0 14px');box.className='p';box.textContent='Loading words...';var at=b.querySelector('#qltb');if(at)b.insertBefore(box,at);else b.append(box);W.open=null;load()}
  return r};
 })();
+})();
+</script>
+<script>
+/* ===== Reply Library: Standard replies (admin only) ===== */
+(function(){var on=false,L=[["ask", "Asking for details", "অর্ডার কনফার্ম করতে আপনার নাম, ফোন নম্বর ও সম্পূর্ণ ঠিকানা পাঠিয়ে দিন।", "To confirm the order, please send your name, phone number and full address."], ["no_buy", "Not buying now", "ঠিক আছে, কোনো সমস্যা নেই। আপনি চাইলে আমাদের অন্য পণ্যগুলোও দেখতে পারেন। যেকোনো সময় সাহায্য লাগলে জানাবেন।", "That's perfectly fine. You are welcome to look at our other products, and message us any time you need help."], ["team", "Team will reply", "ধন্যবাদ! আপনার মেসেজটি আমরা পেয়েছি। আমাদের টিম খুব শীঘ্রই আপনাকে জানাবে।", "Thank you! We received your message and our team will get back to you shortly."], ["prev", "Previous order question", "আগের অর্ডারের নাম, ফোন নম্বর ও ঠিকানাই কি ব্যবহার করব? অন্য হলে নতুন করে পাঠিয়ে দিন।", "Shall we use the same name, phone number and address as your earlier order? If they are different, please send the new ones."]];
+window.STDR=function(pill,edit,sb,biz,show){
+ var bar=document.getElementById('rxstd'),b=document.getElementById('rxb');bar.replaceChildren();
+ if(pill!=='lib'||edit||!(window.isAdmin&&window.isAdmin()))return false;
+ [['Saved replies',false],['Standard replies',true]].forEach(function(x){var q=document.createElement('button');q.className='rs-btn small'+(on===x[1]?' primary':'');q.style.margin='0 6px 10px 0';q.textContent=x[0];q.onclick=function(){on=x[1];show()};bar.append(q)});
+ if(!on)return false;
+ draw(b,sb,biz);return true};
+function el(tag,text,cls){var e=document.createElement(tag);if(text)e.textContent=text;if(cls)e.className=cls;return e}
+async function draw(b,sb,biz){
+ b.textContent='Loading...';
+ var r=await sb.from('umb_settings').select('reply_texts').eq('business_id',biz).maybeSingle();
+ if(r.error){b.textContent='Could not load: '+r.error.message;return}
+ var C=(r.data&&r.data.reply_texts)||{};b.replaceChildren();
+ L.forEach(function(s){var c=el('div','','card');c.style.cssText='max-width:none;margin-bottom:10px';c.append(el('b',s[1]));
+  var box={};[['bn','Bangla (also Banglish)',s[2]],['en','English',s[3]]].forEach(function(g){var t=el('textarea');t.rows=3;t.style.width='100%';t.value=(C[s[0]]&&C[s[0]][g[0]])||g[2];box[g[0]]=[t,g[2]];c.append(el('label',g[1]),t)});
+  var o=el('button','Original','rs-btn small'),v=el('button','Save','rs-btn small primary'),m=el('small');
+  o.onclick=function(){box.bn[0].value=box.bn[1];box.en[0].value=box.en[1];m.textContent=' Tap Save to keep it'};
+  v.onclick=async function(){var n={};['bn','en'].forEach(function(k){var x=box[k][0].value.trim();if(x&&x!==box[k][1])n[k]=x;else box[k][0].value=box[k][1]});
+   m.textContent=' Saving...';
+   var f=await sb.from('umb_settings').select('reply_texts').eq('business_id',biz).maybeSingle();
+   if(f.error){m.textContent=' Not saved: '+f.error.message;return}
+   var all=Object.assign({},f.data&&f.data.reply_texts);all[s[0]]=n;
+   var u=await sb.from('umb_settings').update({reply_texts:all}).eq('business_id',biz).select('business_id');
+   m.textContent=u.error?' Not saved: '+u.error.message:(u.data&&u.data.length?' Saved':' Not saved')};
+  c.append(o,v,m);b.append(c)})}
 })();
 </script>
 </body>
