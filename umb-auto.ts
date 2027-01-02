@@ -990,6 +990,10 @@ async function bargainOn(biz: string): Promise<boolean | null> {
   const r: any = await sb.from('umb_settings').select('bargain_on').eq('business_id', biz).maybeSingle();
   return r.error || !r.data ? null : r.data.bargain_on === true;
 }
+function isOrigQ(t: string): boolean {
+  return t.length <= 90 && /or[ie]?[gj]i?n[ae]l|authentic|আসল নাকি|asol naki|অরিজিনাল|অরজিনাল|ওরিজিনাল/i.test(t)
+    && !/price|\bdam\b|daam|দাম|chobi|photo|picture|\bpic\b|ছবি|return|exchange|রিটার্ন/i.test(t);
+}
 function bargains(text: string, prices: Set<number>): boolean {
   const tk = norm(text).split(' ').filter(Boolean);
   if (!tk.length) return false;
@@ -1503,7 +1507,7 @@ const discQ = isDiscQ(text);
   // the product in question, with its bargaining and original settings (null until the SQL is run)
   const mt9 = norm(text), hit9: any = findProd(mt9 ? mt9.split(' ') : [], mt9, prods) || ctxProd;
   let op9: any = null;
-  if (hit9 && (bargains(text, pset) || /original|orginal|authentic|আসল|অরিজিনাল/i.test(text))) {
+  if (hit9 && (bargains(text, pset) || isOrigQ(text))) {
     const q9r: any = await sb.from('umb_products').select('name,price,min_price,origin').eq('id', hit9.id).maybeSingle();
     op9 = q9r.error ? null : q9r.data;
   }
@@ -1521,11 +1525,18 @@ const discQ = isDiscQ(text);
     hold.bn = EXIT.bn; hold.en = EXIT.en; flagCode = 'discount';
     lg = (/not interested|no thanks|no thank you|will not buy|wont buy|not now|later|nope|dont want|do not want|dont need|no need/.test(ntx) || /(^| )(no|not|i|ill|im|leave|forget|skip|drop|let|never|nevermind|changed|maybe)( |$)/.test(ntx)) ? 'en' : 'bn'; // short Banglish like "Thak" is Bangla
     reason = 'customer does not want it: polite exit, team flagged';
-  } else if (op9 && op9.origin && /^\s*(?:(?:eta|eita|ata|product(?:ta)?|is (?:this|it)|এটা|এটি)\s+)?(?:ki\s+)?(?:original|orginal|authentic|আসল|অরিজিনাল)(?:\s+(?:naki|ki|kina|product|তো|কিনা|নাকি|কি))*\s*[?？!.]*$/i.test(text)) {
-    decision = 'send'; replyId = null; flagCode = 'other'; reason = 'original question: answered from the product setting';
-    outParts = [{ kind: 'text', text: op9.origin === 'original'
-      ? (lg === 'bn' ? 'জি, এটি অরিজিনাল ব্র্যান্ডের পণ্য।' : 'Yes, this is an original brand product.')
-      : (lg === 'bn' ? 'জি না, এটি ব্র্যান্ডের অরিজিনাল নয়, তবে ভালো মানের কপি।' : 'No, this is not the brand original. It is a good quality copy.') }];
+  } else if (isOrigQ(text)) {
+    // any wording of "is it original?": answered from the product setting, else the team. Never left to the AI.
+    decision = 'send'; replyId = null; flagCode = 'other';
+    if (op9?.origin) {
+      reason = 'original question: answered from the setting of ' + op9.name;
+      outParts = [{ kind: 'text', text: op9.origin === 'original'
+        ? (lg === 'bn' ? 'জি, ' + op9.name + ' অরিজিনাল ব্র্যান্ডের পণ্য।' : 'Yes, ' + op9.name + ' is an original brand product.')
+        : (lg === 'bn' ? 'জি না, ' + op9.name + ' ব্র্যান্ডের অরিজিনাল নয়, তবে ভালো মানের কপি।' : 'No, ' + op9.name + ' is not the brand original. It is a good quality copy.') }];
+    } else {
+      flagAfter = true; reason = 'original question: product not clear or not set, left to the team';
+      outParts = [{ kind: 'text', text: lg === 'bn' ? hold.bn : hold.en }];
+    }
   } else if (discQ) {
     reason = 'discount question'; flagCode = 'discount'; // v3.23: the brain (umb-draft) answers it from the offer settings
   } else if (bargains(text, pset) && (await bargainOn(biz)) === true) {
