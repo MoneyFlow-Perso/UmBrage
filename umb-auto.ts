@@ -1528,12 +1528,12 @@ const discQ = isDiscQ(text);
       : (lg === 'bn' ? 'জি না, এটি ব্র্যান্ডের অরিজিনাল নয়, তবে ভালো মানের কপি।' : 'No, this is not the brand original. It is a good quality copy.') }];
   } else if (discQ) {
     reason = 'discount question'; flagCode = 'discount'; // v3.23: the brain (umb-draft) answers it from the offer settings
-  } else if (bargains(text, pset) && (await bargainOn(biz)) !== null) {
+  } else if (bargains(text, pset) && (await bargainOn(biz)) === true) {
     // Bargaining button (Automation Center): ON = two steps down to the product's lowest price; OFF or no lowest price = team
     flagCode = 'discount';
     const price = Number(op9?.price) || 0, min = Number(op9?.min_price) || 0;
     const many = /(?:^|\s)(?:[2-9]|[১-৯]|[1-9][0-9])\s*(?:ta|টা|pcs|pieces?|টি)/i.test(text);
-    if (!(await bargainOn(biz)) || !op9 || !(min > 0 && min < price) || many) {
+    if (!op9 || !(min > 0 && min < price) || many) {
       reason = 'price bargaining: left to the team';
     } else {
       const back9 = await sb.from('umb_messages').select('body').eq('conversation_id', c.id).eq('direction', 'out')
@@ -1572,8 +1572,8 @@ const discQ = isDiscQ(text);
         let pr = prT ? fill(prT, { p: op, name: nm }).trim() : '';
         if (pr && lg === 'bn') pr = pr.split(String(op.price)).join(bnNum(String(op.price))); // Bangla digits for the price
     const FIRM = {
-      bn: 'আপনার কথাটি বুঝতে পারছি। পণ্যের মান বজায় রেখেই আমরা দাম নির্ধারণ করেছি, তাই এই দামটি কমানো সম্ভব হচ্ছে না। আপনি চাইলে এখনই অর্ডারটি কনফার্ম করে দিতে পারি। কনফার্ম করবো?',
-      en: 'I understand. We have set the price to keep the quality of the product, so we cannot reduce it. If you like, I can confirm your order right now. Shall I confirm it?',
+      bn: 'দুঃখিত, দাম কমানো যাচ্ছে না। অর্ডার করতে চাইলে কালার ও সাইজ জানাবেন, কোনো প্রশ্ন থাকলেও বলবেন।',
+      en: 'Sorry, we cannot reduce the price. If you would like to order, just tell us the colour and size, and ask if you have any question.',
     };
     flagCode = 'discount';
     if (!op) reason = 'customer says the price is high - product not clear, left to the team';
@@ -1594,9 +1594,8 @@ const discQ = isDiscQ(text);
       decision = 'send'; outParts = [{ kind: 'text', text: lg === 'bn' ? FIRM.bn : FIRM.en }]; replyId = null; flagAfter = true; wantOffer = true; offerProd = op;
       reason = 'price pushed again (' + op.name + '): sent the firm reply, team flagged';
     } else {
-      // 3rd push and later: warm exit (sent once per 6 hours), team flagged silently
-      hold.bn = EXIT.bn; hold.en = EXIT.en;
-      reason = 'price objection (' + op.name + '): pushed a third time, polite exit, team flagged';
+      // 3rd push and later: the usual "team will reply" message, chat flagged
+      reason = 'price objection (' + op.name + '): pushed a third time, left to the team';
     }
   } else if (/(chobi|chhobi|sobi|\b(?:chibi|choby|chovi|chobbi|cobi|chhabi|chabi|phto|poto|photu|phot|fotu|pikchar|pikcar|picar|piccher|pikture|pictur)\b|ছবি|ফটো|পিক(?![\u0980-\u09FF])|পিকচার|photo|\bfoto|\bpho?tu\b|\bpics?\b|\bpik\b|picture|\bpix\b|\bimages?\b|real\s*look|দেখতে\s*(কেমন|চাই)|dekhte\s*(kemon|chai)|\bdekha(n|o|w|ben)\b|দেখান|দেখাবেন|দেখাও|dekhte\s*(pari|parbo|parben)|show\s+me(?!\s+(the\s+)?(price|size|chart|colou?r|stock))|(want|like)\s+to\s+see(?!\s+(the\s+)?(price|size))|(can|may)\s+i\s+see(?!\s+(the\s+)?(price|size))|let\s+me\s+see(?!\s+(the\s+)?(price|size))|দেখতে\s*(পারি|পারবো|পারব))/i.test(text)
     && !/pathalam|pathaisi|pathiyechi|pathailam|pathiyesi|disi|dilam|পাঠালাম|পাঠিয়েছি|দিলাম|return|exchange|damage|problem|kharap|রিটার্ন|সমস্যা|খারাপ|size\s*chart|সাইজ\s*চার্ট|\b(nibo\s+na|lagbe\s+na)\b|লাগবে\s+না|\b(dam|price|delivery|order|parcel)\b|দাম|ডেলিভারি|অর্ডার/i.test(text)
