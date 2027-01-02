@@ -6002,6 +6002,10 @@ window.BARG=async function(anchor,show,sb,biz){
   sw.onclick=async function(){var u=await sb.from('umb_settings').update({bargain_on:!on}).eq('business_id',biz).select('business_id');
    if(u.error||!u.data.length){m.textContent='Not saved';return}D.remove();D=null};
   D.append(sw,el('p','OFF: price bargaining goes to your team. ON: the bot steps down, never below the lowest price.'),m);
+  var ar=await sb.from('umb_settings').select('ai_reader').eq('business_id',biz).maybeSingle();
+  var as=el('select'),an=el('small');[['off','AI reader: OFF'],['watch','AI reader: WATCH (only records its guess)'],['on','AI reader: ON']].forEach(function(x){var q=el('option',x[1]);q.value=x[0];as.append(q)});
+  as.value=(ar.data&&ar.data.ai_reader)||'off';as.onchange=async function(){var u=await sb.from('umb_settings').update({ai_reader:as.value}).eq('business_id',biz).select('business_id');an.textContent=u.error?' '+u.error.message:(u.data.length?' Saved':' Not saved')};
+  D.append(as,an);
   pr.data.forEach(function(p){var r=el('div');r.style.margin='10px 0';r.append(el('b',p.name+' · ৳'+p.price));
    var i=el('input');i.type='number';i.placeholder='Lowest price';i.value=p.min_price||'';
    var o=el('select');[['','Original? Ask team'],['original','Original brand'],['copy','Master copy']].forEach(function(x){var q=el('option',x[1]);q.value=x[0];o.append(q)});o.value=p.origin||'';
