@@ -5987,33 +5987,50 @@ async function draw(b,sb,biz){
 })();
 </script>
 <script>
-/* ===== Bargaining switch, lowest price and original / copy per product (admin only) ===== */
-(function(){var D=null,busy=false;
+/* ===== Admin only: Bargaining and original card, AI reader card (same look as the other Automation Center cards) ===== */
+(function(){var A,B,shown=false,sb,biz;
 function el(t,x,c){var e=document.createElement(t);if(x)e.textContent=x;if(c)e.className=c;return e}
-window.BARG=async function(anchor,show,sb,biz){
- if(!show||!anchor){if(D){D.remove();D=null}return}
- if(D&&D.isConnected||busy)return;busy=true;
- try{var st=await sb.from('umb_settings').select('bargain_on').eq('business_id',biz).maybeSingle();
-  var pr=await sb.from('umb_products').select('id,name,price,min_price,origin').eq('business_id',biz).eq('active',true).order('name').limit(1000);
-  D=el('details','','rs-card p');D.style.cssText='display:block;margin:0 0 12px';var on=!!(st.data&&st.data.bargain_on);
-  var sum=el('summary','BARGAINING AND ORIGINAL · '+(on?'ON':'OFF'));D.append(sum);
-  if(st.error||pr.error){D.append(el('p','Run the SQL step first: '+((st.error||pr.error).message)));anchor.after(D);return}
-  var m=el('p');var sw=el('button',on?'Turn bargaining OFF':'Turn bargaining ON','rs-btn small primary');
-  sw.onclick=async function(){var u=await sb.from('umb_settings').update({bargain_on:!on}).eq('business_id',biz).select('business_id');
-   if(u.error||!u.data.length){m.textContent='Not saved';return}D.remove();D=null};
-  D.append(sw,el('p','OFF: price bargaining goes to your team. ON: the bot steps down, never below the lowest price.'),m);
-  var ar=await sb.from('umb_settings').select('ai_reader').eq('business_id',biz).maybeSingle();
-  var as=el('select'),an=el('small');[['off','AI reader: OFF'],['watch','AI reader: WATCH (only records its guess)'],['on','AI reader: ON']].forEach(function(x){var q=el('option',x[1]);q.value=x[0];as.append(q)});
-  as.value=(ar.data&&ar.data.ai_reader)||'off';as.onchange=async function(){var u=await sb.from('umb_settings').update({ai_reader:as.value}).eq('business_id',biz).select('business_id');an.textContent=u.error?' '+u.error.message:(u.data.length?' Saved':' Not saved')};
-  D.append(as,an);
-  pr.data.forEach(function(p){var r=el('div');r.style.margin='10px 0';r.append(el('b',p.name+' · ৳'+p.price));
-   var i=el('input');i.type='number';i.placeholder='Lowest price';i.value=p.min_price||'';
-   var o=el('select');[['','Original? Ask team'],['original','Original brand'],['copy','Master copy']].forEach(function(x){var q=el('option',x[1]);q.value=x[0];o.append(q)});o.value=p.origin||'';
-   var v=el('button','Save','rs-btn small'),n=el('small');
-   v.onclick=async function(){var low=i.value?Number(i.value):null;if(low!==null&&!(low>0&&low<Number(p.price))){n.textContent=' Must be below ৳'+p.price;return}
-    var u=await sb.from('umb_products').update({min_price:low,origin:o.value||null}).eq('id',p.id).select('id');n.textContent=u.error?' '+u.error.message:(u.data.length?' Saved':' Not saved')};
-   r.append(i,o,v,n);D.append(r)});
-  anchor.after(D)}finally{busy=false}}})();
+function mk(id,title){var c=el('div','','rs-card p');c.id=id;
+ var h=el('button');h.type='button';h.style.cssText='all:unset;display:flex;width:100%;align-items:center;justify-content:space-between;gap:10px;cursor:pointer';
+ var l=el('span'),t=el('span',title,'rs-sub'),st=el('b','Checking...'),ar=el('span','Open \u25BC'),body=el('div');
+ t.style.display='block';st.style.fontSize='16px';ar.style.cssText='color:var(--muted);font-size:12px';body.style.display='none';
+ l.append(t,st);h.append(l,ar);c.append(h,body);
+ h.onclick=function(){var o=body.style.display==='none';body.style.display=o?'':'none';ar.textContent=o?'Close \u25B2':'Open \u25BC'};
+ c.set=function(text,good){st.textContent=text;st.style.color=good?'#19f39b':'#fbbf24'};c.body=body;return c}
+function note(x){var m=el('div',x,'sch');m.style.marginTop='8px';return m}
+function btn(x){var q=el('button',x,'pri');q.type='button';q.style.marginTop='8px';return q}
+function pick(list,val){var s=el('select');list.forEach(function(x){var q=el('option',x[1]);q.value=x[0];s.append(q)});s.value=val;return s}
+function fail(c,e){c.set('Could not load',false);c.body.replaceChildren(note(String((e&&e.message)||e)))}
+async function barg(){try{
+ var st=await sb.from('umb_settings').select('bargain_on').eq('business_id',biz).maybeSingle();
+ var pr=await sb.from('umb_products').select('id,name,price,min_price,origin').eq('business_id',biz).eq('active',true).order('name').limit(1000);
+ if(st.error||pr.error)throw st.error||pr.error;
+ var on=!!(st.data&&st.data.bargain_on),m=note(''),sw=btn(on?'Turn bargaining OFF':'Turn bargaining ON');
+ A.set(on?'ON':'OFF',on);
+ sw.onclick=async function(){sw.disabled=true;var u=await sb.from('umb_settings').update({bargain_on:!on}).eq('business_id',biz).select('business_id');
+  if(u.error||!u.data.length){m.textContent='Not saved';sw.disabled=false;return}barg()};
+ A.body.replaceChildren(note('OFF: price bargaining goes to your team. ON: the bot steps down, never below the lowest price.'),sw,m);
+ pr.data.forEach(function(p){var r=el('div');r.style.marginTop='16px';r.append(el('b',p.name+' \u00B7 \u09F3'+p.price));
+  var i=el('input');i.type='number';i.placeholder='Lowest price';i.value=p.min_price||'';
+  var o=pick([['','Original? Ask team'],['original','Original brand'],['copy','Master copy']],p.origin||''),v=btn('Save'),n=note('');
+  i.style.marginTop=o.style.marginTop='8px';
+  v.onclick=async function(){var low=i.value?Number(i.value):null;if(low!==null&&!(low>0&&low<Number(p.price))){n.textContent='Must be below \u09F3'+p.price;return}
+   var u=await sb.from('umb_products').update({min_price:low,origin:o.value||null}).eq('id',p.id).select('id');n.textContent=u.error?u.error.message:(u.data.length?'Saved':'Not saved')};
+  r.append(i,o,v,n);A.body.append(r)})}catch(e){fail(A,e)}}
+async function reader(){try{
+ var r=await sb.from('umb_settings').select('ai_reader').eq('business_id',biz).maybeSingle();if(r.error)throw r.error;
+ var cur=(r.data&&r.data.ai_reader)||'off',m=note('');
+ var s=pick([['off','OFF'],['watch','WATCH (only records its guess)'],['on','ON']],cur);s.style.marginTop='8px';
+ function show(){B.set(cur.toUpperCase(),cur!=='off')}show();
+ s.onchange=async function(){var u=await sb.from('umb_settings').update({ai_reader:s.value}).eq('business_id',biz).select('business_id');
+  if(u.error||!u.data.length){m.textContent=u.error?u.error.message:'Not saved';s.value=cur;return}cur=s.value;show();m.textContent='Saved'};
+ B.body.replaceChildren(note('Reads only unclear customer answers to our order or price question. It does not control other AI features.'),s,m)}catch(e){fail(B,e)}}
+window.BARG=function(anchor,show,client,id){
+ if(!anchor){if(A){A.remove();B.remove();A=B=null}shown=false;return}
+ if(!show){shown=false;if(A)A.style.display=B.style.display='none';return}
+ if(!client||!id)return;sb=client;biz=id;
+ if(!A||!A.isConnected){A=mk('bgcard','BARGAINING AND ORIGINAL');B=mk('aicard','AI READER');anchor.after(A,B);shown=false}
+ if(shown)return;shown=true;A.style.display=B.style.display='';barg();reader()}})();
 </script>
 <script>
 /* ===== Inbox: Price follow-up = our price refusal or special price was the last message, silent 1 to 24 hours ===== */
@@ -6033,6 +6050,6 @@ window.pfLoad=async function(sb,biz,redraw){
   out[id]=x?x.name+' ৳'+x.price+(x.min_price?' · lowest ৳'+x.min_price:''):'Price follow-up'});
  window.__PF=out;var now=JSON.stringify(out);if(now!==old){old=now;redraw()}}})();
 </script>
-<style>.rs-card summary+button,.rs-card .rs-btn.small,#rxstd .rs-btn.small,#rxb .card .rs-btn.small{min-height:46px;padding:10px 22px!important;font-size:16px!important;margin:6px 8px 6px 0}.rs-card input,.rs-card select,#rxb .card textarea{box-sizing:border-box;max-width:100%;width:100%}</style>
+<style>#bgcard:hover,#aicard:hover{transform:none!important}#bgcard,#aicard{margin:0 0 12px}#bgcard .sch,#aicard .sch{font-size:11px;color:var(--muted);margin-top:8px;line-height:1.4}.rs-card summary+button,.rs-card .rs-btn.small,#rxstd .rs-btn.small,#rxb .card .rs-btn.small{min-height:46px;padding:10px 22px!important;font-size:16px!important;margin:6px 8px 6px 0}#bgcard input,#bgcard select,#aicard select,#rxb .card textarea{box-sizing:border-box;max-width:100%;width:100%}</style>
 </body>
 </html>
