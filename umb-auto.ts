@@ -1755,24 +1755,14 @@ const discQ = isDiscQ(text);
 
     // v3.14 (Phase 1C): the brain (umb-draft) is asked about every message that would only get the holding reply (not "I do not want it" or price pushes - Auto answers those itself). The message gets a TYPE (pay, order, price, other). If that type is LIVE the brain's OK / CLARIFY reply is sent; if not, it is only written in the Auto Log ("brain would say"). A HANDOVER always keeps the holding reply and the team flag.
       // Live types = column umb_settings.brain_live (a list such as ["pay","price"]). Column empty = pay + price. [] = the brain never sends.
-        // the message answers our order / price question
+        // the message answers our order / price question: a clear yes is read in code first
   if (!swAsk && !goAsk && !leaving && !detTeam && decision === 'hold') {
     const q = await sb.from('umb_messages').select('body').eq('conversation_id', c.id).eq('direction', 'out')
       .gte('created_at', new Date(Date.now() - 3 * 3600 * 1000).toISOString()).order('created_at', { ascending: false }).limit(8);
     const said9 = (q.data ?? []).map((x: any) => String(x.body ?? ''));
     const ask9 = said9[0] ?? '';
     if (/অর্ডার করতে চান\?|Would you like to order\?|কালার ও সাইজ জানাবেন|tell us the colour and size|কোন কালারের কোন সাইজ নিতে চান\?/i.test(ask9)) {
-      let read: string = readAnswer(text);
-      if (read === 'unsure') {
-        const st: any = await sb.from('umb_settings').select('ai_reader').eq('business_id', biz).maybeSingle();
-        const ai = st.data?.ai_reader ?? 'off';
-        const used = ai === 'off' ? null : await sb.from('umb_auto_log').select('id', { count: 'exact', head: true }).eq('business_id', biz)
-          .like('reason', 'ai read:%').gte('created_at', new Date(Date.now() - 24 * 3600 * 1000).toISOString());
-        const guess = used && (used.count ?? 0) < 100 ? await aiRead(ask9, text) : '';
-        if (guess) aiNote = 'ai read: ' + guess + (ai === 'watch' ? ' (watch)' : '');
-        if (ai === 'on' && guess === 'yes') read = 'yes';
-        else if (ai === 'on' && (guess === 'question' || guess === 'no')) read = 'topic';
-      }
+      const read = readAnswer(text);
       if (read === 'yes') {
         const name9 = prods.map((p: any) => String(p.name)).find((n: string) => said9.some((t: string) => t.includes(n))) ?? '';
         const price9 = said9.map((t: string) => t.match(/(?:বিশেষ দাম|special price of) ([0-9০-৯]+)/)?.[1]).find(Boolean);
@@ -1780,9 +1770,6 @@ const discQ = isDiscQ(text);
         outParts = [{ kind: 'text', text: lg === 'bn'
           ? 'ধন্যবাদ!' + (price9 ? ' ' + name9 + '-এর বিশেষ দাম ' + price9 + ' টাকা রাখা হলো।' : '') + ' কোন কালারের কোন সাইজ কয়টি লাগবে?'
           : 'Thank you!' + (price9 ? ' The special price of ' + price9 + ' taka is kept for ' + name9 + '.' : '') + ' Which colour and size, and how many?' }];
-      } else if (read === 'unsure') {
-        decision = 'send'; replyId = null; flagAfter = true; flagCode = 'other'; reason = 'answer not understood: left to the team';
-        outParts = [{ kind: 'text', text: lg === 'bn' ? hold.bn : hold.en }];
       }
     }
   }
@@ -1833,6 +1820,37 @@ const isLive = live.includes(btype) || freeMode || (timeQ && (bfx.includes('topi
                                                                                                                                                                                       }
                                                                                                                                                                                                                   } catch (e) { reason = reason + ' · brain: ' + String((e as Error).message ?? e).slice(0, 60); }
                                                                                                                                                                                                                     }
+  // v3.52: only when the order logic could not answer: the AI reader (WATCH records, ON acts), then the team
+  if (!swAsk && !goAsk && !leaving && !detTeam && decision === 'hold') {
+    const q = await sb.from('umb_messages').select('body').eq('conversation_id', c.id).eq('direction', 'out')
+      .gte('created_at', new Date(Date.now() - 3 * 3600 * 1000).toISOString()).order('created_at', { ascending: false }).limit(8);
+    const said9 = (q.data ?? []).map((x: any) => String(x.body ?? ''));
+    const ask9 = said9[0] ?? '';
+    if (/অর্ডার করতে চান\?|Would you like to order\?|কালার ও সাইজ জানাবেন|tell us the colour and size|কোন কালারের কোন সাইজ (?:কয়টি করে )?নিতে চান\?|Which colou?r and size/i.test(ask9)) {
+      let read: string = readAnswer(text);
+      if (read === 'unsure') {
+        const st: any = await sb.from('umb_settings').select('ai_reader').eq('business_id', biz).maybeSingle();
+        const ai = st.data?.ai_reader ?? 'off';
+        const used = ai === 'off' ? null : await sb.from('umb_auto_log').select('id', { count: 'exact', head: true }).eq('business_id', biz)
+          .like('reason', 'ai read:%').gte('created_at', new Date(Date.now() - 24 * 3600 * 1000).toISOString());
+        const guess = used && (used.count ?? 0) < 100 ? await aiRead(ask9, text) : '';
+        if (guess) aiNote = 'ai read: ' + guess + (ai === 'watch' ? ' (watch)' : '');
+        if (ai === 'on' && guess === 'yes') read = 'yes';
+        else if (ai === 'on' && (guess === 'question' || guess === 'no')) read = 'topic';
+      }
+      if (read === 'yes') {
+        const name9 = prods.map((p: any) => String(p.name)).find((n: string) => said9.some((t: string) => t.includes(n))) ?? '';
+        const price9 = said9.map((t: string) => t.match(/(?:বিশেষ দাম|special price of) ([0-9০-৯]+)/)?.[1]).find(Boolean);
+        decision = 'send'; replyId = null; reason = 'answer to our question read as yes';
+        outParts = [{ kind: 'text', text: lg === 'bn'
+          ? 'ধন্যবাদ!' + (price9 ? ' ' + name9 + '-এর বিশেষ দাম ' + price9 + ' টাকা রাখা হলো।' : '') + ' কোন কালারের কোন সাইজ কয়টি লাগবে?'
+          : 'Thank you!' + (price9 ? ' The special price of ' + price9 + ' taka is kept for ' + name9 + '.' : '') + ' Which colour and size, and how many?' }];
+      } else if (read === 'unsure') {
+        decision = 'send'; replyId = null; flagAfter = true; flagCode = 'other'; reason = 'answer not understood: left to the team';
+        outParts = [{ kind: 'text', text: lg === 'bn' ? hold.bn : hold.en }];
+      }
+    }
+  }
   if (swAsk) { decision = 'send'; outParts = [{ kind: 'text', text: swAsk }]; replyId = null; flagAfter = false; wantOffer = false; restock = null; orderDraft = null; reason = 'another colour swiped: asked instead or both'; }
   if (goAsk) { decision = 'send'; outParts = [{ kind: 'text', text: goAsk }]; replyId = null; flagAfter = false; wantOffer = false; restock = null; orderDraft = null; reason = 'order already known: asked for the details only'; }
   // v3.41: the colour his photo shows is named in the first line ("জি, Black Jacket অর্ডার করতে পারবেন।"), only when it is in stock
