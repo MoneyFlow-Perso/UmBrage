@@ -3539,6 +3539,27 @@ const other = namedProds(all.join(' '), prods).filter((p: any) => String(p.name)
       const words = m.split(/\s+/).filter(Boolean).length;
       let result: { c: string; z: string; q: number }[] | null = null;
       orderNow = { pn9: keepPn, items, realC, realZ, rows, price: Number(P.price), named: nc.length + nz.length > 0 };
+      // v10.52: he names an item that is already in the order -> say so and ask "one more?"; a yes adds one
+      const more = /^(?:.*?)(?:জি, )?(.+?) তো আপনার অর্ডারে আছেই|^(?:.*?)Your order already has (.+?), \d/.exec(lastA);
+      if (more && /(আরও ১টা নেবেন\?|like one more\?)\s*$/.test(lastA)) {
+        const t9 = toEn(all[all.length - 1] ?? '').toLowerCase().trim();
+        const it9 = items.find((i) => (more[1] ?? more[2] ?? '').endsWith(txt(i)));
+        if (it9 && /^(na+|nah|no|না)([\s,]+(thak|lagbe na|bhai|vai|থাক|লাগবে না|ভাই))?[\s.!।]*$/.test(t9)) return reply(L('ঠিক আছে, আপনার অর্ডার আগের মতোই আছে।', 'Okay, your order stays as it is.'), null);
+        if (it9 && /^(ha+|hae|hya|ji+|jee|yes|yeah|ok|okay|hmm+|হ্যাঁ|হা|জি)?[\s,]*((aro\s*|arek(?:ta)?\s*|আরও\s*|আরো\s*)?(1\s*(ta|টা|টি)?\s*)?)(den|din|dao|nibo|nebo|lagbe|দেন|দিন|নিব|নেব|লাগবে)?[\s.!।]*$/.test(t9) && t9) {
+          // details already taken: staff edit the draft, nothing is claimed as added
+          if (received) return (await lateCheck()) ? late() : reply(L('ঠিক আছে, আরও ১টা ' + txt(it9) + ' চান, বুঝেছি। আমাদের টিম অর্ডারটি দেখে কনফার্ম করবে।', 'Okay, one more ' + txt(it9) + '. Our team will check your order and confirm it.'), 'Customer wants ONE MORE ' + txt(it9) + '. Edit the draft order before confirming.');
+          result = items.map((i) => (i === it9 ? { ...i, q: i.q + 1 } : i));
+        }
+      }
+      if (!result && !other.length && !DROP.test(m) && !QUESTION.test(m) && !SWAP.test(m) && !ADD.test(m) && !/01\d{9}/.test(m) && words <= 8) {
+        const l9 = line.replace(/\b(majhari|majari|medium)\b|মাঝারি|মিডিয়াম/gi, 'M');
+        const c9: string[] = coloursNamed(l9, realC), z9: string[] = sizesNamed(l9, sizes, priceSet, realC);
+        const hit = items.filter((i) => c9.every((c) => c === i.c) && z9.every((z) => z === i.z));
+        const q9 = eQty(l9);
+        if (c9.length + z9.length > 0 && c9.length < 2 && z9.length < 2 && hit.length === 1 && (q9 === null || q9 === hit[0].q)) {
+          return reply(L(`জি, ${keepPn} ${txt(hit[0])} তো আপনার অর্ডারে আছেই, ${toBn(hit[0].q)}টি। আরও ১টা নেবেন?`, `Your order already has ${keepPn} ${txt(hit[0])}, ${hit[0].q} ${hit[0].q > 1 ? 'pieces' : 'piece'}. Would you like one more?`), null);
+        }
+      }
       // v9.7: the answer to "is this right?"
       const pend = /(?:তাহলে অর্ডার হবে|So the order would be) [^:\n]+: ([^।\n]+?)(?:।|\. Items)/.exec(lastA);
       const lastLine = toEn(all[all.length - 1] ?? '').toLowerCase().trim();
@@ -4301,13 +4322,17 @@ const cm = multi ? cartMoney(cartIt, offerSet, va.data ?? []) : null;
 const gross = cm ? cm.gross : price * total;
                         const freeNow = cm ? cm.free : !!(ofr && ((ofr.fd > 0 && total >= ofr.fd) || (ofr.fdMin > 0 && gross >= ofr.fdMin)));
                         let agreed9 = 0;
-                        if (!cm) {
-                            const said = msgs.filter((x) => x.role === 'assistant' && String(x.content).includes(sprod.name)).flatMap((x) => [...String(x.content).matchAll(/(?:বিশেষ দাম|special price of) ([0-9০-৯]+)/g)].map((m9) => Number(m9[1].replace(/[০-৯]/g, (d) => String('০১২৩৪৫৬৭৮৯'.indexOf(d))))));
-                            if (said.length) {
-                                const mp: any = await sb.from('umb_products').select('min_price').eq('id', sprod.product_id).maybeSingle();
-                                const lo = Number(mp.data?.min_price) || 0;
-                                if (lo > 0) agreed9 = Math.max(0, price - Math.max(lo, Math.min(...said))) * total;
-                            }
+                        // v10.53: the agreed bargain price counts for its own product, also in an order with several products
+                        const toNum = (v: string) => Number(v.replace(/[০-৯]/g, (d) => String('০১২৩৪৫৬৭৮৯'.indexOf(d))));
+                        for (const x of cm ? cartIt : [{ p: sprod, pieces: total }]) {
+                            if (!x.p) continue;
+                            const nm9 = String(x.p.name).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+                            const re9 = new RegExp('(?<![A-Za-z-])(?:' + nm9 + '-এর বিশেষ দাম ([0-9০-৯]+)|' + nm9 + ' has a special price of ([0-9]+)|special price of ([0-9]+) taka is kept for ' + nm9 + ')', 'g');
+                            const said = msgs.filter((m8) => m8.role === 'assistant').flatMap((m8) => [...String(m8.content).matchAll(re9)].map((m9) => toNum(m9[1] ?? m9[2] ?? m9[3])));
+                            if (!said.length) continue;
+                            const mp: any = await sb.from('umb_products').select('min_price').eq('id', x.p.product_id).maybeSingle();
+                            const lo = Number(mp.data?.min_price) || 0;
+                            if (lo > 0) agreed9 += Math.max(0, (Number(x.p.price) || 0) - Math.max(lo, Math.min(...said))) * x.pieces;
                         }
                         const offDisc = cm ? cm.disc : ofr && ofr.bp > 0 && ofr.bd > 0 && total >= ofr.bp && (!ofr.cs || stockCovers(os.lines, sprod.product_id, va.data ?? [])) ? ofr.bd : 0;
                         const discNow = Math.max(offDisc, agreed9); // the agreed price or the offer, whichever is better, never both

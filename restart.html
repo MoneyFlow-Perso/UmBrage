@@ -2,6 +2,20 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
+<meta name="umb-build" content="2027-01-02.1">
+<script>
+/* Auto-update: if the server has a newer build than this (saved) page, refresh the saved copy and reload once. Change umb-build on every new version. */
+(function(){try{
+ if(!/^https?:$/.test(location.protocol))return;
+ var mine=document.querySelector('meta[name="umb-build"]').content;
+ fetch(location.pathname+'?u='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.text():''}).then(function(t){
+  var m=/<meta name="umb-build" content="([^"]+)">/.exec(t),key='umb:updated';
+  if(!m||m[1]===mine||sessionStorage.getItem(key)===m[1])return;
+  sessionStorage.setItem(key,m[1]);
+  return fetch(location.href.split('#')[0],{cache:'reload'}).then(function(){location.reload()});
+ }).catch(function(){});
+}catch(e){}})();
+</script>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#090d0b">
 <title>Restart: Business Command Center</title>
